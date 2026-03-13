@@ -16,7 +16,12 @@ java {
 		vendor.set(org.gradle.jvm.toolchain.JvmVendorSpec.AZUL)
 	}
 }
-
+checkstyle {
+    toolVersion = '10.12.1' // версия Checkstyle
+    configFile = file('config/checkstyle/checkstyle.xml') // путь к твоему XML
+    showViolations = true
+    ignoreFailures = false
+}
 minecraft {
 	mcVersion.set(minecraft_version)
 	username.set("Developer")
@@ -135,8 +140,7 @@ dependencies {
 	mappings loom.officialMojangMappings()
 	forge "net.minecraftforge:forge:${minecraft_version}-${forge_version}"
 
-	modCompileOnly "maven.modrinth:rubidium:0.2.13"
-	//modCompileOnly "me.jellysquid.mods:Rubidium:0.2.13"
+
 	modCompileOnly "curse.maven:epic-fight-mod-405076:4029362"
 
 	modRuntimeOnly "curse.maven:lazydfu-460819:3249059"
