@@ -45,7 +45,7 @@ public class IrisVideoSettings {
             tooltip = ENABLED_TOOLTIP;
         }
 
-        option.setTooltip(Minecraft.getInstance().font.split(tooltip, 200));
+        option.setTooltip(Minecraft.getMinecraft().fontRenderer.listFormattedStringToWidth(tooltip.getFormattedText(), 200));
 
         if (d <= 0.0) {
             return new TextComponentTranslation("options.generic_value", new TextComponentTranslation("options.iris.shadowDistance"), "0 (disabled)");

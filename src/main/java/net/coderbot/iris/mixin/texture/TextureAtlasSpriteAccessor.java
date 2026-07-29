@@ -1,38 +1,30 @@
 package net.coderbot.iris.mixin.texture;
 
-import com.mojang.blaze3d.platform.NativeImage;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
-import net.minecraft.client.resources.metadata.animation.AnimationMetadataSection;
+import net.minecraft.client.resources.data.AnimationMetadataSection;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.gen.Accessor;
-import org.spongepowered.asm.mixin.gen.Invoker;
 
 @Mixin(TextureAtlasSprite.class)
 public interface TextureAtlasSpriteAccessor {
-    @Accessor("metadata")
+    @Accessor("animationMetadata")
     AnimationMetadataSection getMetadata();
 
-    @Accessor("mainImage")
-    NativeImage[] getMainImage();
-
-    @Accessor("x")
+    @Accessor("originX")
     int getX();
 
-    @Accessor("y")
+    @Accessor("originY")
     int getY();
 
-    @Accessor("frame")
+    @Accessor("frameCounter")
     int getFrame();
 
-    @Accessor("frame")
+    @Accessor("frameCounter")
     void setFrame(int frame);
 
-    @Accessor("subFrame")
+    @Accessor("tickCounter")
     int getSubFrame();
 
-    @Accessor("subFrame")
+    @Accessor("tickCounter")
     void setSubFrame(int subFrame);
-
-    @Invoker("upload")
-    void callUpload(int frameIndex);
 }

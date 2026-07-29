@@ -1,7 +1,7 @@
 package net.coderbot.iris.rendertarget;
 
 import com.google.common.collect.ImmutableSet;
-import com.mojang.blaze3d.systems.RenderSystem;
+import net.minecraft.client.renderer.GlStateManager;
 import net.coderbot.iris.gl.IrisRenderSystem;
 import net.coderbot.iris.gl.framebuffer.GlFramebuffer;
 import net.coderbot.iris.gl.texture.DepthBufferFormat;
@@ -9,7 +9,8 @@ import net.coderbot.iris.gl.texture.DepthCopyStrategy;
 import net.coderbot.iris.shaderpack.PackDirectives;
 import net.coderbot.iris.shaderpack.PackRenderTargetDirectives;
 import net.coderbot.iris.vendored.joml.Vector2i;
-import org.lwjgl.opengl.GL20C;
+import org.lwjgl.opengl.GL11;
+import org.lwjgl.opengl.GL20;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -170,9 +171,9 @@ public class RenderTargets {
     public void copyPreTranslucentDepth() {
         if (translucentDepthDirty) {
             translucentDepthDirty = false;
-            RenderSystem.bindTexture(noTranslucents.getTextureId());
+            GlStateManager.bindTexture(noTranslucents.getTextureId());
             depthSourceFb.bindAsReadBuffer();
-            IrisRenderSystem.copyTexImage2D(GL20C.GL_TEXTURE_2D, 0, currentDepthFormat.getGlInternalFormat(), 0, 0, cachedWidth, cachedHeight, 0);
+            IrisRenderSystem.copyTexImage2D(GL11.GL_TEXTURE_2D, 0, currentDepthFormat.getGlInternalFormat(), 0, 0, cachedWidth, cachedHeight, 0);
         } else {
             copyStrategy.copy(depthSourceFb, getDepthTexture(), noTranslucentsDestFb, noTranslucents.getTextureId(),
                     getCurrentWidth(), getCurrentHeight());
@@ -182,9 +183,9 @@ public class RenderTargets {
     public void copyPreHandDepth() {
         if (handDepthDirty) {
             handDepthDirty = false;
-            RenderSystem.bindTexture(noHand.getTextureId());
+            GlStateManager.bindTexture(noHand.getTextureId());
             depthSourceFb.bindAsReadBuffer();
-            IrisRenderSystem.copyTexImage2D(GL20C.GL_TEXTURE_2D, 0, currentDepthFormat.getGlInternalFormat(), 0, 0, cachedWidth, cachedHeight, 0);
+            IrisRenderSystem.copyTexImage2D(GL11.GL_TEXTURE_2D, 0, currentDepthFormat.getGlInternalFormat(), 0, 0, cachedWidth, cachedHeight, 0);
         } else {
             copyStrategy.copy(depthSourceFb, getDepthTexture(), noHandDestFb, noHand.getTextureId(),
                     getCurrentWidth(), getCurrentHeight());

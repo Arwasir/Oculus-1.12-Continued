@@ -1,6 +1,6 @@
 package net.coderbot.iris.shadows.frustum;
 
-import net.minecraft.world.phys.AABB;
+import net.minecraft.util.math.AxisAlignedBB;
 
 public class BoxCuller {
     private final double maxDistance;
@@ -25,7 +25,7 @@ public class BoxCuller {
         this.maxAllowedZ = cameraZ + maxDistance;
     }
 
-    public boolean isCulled(AABB aabb) {
+    public boolean isCulled(AxisAlignedBB aabb) {
         return isCulled((float) aabb.minX, (float) aabb.minY, (float) aabb.minZ,
                 (float) aabb.maxX, (float) aabb.maxY, (float) aabb.maxZ);
     }

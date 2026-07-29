@@ -1,6 +1,6 @@
 package net.coderbot.iris.mixin;
 
-import com.mojang.blaze3d.platform.GlStateManager;
+import net.minecraft.client.renderer.GlStateManager;
 import net.coderbot.iris.gl.sampler.SamplerLimits;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.Constant;

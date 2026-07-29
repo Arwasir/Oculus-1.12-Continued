@@ -1,7 +1,7 @@
 package net.coderbot.iris.shaderpack;
 
 import com.google.common.collect.ImmutableList;
-import it.unimi.dsi.fastutil.Function;
+import java.util.function.Function;
 import it.unimi.dsi.fastutil.ints.Int2ObjectMap;
 import net.coderbot.iris.shaderpack.materialmap.BlockEntry;
 import net.coderbot.iris.shaderpack.materialmap.NamespacedId;

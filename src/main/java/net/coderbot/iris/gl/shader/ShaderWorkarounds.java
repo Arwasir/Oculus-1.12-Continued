@@ -17,9 +17,9 @@ package net.coderbot.iris.gl.shader;
 import org.lwjgl.MemoryUtil;
 import org.lwjgl.PointerBuffer;
 import org.lwjgl.opengl.GL20;
-import org.lwjgl.opengl.GL20C;
-import org.lwjgl.system.MemoryStack;
-import org.lwjgl.system.MemoryUtil;
+import org.lwjgl.opengl.GL20;
+import org.lwjgl.BufferUtils;
+import org.lwjgl.MemoryUtil;
 
 import java.nio.ByteBuffer;
 

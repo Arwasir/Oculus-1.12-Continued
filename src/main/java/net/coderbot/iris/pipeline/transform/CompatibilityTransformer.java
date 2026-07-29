@@ -451,10 +451,10 @@ public class CompatibilityTransformer {
                             // one member to avoid changing the other member's type as well.
                             if (outMembers.size() > 1) {
                                 outMember.detach();
-                                outTypeSpecifier = outTypeSpecifier.cloneInto(prevRoot);
+                                outTypeSpecifier = (BuiltinNumericTypeSpecifier) outTypeSpecifier.cloneInto(prevRoot);
                                 DeclarationExternalDeclaration singleOutDeclaration = (DeclarationExternalDeclaration) declarationTemplate
                                         .getInstanceFor(prevRoot,
-                                                makeQualifierOut(outDeclaration.getType().getTypeQualifier().cloneInto(prevRoot)),
+                                                makeQualifierOut((TypeQualifier) outDeclaration.getType().getTypeQualifier().cloneInto(prevRoot)),
                                                 outTypeSpecifier,
                                                 new Identifier(name));
                                 ((TypeAndInitDeclaration) singleOutDeclaration.getDeclaration()).getMembers().set(0, outMember);
@@ -502,9 +502,9 @@ public class CompatibilityTransformer {
         public DeclarationMatcher(StorageType storageType) {
             super("out float name;", Matcher.externalDeclarationPattern);
             this.storageType = storageType;
-            markClassWildcard("qualifier", pattern.getRoot().nodeIndex.getOne(TypeQualifier.class));
-            markClassWildcard("type", pattern.getRoot().nodeIndex.getOne(BuiltinNumericTypeSpecifier.class));
-            markClassWildcard("name*", pattern.getRoot().identifierIndex.getOne("name").getAncestor(DeclarationMember.class));
+            markClassWildcard("qualifier", pattern.nodeIndex.getOne(TypeQualifier.class));
+            markClassWildcard("type", pattern.nodeIndex.getOne(BuiltinNumericTypeSpecifier.class));
+            markClassWildcard("name*", pattern.identifierIndex.getOne("name").getAncestor(DeclarationMember.class));
         }
 
         public boolean matchesSpecialized(ExternalDeclaration tree, ShaderType shaderType) {

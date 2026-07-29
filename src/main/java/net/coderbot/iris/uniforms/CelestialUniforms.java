@@ -1,12 +1,11 @@
 package net.coderbot.iris.uniforms;
 
-import com.mojang.math.Matrix4f;
-import com.mojang.math.Vector3f;
 import net.coderbot.iris.JomlConversions;
 import net.coderbot.iris.gl.uniform.UniformHolder;
+import net.coderbot.iris.vendored.joml.Matrix4f;
 import net.coderbot.iris.vendored.joml.Vector4f;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.client.multiplayer.WorldClient;
 
 import java.util.Objects;
 
@@ -43,34 +42,27 @@ public final class CelestialUniforms {
     }
 
     private static Vector4f getUpPosition() {
-        com.mojang.math.Vector4f upVector = new com.mojang.math.Vector4f(0.0F, 100.0F, 0.0F, 0.0F);
+        Vector4f upVector = new Vector4f(0.0F, 100.0F, 0.0F, 0.0F);
 
-        // Get the current GBuffer model view matrix, since that is the basis of the celestial model view matrix
-        Matrix4f preCelestial = CapturedRenderingState.INSTANCE.getGbufferModelView().copy();
+        Matrix4f preCelestial = CapturedRenderingState.INSTANCE.getGbufferModelView().copy().getDelegate();
 
-        // Apply the fixed -90.0F degrees rotation to mirror the same transformation in renderSky.
-        // But, notably, skip the rotation by the skyAngle.
-        preCelestial.multiply(Vector3f.YP.rotationDegrees(-90.0F));
+        preCelestial.rotate((float) Math.toRadians(-90.0F), 0, 1, 0);
 
-        // Use this matrix to transform the vector.
-        upVector.transform(preCelestial);
+        preCelestial.transform(upVector);
 
-        return JomlConversions.toJoml(upVector);
+        return upVector;
     }
 
     public static boolean isDay() {
-        // Determine whether it is day or night based on the sky angle.
-        //
-        // World#isDay appears to do some nontrivial calculations that appear to not entirely work for us here.
         return getSunAngle() <= 0.5;
     }
 
-    private static ClientLevel getWorld() {
-        return Objects.requireNonNull(Minecraft.getInstance().level);
+    private static WorldClient getWorld() {
+        return Objects.requireNonNull(Minecraft.getMinecraft().world);
     }
 
     private static float getSkyAngle() {
-        return getWorld().getTimeOfDay(CapturedRenderingState.INSTANCE.getTickDelta());
+        return getWorld().getCelestialAngle(CapturedRenderingState.INSTANCE.getTickDelta());
     }
 
     public void addCelestialUniforms(UniformHolder uniforms) {
@@ -100,36 +92,31 @@ public final class CelestialUniforms {
     }
 
     private Vector4f getCelestialPositionInWorldSpace(float y) {
-        com.mojang.math.Vector4f position = new com.mojang.math.Vector4f(0.0F, y, 0.0F, 0.0F);
+        Vector4f position = new Vector4f(0.0F, y, 0.0F, 0.0F);
 
-        // TODO: Deduplicate / remove this function.
         Matrix4f celestial = new Matrix4f();
-        celestial.setIdentity();
+        celestial.identity();
 
-        // This is the same transformation applied by renderSky, however, it's been moved to here.
-        // This is because we need the result of it before it's actually performed in vanilla.
-        celestial.multiply(Vector3f.YP.rotationDegrees(-90.0F));
-        celestial.multiply(Vector3f.ZP.rotationDegrees(sunPathRotation));
-        celestial.multiply(Vector3f.XP.rotationDegrees(getSkyAngle() * 360.0F));
+        celestial.rotate((float) Math.toRadians(-90.0F), 0, 1, 0);
+        celestial.rotate((float) Math.toRadians(sunPathRotation), 0, 0, 1);
+        celestial.rotate((float) Math.toRadians(getSkyAngle() * 360.0F), 1, 0, 0);
 
-        position.transform(celestial);
+        celestial.transform(position);
 
-        return JomlConversions.toJoml(position);
+        return position;
     }
 
     private Vector4f getCelestialPosition(float y) {
-        com.mojang.math.Vector4f position = new com.mojang.math.Vector4f(0.0F, y, 0.0F, 0.0F);
+        Vector4f position = new Vector4f(0.0F, y, 0.0F, 0.0F);
 
-        Matrix4f celestial = CapturedRenderingState.INSTANCE.getGbufferModelView().copy();
+        Matrix4f celestial = CapturedRenderingState.INSTANCE.getGbufferModelView().copy().getDelegate();
 
-        // This is the same transformation applied by renderSky, however, it's been moved to here.
-        // This is because we need the result of it before it's actually performed in vanilla.
-        celestial.multiply(Vector3f.YP.rotationDegrees(-90.0F));
-        celestial.multiply(Vector3f.ZP.rotationDegrees(sunPathRotation));
-        celestial.multiply(Vector3f.XP.rotationDegrees(getSkyAngle() * 360.0F));
+        celestial.rotate((float) Math.toRadians(-90.0F), 0, 1, 0);
+        celestial.rotate((float) Math.toRadians(sunPathRotation), 0, 0, 1);
+        celestial.rotate((float) Math.toRadians(getSkyAngle() * 360.0F), 1, 0, 0);
 
-        position.transform(celestial);
+        celestial.transform(position);
 
-        return JomlConversions.toJoml(position);
+        return position;
     }
 }

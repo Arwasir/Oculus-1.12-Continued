@@ -1,17 +1,23 @@
 package net.coderbot.iris.rendertarget;
 
-import com.mojang.blaze3d.platform.NativeImage;
+import net.coderbot.iris.vendored.NativeImage;
+import net.minecraft.client.renderer.GlStateManager;
 import net.minecraft.client.renderer.texture.DynamicTexture;
 
 import java.util.Objects;
 import java.util.Random;
 
 public class NativeImageBackedNoiseTexture extends DynamicTexture {
+    private static NativeImage pendingImage;
+
+    private NativeImage nativeImage;
+
     public NativeImageBackedNoiseTexture(int size) {
         super(create(size));
+        this.nativeImage = pendingImage;
     }
 
-    private static NativeImage create(int size) {
+    private static java.awt.image.BufferedImage create(int size) {
         NativeImage image = new NativeImage(NativeImage.Format.RGBA, size, size, false);
         Random random = new Random(0);
 
@@ -23,14 +29,14 @@ public class NativeImageBackedNoiseTexture extends DynamicTexture {
             }
         }
 
-        return image;
+        pendingImage = image;
+        return image.getBufferedImage();
     }
 
-    @Override
     public void upload() {
-        NativeImage image = Objects.requireNonNull(getPixels());
+        NativeImage image = Objects.requireNonNull(nativeImage);
 
-        bind();
+        GlStateManager.bindTexture(getGlTextureId());
         image.upload(0, 0, 0, 0, 0, image.getWidth(), image.getHeight(), true, false, false, false);
     }
 }

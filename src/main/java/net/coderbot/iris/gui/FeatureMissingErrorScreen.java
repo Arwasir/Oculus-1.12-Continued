@@ -1,39 +1,58 @@
 package net.coderbot.iris.gui;
 
-import com.mojang.blaze3d.vertex.PoseStack;
+import net.coderbot.iris.compat.sodium.wrapper.vertex.PoseStack;
 import net.minecraft.client.gui.GuiScreen;
-import net.minecraft.client.gui.components.Button;
-import net.minecraft.client.gui.components.MultiLineLabel;
-import net.minecraft.client.gui.screens.ErrorScreen;
-import net.minecraft.client.gui.screens.Screen;
-import net.minecraft.network.chat.CommonComponents;
-import net.minecraft.network.chat.Component;
-import net.minecraft.network.chat.FormattedText;
+import net.minecraft.client.gui.GuiButton;
+import net.minecraft.client.gui.FontRenderer;
 import net.minecraft.util.text.ITextComponent;
+import net.minecraft.util.text.TextComponentString;
+
+import java.util.ArrayList;
+import java.util.List;
 
 public class FeatureMissingErrorScreen extends GuiScreen {
     private final GuiScreen parent;
-    private final ITextComponent messageTemp;
-    private MultiLineLabel message;
+    private final ITextComponent titleComponent;
+    private final ITextComponent messageComponent;
+    private List<String> messageLines;
 
-    public FeatureMissingErrorScreen(Screen parent, Component title, Component message) {
-        super(title);
+    public FeatureMissingErrorScreen(GuiScreen parent, ITextComponent title, ITextComponent message) {
         this.parent = parent;
-        this.messageTemp = message;
+        this.titleComponent = title;
+        this.messageComponent = message;
+        this.messageLines = new ArrayList<>();
     }
 
     @Override
-    protected void init() {
-        super.init();
-        this.message = MultiLineLabel.create(this.font, messageTemp, this.width - 50);
-        this.addButton(new Button(this.width / 2 - 100, 140, 200, 20, CommonComponents.GUI_BACK, arg -> this.minecraft.setScreen(parent)));
+    public void initGui() {
+        super.initGui();
+        FontRenderer font = this.fontRenderer;
+        if (font != null) {
+            this.messageLines = font.listFormattedStringToWidth(messageComponent.getFormattedText(), this.width - 50);
+        }
+        this.buttonList.add(new GuiButton(0, this.width / 2 - 100, 140, 200, 20, "Back"));
     }
 
     @Override
-    public void render(PoseStack poseStack, int mouseX, int mouseY, float delta) {
-        this.renderBackground(poseStack);
-        ErrorScreen.drawCenteredString(poseStack, this.font, this.title, this.width / 2, 90, 0xFFFFFF);
-        message.renderCentered(poseStack, this.width / 2, 110, 9, 0xFFFFFF);
-        super.render(poseStack, mouseX, mouseY, delta);
+    protected void actionPerformed(GuiButton button) {
+        if (button.id == 0) {
+            this.mc.displayGuiScreen(parent);
+        }
+    }
+
+    @Override
+    public void drawScreen(int mouseX, int mouseY, float delta) {
+        this.drawDefaultBackground();
+        FontRenderer font = this.fontRenderer;
+        if (font != null) {
+            drawCenteredString(font, this.titleComponent.getFormattedText(), this.width / 2, 90, 0xFFFFFF);
+
+            int y = 110;
+            for (String line : this.messageLines) {
+                drawCenteredString(font, line, this.width / 2, y, 0xFFFFFF);
+                y += 10;
+            }
+        }
+        super.drawScreen(mouseX, mouseY, delta);
     }
 }

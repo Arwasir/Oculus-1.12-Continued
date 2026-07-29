@@ -1,13 +1,12 @@
 package net.coderbot.iris.gui.element.widget;
 
-import com.mojang.blaze3d.vertex.PoseStack;
+import net.coderbot.iris.compat.sodium.wrapper.vertex.PoseStack;
 import net.coderbot.iris.gui.GuiUtil;
 import net.coderbot.iris.shaderpack.option.menu.OptionMenuStringOptionElement;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.Font;
-import net.minecraft.client.gui.screens.Screen;
-import net.minecraft.util.Mth;
-import org.lwjgl.glfw.GLFW;
+import net.minecraft.client.gui.FontRenderer;
+import net.minecraft.client.gui.GuiScreen;
+import net.minecraft.util.math.MathHelper;
 
 public class SliderElementWidget extends StringElementWidget {
     private static final int PREVIEW_SLIDER_WIDTH = 4;
@@ -29,7 +28,7 @@ public class SliderElementWidget extends StringElementWidget {
             this.renderSlider(poseStack, x, y, width, height, mouseX, mouseY, tickDelta);
         }
 
-        if (Screen.hasShiftDown()) {
+        if (GuiScreen.isShiftKeyDown()) {
             renderTooltip(poseStack, SET_TO_DEFAULT, mouseX, mouseY, hovered);
         } else if (!this.screen.isDisplayingComment()) {
             renderTooltip(poseStack, this.unmodifiedLabel, mouseX, mouseY, hovered);
@@ -61,12 +60,12 @@ public class SliderElementWidget extends StringElementWidget {
         GuiUtil.drawButton(poseStack, sliderPos, y + 4, ACTIVE_SLIDER_WIDTH, height - 8, this.mouseDown, false);
 
         // Draw value label
-        Font font = Minecraft.getInstance().font;
-        font.drawShadow(poseStack, this.valueLabel, (int) (x + (width * 0.5)) - (int) (font.width(this.valueLabel) * 0.5), y + 7, 0xFFFFFF);
+        FontRenderer font = Minecraft.getMinecraft().fontRenderer;
+        font.drawStringWithShadow(this.valueLabel.getFormattedText(), (int) (x + (width * 0.5)) - (int) (font.getStringWidth(this.valueLabel.getFormattedText()) * 0.5), y + 7, 0xFFFFFF);
     }
 
     private void whileDragging(int x, int width, int mouseX) {
-        float mousePositionAcrossWidget = Mth.clamp((float) (mouseX - (x + 4)) / (width - 8), 0, 1);
+        float mousePositionAcrossWidget = MathHelper.clamp((float) (mouseX - (x + 4)) / (width - 8), 0, 1);
 
         int newValueIndex = Math.min(valueCount - 1, (int) (mousePositionAcrossWidget * valueCount));
 
@@ -87,9 +86,9 @@ public class SliderElementWidget extends StringElementWidget {
     }
 
     @Override
-    public boolean mouseClicked(double mx, double my, int button) {
-        if (button == GLFW.GLFW_MOUSE_BUTTON_1) {
-            if (Screen.hasShiftDown()) {
+    public boolean mouseClicked(int mx, int my, int button) {
+        if (button == 0) {
+            if (GuiScreen.isShiftKeyDown()) {
                 if (this.applyOriginalValue()) {
                     this.navigation.refresh();
                 }
@@ -109,8 +108,8 @@ public class SliderElementWidget extends StringElementWidget {
     }
 
     @Override
-    public boolean mouseReleased(double mx, double my, int button) {
-        if (button == GLFW.GLFW_MOUSE_BUTTON_1) {
+    public boolean mouseReleased(int mx, int my, int button) {
+        if (button == 0) {
             this.onReleased();
 
             return true;

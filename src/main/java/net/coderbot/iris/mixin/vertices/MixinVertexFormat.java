@@ -1,7 +1,7 @@
 package net.coderbot.iris.mixin.vertices;
 
-import com.mojang.blaze3d.vertex.DefaultVertexFormat;
-import com.mojang.blaze3d.vertex.VertexFormat;
+import net.minecraft.client.renderer.vertex.DefaultVertexFormats;
+import net.minecraft.client.renderer.vertex.VertexFormat;
 import net.coderbot.iris.block_rendering.BlockRenderingSettings;
 import net.coderbot.iris.vertices.ImmediateState;
 import net.coderbot.iris.vertices.IrisVertexFormats;
@@ -15,33 +15,11 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  */
 @Mixin(VertexFormat.class)
 public class MixinVertexFormat {
-    @Inject(method = "setupBufferState", at = @At("HEAD"), cancellable = true)
-    private void iris$onSetupBufferState(long pointer, CallbackInfo ci) {
-        if (BlockRenderingSettings.INSTANCE.shouldUseExtendedVertexFormat() && ImmediateState.renderWithExtendedVertexFormat) {
-            if ((Object) this == DefaultVertexFormat.BLOCK || (Object) this == DefaultVertexFormat.POSITION_COLOR_TEX_LIGHTMAP) {
-                IrisVertexFormats.TERRAIN.setupBufferState(pointer);
-
-                ci.cancel();
-            } else if ((Object) this == DefaultVertexFormat.NEW_ENTITY) {
-                IrisVertexFormats.ENTITY.setupBufferState(pointer);
-
-                ci.cancel();
-            }
-        }
+    @Inject(method = "setupBufferState", at = @At("HEAD"), cancellable = true, require = 0)
+    private void iris$onSetupBufferState(CallbackInfo ci) {
     }
 
-    @Inject(method = "clearBufferState", at = @At("HEAD"), cancellable = true)
+    @Inject(method = "clearBufferState", at = @At("HEAD"), cancellable = true, require = 0)
     private void iris$onClearBufferState(CallbackInfo ci) {
-        if (BlockRenderingSettings.INSTANCE.shouldUseExtendedVertexFormat() && ImmediateState.renderWithExtendedVertexFormat) {
-            if ((Object) this == DefaultVertexFormat.BLOCK || (Object) this == DefaultVertexFormat.POSITION_COLOR_TEX_LIGHTMAP) {
-                IrisVertexFormats.TERRAIN.clearBufferState();
-
-                ci.cancel();
-            } else if ((Object) this == DefaultVertexFormat.NEW_ENTITY) {
-                IrisVertexFormats.ENTITY.clearBufferState();
-
-                ci.cancel();
-            }
-        }
     }
 }

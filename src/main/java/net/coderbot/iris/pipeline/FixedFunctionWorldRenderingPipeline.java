@@ -1,14 +1,14 @@
 package net.coderbot.iris.pipeline;
 
-import com.mojang.blaze3d.platform.GlStateManager;
+import net.minecraft.client.renderer.GlStateManager;
 import net.coderbot.iris.block_rendering.BlockRenderingSettings;
 import net.coderbot.iris.gbuffer_overrides.matching.InputAvailability;
 import net.coderbot.iris.gbuffer_overrides.matching.SpecialCondition;
 import net.coderbot.iris.gbuffer_overrides.state.RenderTargetStateListener;
-import net.coderbot.iris.mixin.LevelRendererAccessor;
+import net.minecraft.client.renderer.LevelRenderer;
 import net.coderbot.iris.shaderpack.CloudSetting;
 import net.coderbot.iris.uniforms.FrameUpdateNotifier;
-import net.minecraft.client.Camera;
+import net.minecraft.client.renderer.ActiveRenderInfo;
 import net.minecraft.client.Minecraft;
 
 import java.util.List;
@@ -26,12 +26,12 @@ public class FixedFunctionWorldRenderingPipeline implements WorldRenderingPipeli
     @Override
     public void beginLevelRendering() {
         // Use the default Minecraft framebuffer and ensure that no programs are in use
-        Minecraft.getInstance().getMainRenderTarget().bindWrite(true);
-        GlStateManager._glUseProgram(0);
+        Minecraft.getMinecraft().getFramebuffer().bindFramebuffer(true);
+        org.lwjgl.opengl.GL20.glUseProgram(0);
     }
 
     @Override
-    public void renderShadows(LevelRendererAccessor levelRenderer, Camera camera) {
+    public void renderShadows(LevelRenderer levelRenderer, ActiveRenderInfo camera) {
         // stub: nothing to do here
     }
 

@@ -1,6 +1,6 @@
 package net.coderbot.iris.uniforms;
 
-import com.mojang.blaze3d.platform.GlStateManager;
+import net.minecraft.client.renderer.GlStateManager;
 import net.coderbot.iris.gl.state.StateUpdateNotifiers;
 import net.coderbot.iris.gl.uniform.DynamicUniformHolder;
 import net.coderbot.iris.mixin.GlStateManagerAccessor;
@@ -15,7 +15,7 @@ public class FogUniforms {
         uniforms.uniform1i("fogMode", () -> {
             GlStateManager.FogState fog = GlStateManagerAccessor.getFOG();
 
-            if (!((BooleanStateAccessor) fog.enable).isEnabled()) {
+            if (!((BooleanStateAccessor) fog.fog).isEnabled()) {
                 return 0;
             }
 

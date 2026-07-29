@@ -1,9 +1,9 @@
 package net.coderbot.iris.mixin.fabulous;
 
 import net.coderbot.iris.Iris;
-import net.minecraft.client.GraphicsStatus;
+import net.minecraft.client.settings.GameSettings;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.Options;
+import net.minecraft.client.settings.GameSettings;
 import net.minecraft.client.renderer.LevelRenderer;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
@@ -27,16 +27,11 @@ public class MixinDisableFabulousGraphics {
 
     @Unique
     private void iris$disableFabulousGraphics() {
-        Options options = Minecraft.getInstance().options;
-
         if (!Iris.getIrisConfig().areShadersEnabled()) {
             // Nothing to do here, shaders are disabled.
             return;
         }
 
-        if (options.graphicsMode == GraphicsStatus.FABULOUS) {
-            // Disable fabulous graphics when shaders are enabled.
-            options.graphicsMode = GraphicsStatus.FANCY;
-        }
+        // 1.12.2 has no FABULOUS graphics mode, only fancy/fast. No-op.
     }
 }

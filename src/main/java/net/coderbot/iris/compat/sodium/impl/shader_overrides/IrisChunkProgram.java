@@ -9,6 +9,7 @@ import net.coderbot.iris.gl.program.ProgramSamplers;
 import net.coderbot.iris.gl.program.ProgramUniforms;
 import net.minecraft.util.ResourceLocation;
 import org.jetbrains.annotations.Nullable;
+import org.lwjgl.BufferUtils;
 
 import java.nio.FloatBuffer;
 
@@ -53,8 +54,10 @@ public class IrisChunkProgram extends ChunkProgram {
             irisProgramImages.update();
         }
 
-        Matrix4f modelViewMatrix = poseStack.last().pose();
-        Matrix4f normalMatrix = poseStack.last().pose().copy();
+        java.nio.FloatBuffer fb = BufferUtils.createFloatBuffer(16);
+        org.lwjgl.opengl.GL11.glGetFloat(org.lwjgl.opengl.GL11.GL_MODELVIEW_MATRIX, fb);
+        net.coderbot.iris.vendored.joml.Matrix4f modelViewMatrix = new net.coderbot.iris.vendored.joml.Matrix4f().set(fb);
+        net.coderbot.iris.vendored.joml.Matrix4f normalMatrix = new net.coderbot.iris.vendored.joml.Matrix4f(modelViewMatrix);
         normalMatrix.invert();
         normalMatrix.transpose();
 
@@ -80,17 +83,15 @@ public class IrisChunkProgram extends ChunkProgram {
         }
     }
 
-    private void uniformMatrix(int location, Matrix4f matrix) {
+    private void uniformMatrix(int location, net.coderbot.iris.vendored.joml.Matrix4f matrix) {
         if (location == -1) {
             return;
         }
 
-        try (MemoryStack memoryStack = MemoryStack.stackPush()) {
-            FloatBuffer buffer = memoryStack.mallocFloat(16);
+        FloatBuffer buffer = BufferUtils.createFloatBuffer(16);
+        matrix.get(buffer);
+        buffer.flip();
 
-            matrix.store(buffer);
-
-            IrisRenderSystem.uniformMatrix4fv(location, false, buffer);
-        }
+        IrisRenderSystem.uniformMatrix4fv(location, false, buffer);
     }
 }

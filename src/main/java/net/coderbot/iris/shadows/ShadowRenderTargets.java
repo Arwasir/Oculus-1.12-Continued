@@ -11,7 +11,8 @@ import net.coderbot.iris.gl.texture.InternalTextureFormat;
 import net.coderbot.iris.rendertarget.DepthTexture;
 import net.coderbot.iris.rendertarget.RenderTarget;
 import net.coderbot.iris.shaderpack.PackShadowDirectives;
-import org.lwjgl.opengl.GL30C;
+import org.lwjgl.opengl.GL11;
+import org.lwjgl.opengl.GL30;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -125,8 +126,8 @@ public class ShadowRenderTargets {
             translucentDepthDirty = false;
             IrisRenderSystem.blitFramebuffer(depthSourceFb.getId(), noTranslucentsDestFb.getId(), 0, 0, resolution, resolution,
                     0, 0, resolution, resolution,
-                    GL30C.GL_DEPTH_BUFFER_BIT,
-                    GL30C.GL_NEAREST);
+                    GL11.GL_DEPTH_BUFFER_BIT,
+                    GL11.GL_NEAREST);
         } else {
             DepthCopyStrategy.fastest(false).copy(depthSourceFb, mainDepth.getTextureId(), noTranslucentsDestFb, noTranslucents.getTextureId(),
                     resolution, resolution);

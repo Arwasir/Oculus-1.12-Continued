@@ -1,13 +1,13 @@
 package net.coderbot.iris.mixin.sky;
 
-import com.mojang.blaze3d.vertex.BufferBuilder;
-import com.mojang.blaze3d.vertex.DefaultVertexFormat;
-import com.mojang.blaze3d.vertex.PoseStack;
-import com.mojang.blaze3d.vertex.Tesselator;
+import net.minecraft.client.renderer.BufferBuilder;
+import net.minecraft.client.renderer.vertex.DefaultVertexFormats;
+import net.coderbot.iris.compat.sodium.wrapper.vertex.PoseStack;
+import net.minecraft.client.renderer.Tessellator;
 import net.coderbot.iris.Iris;
 import net.coderbot.iris.pipeline.WorldRenderingPipeline;
 import net.minecraft.client.renderer.LevelRenderer;
-import org.lwjgl.opengl.GL11C;
+import org.lwjgl.opengl.GL11;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
@@ -27,15 +27,14 @@ public class MixinLevelRenderer_SunMoonToggle {
      */
     @Unique
     private void iris$emptyBuilder() {
-        BufferBuilder builder = Tesselator.getInstance().getBuilder();
+        BufferBuilder builder = Tessellator.getInstance().getBuffer();
 
-        builder.discard();
-        builder.begin(GL11C.GL_QUADS, DefaultVertexFormat.POSITION);
-        builder.end();
+        builder.begin(GL11.GL_QUADS, DefaultVertexFormats.POSITION);
+        builder.finishDrawing();
     }
 
     @Inject(method = "renderSky",
-            at = @At(value = "INVOKE", target = "com/mojang/blaze3d/vertex/BufferUploader.end (Lcom/mojang/blaze3d/vertex/BufferBuilder;)V"),
+            at = @At(value = "INVOKE", target = "com/mojang/blaze3d/vertex/Tessellator.end (Lcom/mojang/blaze3d/vertex/BufferBuilder;)V"),
             slice = @Slice(
                     from = @At(value = "FIELD", target = "net/minecraft/client/renderer/LevelRenderer.SUN_LOCATION : Lnet/minecraft/resources/ResourceLocation;"),
                     to = @At(value = "FIELD", target = "net/minecraft/client/renderer/LevelRenderer.MOON_LOCATION : Lnet/minecraft/resources/ResourceLocation;")),
@@ -47,7 +46,7 @@ public class MixinLevelRenderer_SunMoonToggle {
     }
 
     @Inject(method = "renderSky",
-            at = @At(value = "INVOKE", target = "com/mojang/blaze3d/vertex/BufferUploader.end (Lcom/mojang/blaze3d/vertex/BufferBuilder;)V"),
+            at = @At(value = "INVOKE", target = "com/mojang/blaze3d/vertex/Tessellator.end (Lcom/mojang/blaze3d/vertex/BufferBuilder;)V"),
             slice = @Slice(
                     from = @At(value = "FIELD", target = "net/minecraft/client/renderer/LevelRenderer.MOON_LOCATION : Lnet/minecraft/resources/ResourceLocation;"),
                     to = @At(value = "INVOKE", target = "net/minecraft/client/multiplayer/ClientLevel.getStarBrightness (F)F")),

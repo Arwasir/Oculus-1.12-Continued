@@ -1,13 +1,13 @@
 package net.coderbot.iris.pipeline;
 
-import com.mojang.blaze3d.platform.GlStateManager;
+import net.minecraft.client.renderer.GlStateManager;
 import net.coderbot.iris.Iris;
 import net.coderbot.iris.block_rendering.BlockRenderingSettings;
 import net.coderbot.iris.shaderpack.materialmap.NamespacedId;
 import net.coderbot.iris.uniforms.SystemTimeUniforms;
 import net.minecraft.client.Minecraft;
 import org.jetbrains.annotations.Nullable;
-import org.lwjgl.opengl.GL20C;
+import org.lwjgl.opengl.GL13;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -35,8 +35,8 @@ public class PipelineManager {
             pipelinesPerDimension.put(currentDimension, pipeline);
 
             if (BlockRenderingSettings.INSTANCE.isReloadRequired()) {
-                if (Minecraft.getInstance().levelRenderer != null) {
-                    Minecraft.getInstance().levelRenderer.allChanged();
+                if (Minecraft.getMinecraft().renderGlobal != null) {
+                    Minecraft.getMinecraft().renderGlobal.setWorldAndLoadRenderers(Minecraft.getMinecraft().world);
                 }
 
                 BlockRenderingSettings.INSTANCE.clearReloadRequired();
@@ -101,14 +101,14 @@ public class PipelineManager {
         // issues elsewhere.
         //
         // Without this code, there will be weird issues when reloading certain shaderpacks.
-        for (int i = 0; i < 16; i++) {
-            GlStateManager.glActiveTexture(GL20C.GL_TEXTURE0 + i);
-            GlStateManager._bindTexture(0);
+        for (int i = 0; i < 8; i++) {
+            GlStateManager.setActiveTexture(GL13.GL_TEXTURE0 + i);
+            GlStateManager.bindTexture(0);
         }
 
         // Set the active texture unit to unit 0
         //
         // This seems to be what most code expects. It's a sane default in any case.
-        GlStateManager.glActiveTexture(GL20C.GL_TEXTURE0);
+        GlStateManager.setActiveTexture(GL13.GL_TEXTURE0);
     }
 }

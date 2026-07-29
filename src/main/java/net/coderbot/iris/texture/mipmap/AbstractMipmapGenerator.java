@@ -1,6 +1,6 @@
 package net.coderbot.iris.texture.mipmap;
 
-import com.mojang.blaze3d.platform.NativeImage;
+import net.coderbot.iris.vendored.NativeImage;
 
 public abstract class AbstractMipmapGenerator implements CustomMipmapGenerator {
     @Override

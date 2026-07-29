@@ -1,12 +1,11 @@
 package net.coderbot.iris.shadows.frustum;
 
-import com.mojang.math.Matrix4f;
 import net.minecraft.client.renderer.culling.Frustum;
-import net.minecraft.world.phys.AABB;
+import net.minecraft.util.math.AxisAlignedBB;
 
 public class CullEverythingFrustum extends Frustum {
     public CullEverythingFrustum() {
-        super(new Matrix4f(), new Matrix4f());
+        super();
     }
 
     // for Sodium
@@ -21,7 +20,7 @@ public class CullEverythingFrustum extends Frustum {
     }
 
     @Override
-    public boolean isVisible(AABB aabb) {
+    public boolean isBoundingBoxInFrustum(AxisAlignedBB aabb) {
         return false;
     }
 }

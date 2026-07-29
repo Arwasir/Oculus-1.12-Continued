@@ -1,6 +1,5 @@
 package net.coderbot.iris.compat.sodium.mixin.shader_overrides;
 
-import com.mojang.blaze3d.systems.RenderSystem;
 import me.jellysquid.mods.sodium.client.gl.device.RenderDevice;
 import me.jellysquid.mods.sodium.client.gl.shader.GlShader;
 import me.jellysquid.mods.sodium.client.gl.shader.ShaderConstants;
@@ -39,10 +38,7 @@ import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 
-/**
- * Applies the Iris shader program overrides to Sodium's chunk rendering pipeline.
- */
-@Mixin(ChunkRenderShaderBackend.class)
+@Mixin(value = ChunkRenderShaderBackend.class, remap = false)
 public class MixinChunkRenderShaderBackend implements ChunkRenderBackendExt {
     @Shadow(remap = false)
     protected ChunkProgram activeProgram;
@@ -101,12 +97,13 @@ public class MixinChunkRenderShaderBackend implements ChunkRenderBackendExt {
         throw new AssertionError();
     }
 
-    @Inject(method = "<init>", at = @At("RETURN"), remap = false)
+    @Inject(method = "<init>", at = @At("RETURN"), remap = false, require = 0)
     private void iris$onInit(ChunkVertexType vertexType, CallbackInfo ci) {
         irisChunkProgramOverrides = new IrisChunkProgramOverrides();
     }
 
-    @Redirect(method = "createShader", at = @At(value = "INVOKE", target = "Lme/jellysquid/mods/sodium/client/gl/shader/ShaderLoader;loadShader(Lme/jellysquid/mods/sodium/client/gl/device/RenderDevice;Lme/jellysquid/mods/sodium/client/gl/shader/ShaderType;Lnet/minecraft/util/ResourceLocation;Ljava/util/List;)Lme/jellysquid/mods/sodium/client/gl/shader/GlShader;", ordinal = 0))
+    @Redirect(method = "createShader", at = @At(value = "INVOKE", target = "Lme/jellysquid/mods/sodium/client/gl/shader/ShaderLoader;loadShader(Lme/jellysquid/mods/sodium/client/gl/device/RenderDevice;Lme/jellysquid/mods/sodium/client/gl/shader/ShaderType;Lnet/minecraft/util/ResourceLocation;Ljava/util/List;)Lme/jellysquid/mods/sodium/client/gl/shader/GlShader;", ordinal = 0),
+            require = 0)
     private GlShader iris$redirectOriginalShader(RenderDevice device, ShaderType type, ResourceLocation name, List<String> constants) {
         if (this.vertexType == IrisModelVertexFormats.MODEL_VERTEX_XHFP) {
             String shader = getShaderSource(getShaderPath(name));
@@ -122,7 +119,7 @@ public class MixinChunkRenderShaderBackend implements ChunkRenderBackendExt {
         }
     }
 
-    @Inject(method = "createShaders", at = @At("HEAD"), remap = false)
+    @Inject(method = "createShaders", at = @At("HEAD"), remap = false, require = 0)
     private void iris$onCreateShaders(RenderDevice device, CallbackInfo ci) {
         this.device = device;
         WorldRenderingPipeline worldRenderingPipeline = Iris.getPipelineManager().getPipelineNullable();
@@ -138,8 +135,6 @@ public class MixinChunkRenderShaderBackend implements ChunkRenderBackendExt {
     @Override
     public void iris$begin(BlockRenderPass pass) {
         if (ShadowRenderingState.areShadowsCurrentlyBeingRendered()) {
-            // No back face culling during the shadow pass
-            // TODO: Hopefully this won't be necessary in the future...
             GlStateManager.disableCull();
         }
 
@@ -155,21 +150,22 @@ public class MixinChunkRenderShaderBackend implements ChunkRenderBackendExt {
                             ": Lme/jellysquid/mods/sodium/client/render/chunk/shader/ChunkProgram;",
                     args = "opcode=PUTFIELD",
                     remap = false,
-                    shift = At.Shift.AFTER))
+                    shift = At.Shift.AFTER),
+            require = 0)
     private void iris$applyOverride(CallbackInfo ci) {
         if (override != null) {
             this.activeProgram = override;
         }
     }
 
-    @Inject(method = "end", at = @At("RETURN"))
+    @Inject(method = "end", at = @At("RETURN"), require = 0)
     private void iris$onEnd(CallbackInfo ci) {
         ProgramUniforms.clearActiveUniforms();
         ProgramSamplers.clearActiveSamplers();
         Iris.getPipelineManager().getPipeline().ifPresent(WorldRenderingPipeline::endSodiumTerrainRendering);
     }
 
-    @Inject(method = "delete", at = @At("HEAD"), remap = false)
+    @Inject(method = "delete", at = @At("HEAD"), remap = false, require = 0)
     private void iris$onDelete(CallbackInfo ci) {
         irisChunkProgramOverrides.deleteShaders();
     }

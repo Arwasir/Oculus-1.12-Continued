@@ -1,8 +1,8 @@
 package net.coderbot.iris.shadow;
 
-import com.mojang.blaze3d.vertex.PoseStack;
-import com.mojang.math.Matrix4f;
-import com.mojang.math.Vector3f;
+import net.coderbot.iris.compat.sodium.wrapper.vertex.PoseStack;
+import net.coderbot.iris.compat.sodium.wrapper.math.Matrix4f;
+import net.coderbot.iris.compat.sodium.wrapper.math.Vector3f;
 
 import java.nio.FloatBuffer;
 

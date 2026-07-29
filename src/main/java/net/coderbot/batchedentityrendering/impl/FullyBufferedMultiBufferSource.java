@@ -1,14 +1,13 @@
 package net.coderbot.batchedentityrendering.impl;
 
-import com.mojang.blaze3d.vertex.BufferBuilder;
-import com.mojang.blaze3d.vertex.VertexConsumer;
+import net.minecraft.client.renderer.BufferBuilder;
 import net.coderbot.batchedentityrendering.impl.ordering.GraphTranslucencyRenderOrderManager;
 import net.coderbot.batchedentityrendering.impl.ordering.RenderOrderManager;
 import net.coderbot.iris.fantastic.WrappingMultiBufferSource;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderType;
-import net.minecraft.util.profiling.ProfilerFiller;
+import net.minecraft.profiler.Profiler;
 
 import java.util.*;
 import java.util.function.Function;
@@ -49,7 +48,7 @@ public class FullyBufferedMultiBufferSource extends MultiBufferSource.BufferSour
     }
 
     @Override
-    public VertexConsumer getBuffer(RenderType renderType) {
+    public BufferBuilder getBuffer(RenderType renderType) {
         if (wrappingFunction != null) {
             renderType = wrappingFunction.apply(renderType);
         }
@@ -82,9 +81,9 @@ public class FullyBufferedMultiBufferSource extends MultiBufferSource.BufferSour
 
     @Override
     public void endBatch() {
-        ProfilerFiller profiler = Minecraft.getInstance().getProfiler();
+        Profiler profiler = Minecraft.getMinecraft().profiler;
 
-        profiler.push("collect");
+        profiler.startSection("collect");
 
         Map<RenderType, List<BufferSegment>> typeToSegment = new HashMap<>();
 
@@ -96,11 +95,13 @@ public class FullyBufferedMultiBufferSource extends MultiBufferSource.BufferSour
             }
         }
 
-        profiler.popPush("resolve ordering");
+        profiler.endSection();
+        profiler.startSection("resolve ordering");
 
         Iterable<RenderType> renderOrder = renderOrderManager.getRenderOrder();
 
-        profiler.popPush("draw buffers");
+        profiler.endSection();
+        profiler.startSection("draw buffers");
 
         for (RenderType type : renderOrder) {
             type.setupRenderState();
@@ -115,12 +116,13 @@ public class FullyBufferedMultiBufferSource extends MultiBufferSource.BufferSour
             type.clearRenderState();
         }
 
-        profiler.popPush("reset");
+        profiler.endSection();
+        profiler.startSection("reset");
 
         renderOrderManager.reset();
         affinities.clear();
 
-        profiler.pop();
+        profiler.endSection();
     }
 
     public int getDrawCalls() {
@@ -220,7 +222,7 @@ public class FullyBufferedMultiBufferSource extends MultiBufferSource.BufferSour
         }
 
         @Override
-        public VertexConsumer getBuffer(RenderType renderType) {
+        public BufferBuilder getBuffer(RenderType renderType) {
             return wrapped.getBuffer(renderType);
         }
 

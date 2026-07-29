@@ -1,10 +1,11 @@
 package net.coderbot.iris.gui;
 
 import org.jetbrains.annotations.Nullable;
-import org.lwjgl.PointerBuffer;
-import org.lwjgl.system.MemoryStack;
-import org.lwjgl.util.tinyfd.TinyFileDialogs;
 
+import javax.swing.*;
+import javax.swing.filechooser.FileNameExtensionFilter;
+import java.awt.*;
+import java.io.File;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.Optional;
@@ -13,7 +14,8 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * Class used to make interfacing with {@link TinyFileDialogs} easier and asynchronous.
+ * Class used to make file dialogs asynchronous.
+ * Uses JFileChooser as a fallback since LWJGL 2 does not have tinyfd.
  */
 public final class FileDialogUtil {
     private static final ExecutorService FILE_DIALOG_EXECUTOR = Executors.newSingleThreadExecutor();
@@ -35,29 +37,74 @@ public final class FileDialogUtil {
         CompletableFuture<Optional<Path>> future = new CompletableFuture<>();
 
         FILE_DIALOG_EXECUTOR.submit(() -> {
-            String result = null;
-
-            try (MemoryStack stack = MemoryStack.stackPush()) {
-                PointerBuffer filterBuffer = stack.mallocPointer(filters.length);
-
-                for (String filter : filters) {
-                    filterBuffer.put(stack.UTF8(filter));
-                }
-                filterBuffer.flip();
-
-                String path = origin != null ? origin.toAbsolutePath().toString() : null;
-
-                if (dialog == DialogType.SAVE) {
-                    result = TinyFileDialogs.tinyfd_saveFileDialog(title, path, filterBuffer, filterLabel);
-                } else if (dialog == DialogType.OPEN) {
-                    result = TinyFileDialogs.tinyfd_openFileDialog(title, path, filterBuffer, filterLabel, false);
-                }
+            try {
+                // Ensure AWT is initialized on the EDT
+                SwingUtilities.invokeAndWait(() -> {
+                    try {
+                        UIManager.setLookAndFeel(UIManager.getSystemLookAndFeelClassName());
+                    } catch (Exception ignored) {
+                    }
+                });
+            } catch (Exception ignored) {
             }
 
-            future.complete(Optional.ofNullable(result).map(Paths::get));
+            SwingUtilities.invokeLater(() -> {
+                JFileChooser fileChooser = new JFileChooser();
+
+                if (origin != null) {
+                    File dir = origin.toAbsolutePath().getParent().toFile();
+                    if (dir.exists() && dir.isDirectory()) {
+                        fileChooser.setCurrentDirectory(dir);
+                    }
+                    fileChooser.setSelectedFile(origin.toAbsolutePath().toFile());
+                }
+
+                fileChooser.setDialogTitle(title);
+
+                if (filterLabel != null && filters != null && filters.length > 0) {
+                    // Build a combined filter pattern
+                    StringBuilder pattern = new StringBuilder();
+                    for (int i = 0; i < filters.length; i++) {
+                        if (i > 0) pattern.append(";");
+                        pattern.append(filters[i]);
+                    }
+                    fileChooser.addChoosableFileFilter(new FileNameExtensionFilter(filterLabel, getExtensions(filters)));
+                    fileChooser.setAcceptAllFileFilterUsed(true);
+                }
+
+                int result;
+                if (dialog == DialogType.SAVE) {
+                    result = fileChooser.showSaveDialog(null);
+                } else {
+                    result = fileChooser.showOpenDialog(null);
+                }
+
+                if (result == JFileChooser.APPROVE_OPTION) {
+                    File selected = fileChooser.getSelectedFile();
+                    future.complete(Optional.of(selected.toPath()));
+                } else {
+                    future.complete(Optional.empty());
+                }
+            });
         });
 
         return future;
+    }
+
+    private static String[] getExtensions(String... filters) {
+        String[] extensions = new String[filters.length];
+        for (int i = 0; i < filters.length; i++) {
+            String filter = filters[i];
+            // Remove leading "*." or "*"
+            if (filter.startsWith("*.")) {
+                extensions[i] = filter.substring(2);
+            } else if (filter.startsWith("*")) {
+                extensions[i] = filter.substring(1);
+            } else {
+                extensions[i] = filter;
+            }
+        }
+        return extensions;
     }
 
     public enum DialogType {

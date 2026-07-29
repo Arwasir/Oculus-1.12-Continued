@@ -1,7 +1,6 @@
 package net.coderbot.batchedentityrendering.impl;
 
-import com.mojang.blaze3d.vertex.BufferBuilder;
-import com.mojang.blaze3d.vertex.BufferUploader;
+import net.minecraft.client.renderer.BufferBuilder;
 
 public class BufferSegmentRenderer {
     private final BufferBuilder fakeBufferBuilder;
@@ -26,7 +25,7 @@ public class BufferSegmentRenderer {
      */
     public void drawInner(BufferSegment segment) {
         fakeBufferBuilderExt.setupBufferSlice(segment.getSlice(), segment.getDrawState());
-        BufferUploader.end(fakeBufferBuilder);
+        fakeBufferBuilder.finishDrawing();
         fakeBufferBuilderExt.teardownBufferSlice();
     }
 }

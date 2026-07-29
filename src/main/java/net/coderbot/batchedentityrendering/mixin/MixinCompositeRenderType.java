@@ -1,6 +1,6 @@
 package net.coderbot.batchedentityrendering.mixin;
 
-import com.mojang.blaze3d.vertex.VertexFormat;
+import net.minecraft.client.renderer.vertex.VertexFormat;
 import net.coderbot.batchedentityrendering.impl.BlendingStateHolder;
 import net.coderbot.batchedentityrendering.impl.TransparencyType;
 import net.minecraft.client.renderer.RenderStateShard;
@@ -14,7 +14,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 @Mixin(targets = "net/minecraft/client/renderer/RenderType$CompositeRenderType")
 public abstract class MixinCompositeRenderType extends RenderType implements BlendingStateHolder {
     private static final String INIT =
-            "<init>(Ljava/lang/String;Lcom/mojang/blaze3d/vertex/VertexFormat;IIZZLnet/minecraft/client/renderer/RenderType$CompositeState;)V";
+            "<init>(Ljava/lang/String;Lnet/minecraft/client/renderer/vertex/VertexFormat;IIZZLnet/minecraft/client/renderer/RenderType$CompositeState;)V";
 
     @Unique
     private TransparencyType transparencyType;

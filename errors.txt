@@ -1,0 +1,100 @@
+﻿I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\iris\fantastic\PhasedParticleEngine.java:3: error: class PhasedParticleManager is public, should be declared in a file named PhasedParticleManager.java
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\iris\mixin\entity_render_context\MixinBlockEntityRenderDispatcher.java:23: error: class MixinBlockRenderManager is public, should be declared in a file named MixinBlockRenderManager.java
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\iris\mixin\entity_render_context\MixinEntityRenderDispatcher.java:25: error: class MixinRenderManager is public, should be declared in a file named MixinRenderManager.java
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\iris\mixin\fantastic\MixinParticleEngine.java:46: error: class MixinParticleManager is public, should be declared in a file named MixinParticleManager.java
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\iris\mixin\MixinEntityRenderDispatcher.java:20: error: class MixinRenderManager is public, should be declared in a file named MixinRenderManager.java
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\iris\mixin\MixinParticleEngine.java:20: error: class MixinParticleManager is public, should be declared in a file named MixinParticleManager.java
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\iris\mixin\vertices\block_rendering\MixinClientLevel.java:14: error: class MixinWorldClient is public, should be declared in a file named MixinWorldClient.java
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\batchedentityrendering\impl\BufferBuilderExt.java:8: error: cannot find symbol
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\batchedentityrendering\impl\BufferSegment.java:10: error: cannot find symbol
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\batchedentityrendering\impl\BufferSegment.java:13: error: cannot find symbol
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\batchedentityrendering\impl\BufferSegment.java:23: error: cannot find symbol
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\batchedentityrendering\impl\FullyBufferedMultiBufferSource.java:16: error: no interface expected here
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\batchedentityrendering\impl\FullyBufferedMultiBufferSource.java:213: error: no interface expected here
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\batchedentityrendering\impl\OldFullyBufferedMultiBufferSource.java:12: error: no interface expected here
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\batchedentityrendering\mixin\CompositeStateAccessor.java:3: error: cannot find symbol
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\batchedentityrendering\mixin\CompositeStateAccessor.java:11: error: package RenderStateShard does not exist
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\batchedentityrendering\mixin\MixinBannerRenderer_Disabled.java:58: error: cannot find symbol
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\batchedentityrendering\mixin\MixinBannerRenderer_Disabled.java:58: error: cannot find symbol
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\batchedentityrendering\mixin\MixinBannerRenderer_Disabled.java:58: error: cannot find symbol
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\batchedentityrendering\mixin\MixinBufferBuilder_SegmentRendering.java:24: error: cannot find symbol
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\batchedentityrendering\mixin\MixinBufferBuilder_SegmentRendering.java:45: error: cannot find symbol
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\batchedentityrendering\mixin\MixinCompositeRenderType.java:6: error: cannot find symbol
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\batchedentityrendering\mixin\MixinLevelRenderer.java:36: error: cannot find symbol
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\batchedentityrendering\mixin\MixinLevelRenderer.java:36: error: cannot find symbol
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\batchedentityrendering\mixin\MixinLevelRenderer.java:50: error: cannot find symbol
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\batchedentityrendering\mixin\MixinLevelRenderer.java:50: error: cannot find symbol
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\batchedentityrendering\mixin\MixinLevelRenderer.java:57: error: cannot find symbol
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\batchedentityrendering\mixin\MixinLevelRenderer.java:57: error: cannot find symbol
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\batchedentityrendering\mixin\MixinLevelRenderer.java:64: error: cannot find symbol
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\batchedentityrendering\mixin\MixinLevelRenderer.java:64: error: cannot find symbol
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\batchedentityrendering\mixin\MixinLevelRenderer.java:70: error: cannot find symbol
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\batchedentityrendering\mixin\MixinLevelRenderer.java:70: error: cannot find symbol
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\batchedentityrendering\mixin\MixinLevelRenderer_EntityListSorting.java:4: error: cannot find symbol
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\batchedentityrendering\mixin\MixinRenderBuffers.java:5: error: cannot find symbol
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\batchedentityrendering\mixin\MixinRenderBuffers.java:20: error: cannot find symbol
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\batchedentityrendering\mixin\MixinRenderBuffers.java:57: error: cannot find symbol
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\batchedentityrendering\mixin\MixinTheEndPortalRenderer.java:55: error: cannot find symbol
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\batchedentityrendering\mixin\RenderStateShardAccessor.java:3: error: cannot find symbol
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\batchedentityrendering\mixin\RenderStateShardAccessor.java:10: error: package RenderStateShard does not exist
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\batchedentityrendering\mixin\RenderStateShardAccessor.java:15: error: package RenderStateShard does not exist
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\batchedentityrendering\mixin\RenderStateShardAccessor.java:20: error: package RenderStateShard does not exist
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\iris\gl\uniform\LocationalUniformHolder.java:73: error: package com.mojang.math does not exist
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\iris\gl\uniform\UniformHolder.java:27: error: package com.mojang.math does not exist
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\iris\compat\sodium\impl\shader_overrides\IrisChunkProgram.java:83: error: cannot find symbol
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\iris\mixin\LevelRendererAccessor.java:7: error: cannot find symbol
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\iris\mixin\LevelRendererAccessor.java:24: error: package LevelRenderer does not exist
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\iris\compat\sodium\impl\vertex_format\entity_xhfp\EntityVertexBufferWriterNio.java:11: error: cannot find symbol
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\iris\compat\sodium\impl\vertex_format\entity_xhfp\EntityVertexBufferWriterUnsafe.java:11: error: cannot find symbol
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\iris\compat\sodium\impl\vertex_format\entity_xhfp\GlyphVertexBufferWriterNio.java:11: error: cannot find symbol
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\iris\compat\sodium\impl\vertex_format\entity_xhfp\GlyphVertexBufferWriterUnsafe.java:11: error: cannot find symbol
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\iris\compat\sodium\mixin\separate_ao\MixinBufferBuilder_IntrinsicSeparateAo.java:24: error: cannot find symbol
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\iris\gl\shader\StandardMacros.java:11: error: cannot find symbol
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\iris\gl\uniform\MatrixUniform.java:11: error: cannot find symbol
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\iris\gl\uniform\MatrixUniform.java:12: error: cannot find symbol
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\iris\gl\uniform\MatrixUniform.java:14: error: cannot find symbol
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\iris\gl\uniform\VanillaVector3Uniform.java:9: error: cannot find symbol
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\iris\gl\uniform\VanillaVector3Uniform.java:10: error: cannot find symbol
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\iris\gl\uniform\VanillaVector3Uniform.java:12: error: cannot find symbol
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\iris\gui\GuiUtil.java:9: error: package net.minecraft.audio does not exist
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\iris\gui\GuiUtil.java:131: error: cannot find symbol
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\iris\gui\GuiUtil.java:131: error: cannot find symbol
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\iris\gui\GuiUtil.java:148: error: cannot find symbol
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\iris\gui\GuiUtil.java:148: error: cannot find symbol
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\iris\gui\element\IrisObjectSelectionList.java:7: error: cannot find symbol
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\iris\gui\element\IrisObjectSelectionList.java:7: error: package ObjectSelectionList does not exist
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\iris\gui\element\screen\ElementWidgetScreenData.java:9: error: cannot find symbol
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\iris\gui\element\screen\ElementWidgetScreenData.java:12: error: cannot find symbol
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\iris\gui\element\ShaderPackOptionList.java:88: error: package ObjectSelectionList does not exist
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\iris\gui\element\ShaderPackOptionList.java:27: error: cannot find symbol
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\iris\gui\element\ShaderPackOptionList.java:31: error: cannot find symbol
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\iris\gui\element\ShaderPackOptionList.java:58: error: cannot find symbol
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\iris\gui\element\widget\AbstractElementWidget.java:19: error: cannot find symbol
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\iris\gui\element\ShaderPackOptionList.java:98: error: cannot find symbol
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\iris\gui\element\ShaderPackOptionList.java:99: error: cannot find symbol
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\iris\gui\element\ShaderPackOptionList.java:101: error: cannot find symbol
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\iris\gui\element\ShaderPackOptionList.java:102: error: cannot find symbol
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\iris\gui\element\ShaderPackOptionList.java:103: error: cannot find symbol
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\iris\gui\element\ShaderPackOptionList.java:105: error: cannot find symbol
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\iris\gui\element\ShaderPackOptionList.java:111: error: cannot find symbol
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\iris\gui\element\ShaderPackOptionList.java:119: error: cannot find symbol
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\iris\gui\element\ShaderPackOptionList.java:148: error: cannot find symbol
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\iris\gui\element\ShaderPackOptionList.java:187: error: cannot find symbol
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\iris\gui\element\ShaderPackOptionList.java:187: error: cannot find symbol
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\iris\gui\element\ShaderPackOptionList.java:315: error: cannot find symbol
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\iris\gui\element\ShaderPackOptionList.java:320: error: cannot find symbol
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\iris\gui\element\ShaderPackOptionList.java:328: error: cannot find symbol
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\iris\gui\element\ShaderPackSelectionList.java:130: error: package ObjectSelectionList does not exist
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\iris\gui\element\ShaderPackSelectionList.java:19: error: cannot find symbol
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\iris\gui\element\ShaderPackSelectionList.java:23: error: cannot find symbol
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\iris\gui\element\ShaderPackSelectionList.java:100: error: cannot find symbol
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\iris\gui\element\widget\BaseOptionElementWidget.java:24: error: cannot find symbol
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\iris\gui\element\widget\BaseOptionElementWidget.java:25: error: cannot find symbol
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\iris\gui\element\widget\BaseOptionElementWidget.java:29: error: cannot find symbol
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\iris\gui\element\widget\BaseOptionElementWidget.java:39: error: cannot find symbol
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\iris\gui\element\widget\BaseOptionElementWidget.java:46: error: cannot find symbol
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\iris\gui\element\widget\BaseOptionElementWidget.java:150: error: cannot find symbol
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\iris\gui\element\widget\BaseOptionElementWidget.java:155: error: cannot find symbol
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\iris\gui\element\widget\CommentedElementWidget.java:13: error: cannot find symbol
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\iris\gui\element\widget\CommentedElementWidget.java:15: error: cannot find symbol
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\iris\gui\element\widget\BooleanElementWidget.java:34: error: cannot find symbol

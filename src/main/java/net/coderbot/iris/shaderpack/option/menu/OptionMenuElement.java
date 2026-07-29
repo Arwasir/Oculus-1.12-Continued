@@ -30,14 +30,14 @@ public abstract class OptionMenuElement {
             return new OptionMenuLinkElement(elementString.substring(1, elementString.length() - 1));
         }
 
-        Map<String, MergedBooleanOption> booleanOptions = shaderPackOptions.getOptionSet().getBooleanOptions();
-        Map<String, MergedStringOption> stringOptions = shaderPackOptions.getOptionSet().getStringOptions();
+        Map<String, MergedBooleanOption> booleanGameSettings = shaderPackOptions.getOptionSet().getBooleanOptions();
+        Map<String, MergedStringOption> stringGameSettings = shaderPackOptions.getOptionSet().getStringOptions();
 
         // Option elements (boolean and string), only succeed if the option is defined in the shader source
-        if (booleanOptions.containsKey(elementString)) {
-            return new OptionMenuBooleanOptionElement(elementString, container, shaderProperties, shaderPackOptions.getOptionValues(), booleanOptions.get(elementString).getOption());
-        } else if (stringOptions.containsKey(elementString)) {
-            return new OptionMenuStringOptionElement(elementString, container, shaderProperties, shaderPackOptions.getOptionValues(), stringOptions.get(elementString).getOption());
+        if (booleanGameSettings.containsKey(elementString)) {
+            return new OptionMenuBooleanOptionElement(elementString, container, shaderProperties, shaderPackOptions.getOptionValues(), booleanGameSettings.get(elementString).getOption());
+        } else if (stringGameSettings.containsKey(elementString)) {
+            return new OptionMenuStringOptionElement(elementString, container, shaderProperties, shaderPackOptions.getOptionValues(), stringGameSettings.get(elementString).getOption());
         }
 
         // Handled and ignored with log warning

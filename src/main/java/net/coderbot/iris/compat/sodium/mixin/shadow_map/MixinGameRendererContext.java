@@ -13,16 +13,19 @@ import java.nio.FloatBuffer;
  * Allows the Iris shadow map projection matrix to be used during shadow rendering instead of the player view's
  * projection matrix.
  */
-@Mixin(GameRendererContext.class)
+@Mixin(value = GameRendererContext.class, remap = false)
 public class MixinGameRendererContext {
     @Redirect(method = "getModelViewProjectionMatrix",
             at = @At(value = "INVOKE",
                     target = "Lrepack/joml/Matrix4f;get(Ljava/nio/FloatBuffer;)Ljava/nio/FloatBuffer;"))
     private static FloatBuffer iris$useShadowProjectionMatrix(Matrix4f instance, FloatBuffer buffer) {
         if (ShadowRenderingState.areShadowsCurrentlyBeingRendered()) {
-            return instance.get(ShadowRenderingState.getShadowOrthoMatrix());
-        } else {
-            return instance.get(buffer);
+            net.coderbot.iris.compat.sodium.wrapper.math.Matrix4f shadowMatrix = ShadowRenderingState.getShadowOrthoMatrix();
+            if (shadowMatrix != null) {
+                shadowMatrix.store(buffer);
+                return buffer;
+            }
         }
+        return instance.get(buffer);
     }
 }

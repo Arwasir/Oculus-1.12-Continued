@@ -288,7 +288,7 @@ public class ProgramUniforms {
             IntBuffer typeBuf = BufferUtils.createIntBuffer(1);
 
             for (int index = 0; index < activeUniforms; index++) {
-                String name = IrisRenderSystem.getActiveUniform(program, index, 128, sizeBuf, typeBuf);
+                String name = IrisRenderSystem.getActiveUniform(program, index, 128, typeBuf, BufferUtils.createByteBuffer(128));
 
                 if (name.isEmpty()) {
                     // No further information available.

@@ -2,8 +2,7 @@ package net.coderbot.iris.mixin;
 
 import net.coderbot.iris.Iris;
 import net.coderbot.iris.gui.option.IrisVideoSettings;
-import net.minecraft.ChatFormatting;
-import net.minecraft.client.gui.components.DebugScreenOverlay;
+import net.minecraft.util.text.TextFormatting;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
@@ -17,7 +16,7 @@ import java.text.StringCharacterIterator;
 import java.util.List;
 import java.util.Objects;
 
-@Mixin(DebugScreenOverlay.class)
+@Mixin(targets = "net.minecraft.client.gui.GuiOverlayDebug", remap = false)
 public abstract class MixinDebugScreenOverlay {
     @Unique
     private static final List<BufferPoolMXBean> iris$pools = ManagementFactory.getPlatformMXBeans(BufferPoolMXBean.class);
@@ -38,7 +37,6 @@ public abstract class MixinDebugScreenOverlay {
         iris$directPool = Objects.requireNonNull(found);
     }
 
-    // stackoverflow.com/a/3758880
     @Unique
     private static String iris$humanReadableByteCountBin(long bytes) {
         long absB = bytes == Long.MIN_VALUE ? Long.MAX_VALUE : Math.abs(bytes);
@@ -55,13 +53,12 @@ public abstract class MixinDebugScreenOverlay {
         return String.format("%.3f %ciB", value / 1024.0, ci.current());
     }
 
-    // From Sodium
     @Unique
     private static long iris$getNativeMemoryUsage() {
         return ManagementFactory.getMemoryMXBean().getNonHeapMemoryUsage().getUsed();
     }
 
-    @Inject(method = "getSystemInformation", at = @At("RETURN"))
+    @Inject(method = "getSystemInformation", at = @At("RETURN"), require = 0)
     private void iris$appendShaderPackText(CallbackInfoReturnable<List<String>> cir) {
         List<String> messages = cir.getReturnValue();
 
@@ -86,13 +83,13 @@ public abstract class MixinDebugScreenOverlay {
         }
     }
 
-    @Inject(method = "getGameInformation", at = @At("RETURN"))
+    @Inject(method = "getGameInformation", at = @At("RETURN"), require = 0)
     private void iris$appendShadowDebugText(CallbackInfoReturnable<List<String>> cir) {
         List<String> messages = cir.getReturnValue();
 
         if (!Iris.isSodiumInstalled() && Iris.getCurrentPack().isPresent()) {
-            messages.add(1, ChatFormatting.YELLOW + "[" + Iris.MODNAME + "] Rubidium isn't installed; you will have poor performance.");
-            messages.add(2, ChatFormatting.YELLOW + "[" + Iris.MODNAME + "] Install Rubidium if you want to run benchmarks or get higher FPS!");
+            messages.add(1, TextFormatting.YELLOW + "[" + Iris.MODNAME + "] Rubidium isn't installed; you will have poor performance.");
+            messages.add(2, TextFormatting.YELLOW + "[" + Iris.MODNAME + "] Install Rubidium if you want to run benchmarks or get higher FPS!");
         }
 
         Iris.getPipelineManager().getPipeline().ifPresent(pipeline -> pipeline.addDebugText(messages));

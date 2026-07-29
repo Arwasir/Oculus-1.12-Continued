@@ -1,12 +1,12 @@
 package net.coderbot.iris.texture.util;
 
-import com.mojang.blaze3d.platform.NativeImage;
-import com.mojang.blaze3d.systems.RenderSystem;
-import net.minecraft.Util;
+import net.coderbot.iris.vendored.NativeImage;
+import net.minecraft.client.renderer.GlStateManager;
 import net.minecraft.client.Minecraft;
 import org.apache.commons.io.FilenameUtils;
 
 import java.io.File;
+import java.util.concurrent.Executors;
 
 public class TextureExporter {
     public static void exportTextures(String directory, String filename, int textureId, int mipLevel, int width, int height) {
@@ -19,14 +19,14 @@ public class TextureExporter {
 
     public static void exportTexture(String directory, String filename, int textureId, int level, int width, int height) {
         NativeImage nativeImage = new NativeImage(width, height, false);
-        RenderSystem.bindTexture(textureId);
+        GlStateManager.bindTexture(textureId);
         nativeImage.downloadTexture(level, false);
 
-        File dir = new File(Minecraft.getInstance().gameDirectory, directory);
+        File dir = new File(Minecraft.getMinecraft().gameDir, directory);
         dir.mkdirs();
         File file = new File(dir, filename);
 
-        Util.ioPool().execute(() -> {
+        Executors.newSingleThreadExecutor().execute(() -> {
             try {
                 nativeImage.writeToFile(file);
             } catch (Exception var7) {

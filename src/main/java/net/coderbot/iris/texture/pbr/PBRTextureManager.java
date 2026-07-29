@@ -1,9 +1,10 @@
 package net.coderbot.iris.texture.pbr;
 
-import com.mojang.blaze3d.platform.GlStateManager;
+import net.minecraft.client.renderer.GlStateManager;
 import it.unimi.dsi.fastutil.ints.Int2ObjectMap;
 import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
 import net.coderbot.iris.Iris;
+import net.coderbot.iris.mixin.GlStateManagerAccessor;
 import net.coderbot.iris.gl.state.StateUpdateNotifiers;
 import net.coderbot.iris.rendertarget.NativeImageBackedSingleColorTexture;
 import net.coderbot.iris.texture.TextureTracker;
@@ -51,11 +52,10 @@ public class PBRTextureManager {
 
     private static void closeTexture(AbstractTexture texture) {
         try {
-            texture.close();
+            texture.deleteGlTexture();
         } catch (Exception e) {
             //
         }
-        texture.releaseId();
     }
 
     public static void notifyPBRTexturesChanged() {
@@ -97,15 +97,15 @@ public class PBRTextureManager {
             Class<? extends AbstractTexture> clazz = texture.getClass();
             PBRTextureLoader loader = PBRTextureLoaderRegistry.INSTANCE.getLoader(clazz);
             if (loader != null) {
-                int previousTextureBinding = GlStateManager.getActiveTextureName();
+                int previousTextureBinding = GlStateManagerAccessor.getTEXTURES()[GlStateManagerAccessor.getActiveTexture()].textureName;
                 consumer.clear();
                 try {
-                    loader.load(texture, Minecraft.getInstance().getResourceManager(), consumer);
+                    loader.load(texture, Minecraft.getMinecraft().getResourceManager(), consumer);
                     return consumer.toHolder();
                 } catch (Exception e) {
                     Iris.logger.debug("Failed to load PBR textures for texture " + id, e);
                 } finally {
-                    GlStateManager._bindTexture(previousTextureBinding);
+                    GlStateManager.bindTexture(previousTextureBinding);
                 }
             }
         }
@@ -130,8 +130,8 @@ public class PBRTextureManager {
 
     public void close() {
         clear();
-        defaultNormalTexture.close();
-        defaultSpecularTexture.close();
+        defaultNormalTexture.deleteGlTexture();
+        defaultSpecularTexture.deleteGlTexture();
     }
 
     private void closeHolder(PBRTextureHolder holder) {

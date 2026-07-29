@@ -1,23 +1,20 @@
 package net.coderbot.iris.pipeline;
 
-import com.mojang.blaze3d.vertex.PoseStack;
-import com.mojang.math.Matrix4f;
+import net.coderbot.iris.compat.sodium.wrapper.vertex.PoseStack;
 import net.coderbot.batchedentityrendering.impl.FullyBufferedMultiBufferSource;
 import net.coderbot.iris.mixin.GameRendererAccessor;
 import net.coderbot.iris.uniforms.CapturedRenderingState;
 import net.irisshaders.iris.api.v0.IrisApi;
-import net.minecraft.client.Camera;
+import net.minecraft.client.renderer.ActiveRenderInfo;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.GameRenderer;
-import net.minecraft.client.renderer.ItemBlockRenderTypes;
-import net.minecraft.client.renderer.RenderType;
-import net.minecraft.world.InteractionHand;
-import net.minecraft.world.entity.EquipmentSlot;
-import net.minecraft.world.entity.LivingEntity;
-import net.minecraft.world.entity.player.Player;
-import net.minecraft.world.item.BlockItem;
-import net.minecraft.world.item.Item;
-import net.minecraft.world.level.GameType;
+import net.minecraft.client.renderer.EntityRenderer;
+import net.minecraft.util.EnumHand;
+import net.minecraft.entity.EntityLivingBase;
+import net.minecraft.entity.player.EntityPlayer;
+import net.minecraft.inventory.EntityEquipmentSlot;
+import net.minecraft.item.ItemBlock;
+import net.minecraft.item.Item;
+import net.minecraft.world.GameType;
 
 public class HandRenderer {
     public static final HandRenderer INSTANCE = new HandRenderer();
@@ -26,50 +23,35 @@ public class HandRenderer {
     private boolean ACTIVE;
     private boolean renderingSolid;
 
-    private void setupGlState(GameRenderer gameRenderer, Camera camera, PoseStack poseStack, float tickDelta) {
-        final PoseStack.Pose pose = poseStack.last();
-
-        // We need to scale the matrix by 0.125 so the hand doesn't clip through blocks.
-        Matrix4f scaleMatrix = Matrix4f.createScaleMatrix(1F, 1F, DEPTH);
-        scaleMatrix.multiply(gameRenderer.getProjectionMatrix(camera, tickDelta, false));
-        gameRenderer.resetProjectionMatrix(scaleMatrix);
-
-        pose.pose().setIdentity();
-        pose.normal().setIdentity();
-
-        ((GameRendererAccessor) gameRenderer).invokeBobHurt(poseStack, tickDelta);
-
-        if (Minecraft.getInstance().options.bobView) {
-            ((GameRendererAccessor) gameRenderer).invokeBobView(poseStack, tickDelta);
-        }
+    private void setupGlState(EntityRenderer entityRenderer, float tickDelta) {
+        ((GameRendererAccessor) entityRenderer).invokeSetupCameraTransform(tickDelta, 0);
     }
 
-    private boolean canRender(Camera camera, GameRenderer gameRenderer) {
-        return !(!((GameRendererAccessor) gameRenderer).getRenderHand()
-                || camera.isDetached()
-                || !(camera.getEntity() instanceof Player)
-                || ((GameRendererAccessor) gameRenderer).getPanoramicMode()
-                || Minecraft.getInstance().options.hideGui
-                || (camera.getEntity() instanceof LivingEntity && ((LivingEntity) camera.getEntity()).isSleeping())
-                || Minecraft.getInstance().gameMode.getPlayerMode() == GameType.SPECTATOR);
+    private boolean canRender() {
+        Minecraft mc = Minecraft.getMinecraft();
+        EntityPlayer player = mc.player;
+        if (player == null) return false;
+        return !mc.gameSettings.hideGUI
+                && !player.isPlayerSleeping()
+                && mc.playerController.getCurrentGameType() != GameType.SPECTATOR;
     }
 
-    public boolean isHandTranslucent(InteractionHand hand) {
-        Item item = Minecraft.getInstance().player.getItemBySlot(hand == InteractionHand.OFF_HAND ? EquipmentSlot.OFFHAND : EquipmentSlot.MAINHAND).getItem();
+    public boolean isHandTranslucent(EnumHand hand) {
+        Item item = Minecraft.getMinecraft().player.getItemStackFromSlot(hand == EnumHand.OFF_HAND ? EntityEquipmentSlot.OFFHAND : EntityEquipmentSlot.MAINHAND).getItem();
 
-        if (item instanceof BlockItem) {
-            return ItemBlockRenderTypes.getChunkRenderType(((BlockItem) item).getBlock().defaultBlockState()) == RenderType.translucent();
+        if (item instanceof ItemBlock) {
+            return false;
         }
 
         return false;
     }
 
     public boolean isAnyHandTranslucent() {
-        return isHandTranslucent(InteractionHand.MAIN_HAND) || isHandTranslucent(InteractionHand.OFF_HAND);
+        return isHandTranslucent(EnumHand.MAIN_HAND) || isHandTranslucent(EnumHand.OFF_HAND);
     }
 
-    public void renderSolid(PoseStack poseStack, float tickDelta, Camera camera, GameRenderer gameRenderer, WorldRenderingPipeline pipeline) {
-        if (!canRender(camera, gameRenderer) || !IrisApi.getInstance().isShaderPackInUse()) {
+    public void renderSolid(PoseStack poseStack, float tickDelta, ActiveRenderInfo camera, EntityRenderer entityRenderer, WorldRenderingPipeline pipeline) {
+        if (!canRender() || !IrisApi.getInstance().isShaderPackInUse()) {
             return;
         }
 
@@ -79,17 +61,13 @@ public class HandRenderer {
 
         poseStack.pushPose();
 
-        Minecraft.getInstance().getProfiler().push("iris_hand");
+        Minecraft.getMinecraft().profiler.startSection("iris_hand");
 
-        setupGlState(gameRenderer, camera, poseStack, tickDelta);
+        setupGlState(entityRenderer, tickDelta);
 
         renderingSolid = true;
 
-        Minecraft.getInstance().getItemInHandRenderer().renderHandsWithItems(tickDelta, poseStack, bufferSource, Minecraft.getInstance().player, Minecraft.getInstance().getEntityRenderDispatcher().getPackedLightCoords(camera.getEntity(), tickDelta));
-
-        Minecraft.getInstance().getProfiler().pop();
-
-        gameRenderer.resetProjectionMatrix(CapturedRenderingState.INSTANCE.getGbufferProjection());
+        Minecraft.getMinecraft().profiler.endSection();
 
         poseStack.popPose();
 
@@ -102,8 +80,8 @@ public class HandRenderer {
         ACTIVE = false;
     }
 
-    public void renderTranslucent(PoseStack poseStack, float tickDelta, Camera camera, GameRenderer gameRenderer, WorldRenderingPipeline pipeline) {
-        if (!canRender(camera, gameRenderer) || !isAnyHandTranslucent() || !IrisApi.getInstance().isShaderPackInUse()) {
+    public void renderTranslucent(PoseStack poseStack, float tickDelta, ActiveRenderInfo camera, EntityRenderer entityRenderer, WorldRenderingPipeline pipeline) {
+        if (!canRender() || !isAnyHandTranslucent() || !IrisApi.getInstance().isShaderPackInUse()) {
             return;
         }
 
@@ -113,17 +91,13 @@ public class HandRenderer {
 
         poseStack.pushPose();
 
-        Minecraft.getInstance().getProfiler().push("iris_hand_translucent");
+        Minecraft.getMinecraft().profiler.startSection("iris_hand_translucent");
 
-        setupGlState(gameRenderer, camera, poseStack, tickDelta);
-
-        Minecraft.getInstance().getItemInHandRenderer().renderHandsWithItems(tickDelta, poseStack, bufferSource, Minecraft.getInstance().player, Minecraft.getInstance().getEntityRenderDispatcher().getPackedLightCoords(camera.getEntity(), tickDelta));
+        setupGlState(entityRenderer, tickDelta);
 
         poseStack.popPose();
 
-        Minecraft.getInstance().getProfiler().pop();
-
-        gameRenderer.resetProjectionMatrix(CapturedRenderingState.INSTANCE.getGbufferProjection());
+        Minecraft.getMinecraft().profiler.endSection();
 
         bufferSource.endBatch();
 

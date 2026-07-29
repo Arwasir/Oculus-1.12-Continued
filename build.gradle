@@ -67,7 +67,7 @@ dependencies {
 	}
 
 	implementation 'org.jetbrains:annotations:20.1.0'
-	implementation "me.jellysquid.mods.sodium:vintagium:mc1.12.2-0.1:dev"
+	implementation files("libs/relictium-mc1.12.2-1.2.0-dev.jar")
 
 }
 
@@ -79,6 +79,14 @@ processResources {
 				'mod_version': project.mod_version,
 				'mod_description': project.mod_description,
 				'minecraft_version': project.minecraft_version
+		)
+	}
+}
+
+jar {
+	manifest {
+		attributes(
+			'MixinConfigs': 'mixins.oculus.json,mixins.oculus.fantastic.json,mixins.oculus.vertexformat.json,mixins.oculus.bettermipmaps.json,mixins.oculus.fixes.maxfpscrash.json,mixins.oculus.optimized-stitching.json,oculus-batched-entity-rendering.mixins.json,mixins.oculus.compat.sodium.json,mixins.oculus.compat.json'
 		)
 	}
 }

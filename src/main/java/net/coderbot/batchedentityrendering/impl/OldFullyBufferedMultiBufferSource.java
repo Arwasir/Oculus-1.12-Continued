@@ -1,7 +1,6 @@
 package net.coderbot.batchedentityrendering.impl;
 
-import com.mojang.blaze3d.vertex.BufferBuilder;
-import com.mojang.blaze3d.vertex.VertexConsumer;
+import net.minecraft.client.renderer.BufferBuilder;
 import it.unimi.dsi.fastutil.objects.Object2IntMap;
 import it.unimi.dsi.fastutil.objects.Object2IntOpenHashMap;
 import net.minecraft.client.renderer.MultiBufferSource;
@@ -43,7 +42,7 @@ public class OldFullyBufferedMultiBufferSource extends MultiBufferSource.BufferS
     }
 
     @Override
-    public VertexConsumer getBuffer(RenderType renderType) {
+    public BufferBuilder getBuffer(RenderType renderType) {
         flushed = false;
 
         BufferBuilder buffer = bufferBuilders.computeIfAbsent(renderType, type -> new BufferBuilder(type.bufferSize()));
@@ -124,7 +123,7 @@ public class OldFullyBufferedMultiBufferSource extends MultiBufferSource.BufferS
 
         if (activeBuffers.remove(buffer)) {
             type.end(buffer, 0, 0, 0);
-            buffer.clear();
+            buffer.reset();
         } else {
             // Schedule the buffer for removal next frame if it isn't used this frame.
             int unusedCount = unused.getOrDefault(type, 0);

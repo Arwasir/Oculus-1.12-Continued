@@ -1,16 +1,16 @@
 package net.coderbot.iris.mixin.gui;
 
-import com.mojang.blaze3d.systems.RenderSystem;
-import com.mojang.blaze3d.vertex.PoseStack;
+import net.minecraft.client.renderer.GlStateManager;
+import net.coderbot.iris.compat.sodium.wrapper.vertex.PoseStack;
 import net.coderbot.iris.Iris;
 import net.coderbot.iris.gui.screen.HudHideable;
 import net.coderbot.iris.pipeline.WorldRenderingPipeline;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.Font;
+import net.minecraft.client.gui.FontRenderer;
 import net.minecraft.client.gui.Gui;
 import net.minecraft.client.gui.GuiComponent;
-import net.minecraft.client.gui.screens.Screen;
-import net.minecraft.world.entity.Entity;
+import net.minecraft.client.gui.GuiScreen;
+import net.minecraft.entity.Entity;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -29,7 +29,7 @@ public class MixinGui {
 
     @Inject(method = "render", at = @At("HEAD"), cancellable = true)
     public void iris$handleHudHidingScreens(PoseStack poseStack, float tickDelta, CallbackInfo ci) {
-        Screen screen = this.minecraft.screen;
+        GuiScreen screen = this.minecraft.currentScreen;
 
         if (screen instanceof HudHideable) {
             ci.cancel();
@@ -40,12 +40,12 @@ public class MixinGui {
     @Inject(method = "render", at = @At("RETURN"))
     public void iris$displayBigSodiumWarning(PoseStack poseStack, float tickDelta, CallbackInfo ci) {
         if (Iris.isSodiumInstalled()
-                || Minecraft.getInstance().options.renderDebug
+                || Minecraft.getMinecraft().gameSettings.showDebugInfo
                 || !Iris.getCurrentPack().isPresent()) {
             return;
         }
 
-        Font font = Minecraft.getInstance().font;
+        FontRenderer font = Minecraft.getMinecraft().fontRenderer;
 
         List<String> warningLines = new ArrayList<>();
         warningLines.add("[" + Iris.MODNAME + "] Sodium isn't installed; you will have poor performance.");
@@ -55,11 +55,11 @@ public class MixinGui {
             String string = warningLines.get(i);
 
             final int lineHeight = 9;
-            final int lineWidth = font.width(string);
+            final int lineWidth = font.getStringWidth(string);
             final int y = 2 + lineHeight * i;
 
             GuiComponent.fill(poseStack, 1, y - 1, 2 + lineWidth + 1, y + lineHeight - 1, 0x9050504E);
-            font.draw(poseStack, string, 2.0F, y, 0xFFFF55);
+            font.drawStringWithShadow(string, 2.0F, y, 0xFFFF55);
         }
     }
 
@@ -69,8 +69,8 @@ public class MixinGui {
 
         if (pipeline != null && !pipeline.shouldRenderVignette()) {
             // we need to set up the GUI render state ourselves if we cancel the vignette
-            RenderSystem.enableDepthTest();
-            RenderSystem.defaultBlendFunc();
+            GlStateManager.enableDepth();
+            GlStateManager.tryBlendFuncSeparate(770, 771, 1, 0);
 
             ci.cancel();
         }

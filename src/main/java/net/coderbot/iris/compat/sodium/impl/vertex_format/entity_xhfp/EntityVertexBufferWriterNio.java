@@ -13,7 +13,7 @@ import net.minecraft.client.renderer.texture.OverlayTexture;
 import java.nio.ByteBuffer;
 
 public class EntityVertexBufferWriterNio extends VertexBufferWriterNio implements QuadVertexSink, GlyphVertexSink {
-    private static final int STRIDE = IrisVertexFormats.ENTITY.getVertexSize();
+    private static final int STRIDE = IrisVertexFormats.ENTITY.getSize();
 
     private final QuadViewEntity.QuadViewEntityNio quad = new QuadViewEntity.QuadViewEntityNio();
     private final Vector3f saveNormal = new Vector3f();

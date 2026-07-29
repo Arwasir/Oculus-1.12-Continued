@@ -2,7 +2,7 @@
 
 package net.coderbot.iris.gl.shader;
 
-import com.mojang.blaze3d.platform.GlStateManager;
+import net.minecraft.client.renderer.GlStateManager;
 import net.coderbot.iris.gl.GLDebug;
 import net.coderbot.iris.gl.IrisRenderSystem;
 import net.minecraft.client.renderer.OpenGlHelper;
@@ -10,7 +10,7 @@ import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL20;
-import org.lwjgl.opengl.GL20C;
+import org.lwjgl.opengl.GL20;
 import org.lwjgl.opengl.KHRDebug;
 
 public class ProgramCreator {

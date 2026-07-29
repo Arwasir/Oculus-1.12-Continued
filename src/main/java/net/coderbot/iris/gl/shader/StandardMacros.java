@@ -1,22 +1,22 @@
 package net.coderbot.iris.gl.shader;
 
 import com.google.common.collect.ImmutableList;
-import com.mojang.blaze3d.platform.GlStateManager;
-import com.mojang.blaze3d.platform.GlUtil;
+import net.minecraft.client.renderer.GlStateManager;
+import net.minecraft.client.renderer.GlStateManager;
 import net.coderbot.iris.pipeline.HandRenderer;
 import net.coderbot.iris.pipeline.WorldRenderingPhase;
 import net.coderbot.iris.shaderpack.StringPair;
 import net.coderbot.iris.texture.format.TextureFormat;
 import net.coderbot.iris.texture.format.TextureFormatLoader;
-import net.minecraft.SharedConstants;
-import net.minecraft.Util;
+import net.minecraftforge.fml.common.Loader;
+import net.minecraft.util.Util;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.GlStateManager;
 import net.minecraft.client.renderer.OpenGlHelper;
 import net.minecraft.util.Util;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL20;
-import org.lwjgl.opengl.GL20C;
+import org.lwjgl.opengl.GL20;
 
 import java.util.*;
 import java.util.regex.Matcher;
@@ -77,7 +77,7 @@ public class StandardMacros {
      * @see <a href="https://github.com/sp614x/optifine/blob/9c6a5b5326558ccc57c6490b66b3be3b2dc8cbef/OptiFineDoc/doc/shaders.txt#L696-L699">Optifine Doc</a>
      */
     public static String getMcVersion() {
-        String version = SharedConstants.getCurrentVersion().getReleaseTarget();
+        String version = Loader.instance().getMCVersionString();
         // release target so snapshots are set to the higher version
         //
         // For example if we were running iris on 21w07a, getReleaseTarget() would return 1.17

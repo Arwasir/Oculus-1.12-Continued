@@ -2,7 +2,7 @@ package net.coderbot.iris.texture.pbr.loader;
 
 import net.minecraft.client.renderer.texture.AbstractTexture;
 import net.minecraft.client.renderer.texture.SimpleTexture;
-import net.minecraft.client.renderer.texture.TextureAtlas;
+import net.minecraft.client.renderer.texture.TextureMap;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.HashMap;
@@ -13,7 +13,7 @@ public class PBRTextureLoaderRegistry {
 
     static {
         INSTANCE.register(SimpleTexture.class, new SimplePBRLoader());
-        INSTANCE.register(TextureAtlas.class, new AtlasPBRLoader());
+        INSTANCE.register(TextureMap.class, new AtlasPBRLoader());
     }
 
     private final Map<Class<?>, PBRTextureLoader<?>> loaderMap = new HashMap<>();

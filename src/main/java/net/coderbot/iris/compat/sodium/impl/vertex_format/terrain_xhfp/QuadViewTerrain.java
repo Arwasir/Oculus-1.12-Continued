@@ -1,7 +1,7 @@
 package net.coderbot.iris.compat.sodium.impl.vertex_format.terrain_xhfp;
 
 import net.coderbot.iris.vertices.QuadView;
-import org.lwjgl.system.MemoryUtil;
+import me.jellysquid.mods.sodium.client.util.CompatMemoryUtil;
 
 import java.nio.ByteBuffer;
 
@@ -52,7 +52,7 @@ public abstract class QuadViewTerrain implements QuadView {
 
         @Override
         short getShort(long writePointer) {
-            return MemoryUtil.memGetShort(writePointer);
+            return CompatMemoryUtil.memGetShort(writePointer);
         }
     }
 

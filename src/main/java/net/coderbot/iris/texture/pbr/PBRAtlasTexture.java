@@ -1,19 +1,21 @@
 package net.coderbot.iris.texture.pbr;
 
-import com.mojang.blaze3d.platform.TextureUtil;
 import net.coderbot.iris.mixin.texture.TextureAtlasSpriteAccessor;
 import net.coderbot.iris.texture.util.TextureExporter;
 import net.coderbot.iris.texture.util.TextureManipulationUtil;
-import net.minecraft.CrashReport;
-import net.minecraft.CrashReportCategory;
-import net.minecraft.ReportedException;
+import net.minecraft.crash.CrashReport;
+import net.minecraft.crash.CrashReportCategory;
+import net.minecraft.util.ReportedException;
+import net.minecraft.client.renderer.GlStateManager;
 import net.minecraft.client.renderer.texture.AbstractTexture;
-import net.minecraft.client.renderer.texture.TextureAtlas;
+import net.minecraft.client.renderer.texture.TextureMap;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
-import net.minecraft.client.resources.metadata.animation.AnimationMetadataSection;
-import net.minecraft.resources.ResourceLocation;
-import net.minecraft.server.packs.resources.ResourceManager;
+import net.minecraft.client.resources.data.AnimationMetadataSection;
+import net.minecraft.util.ResourceLocation;
+import net.minecraft.client.resources.IResourceManager;
+import net.coderbot.iris.gl.IrisRenderSystem;
 import org.jetbrains.annotations.Nullable;
+import org.lwjgl.opengl.GL11;
 
 import java.util.HashMap;
 import java.util.HashSet;
@@ -21,16 +23,16 @@ import java.util.Map;
 import java.util.Set;
 
 public class PBRAtlasTexture extends AbstractTexture {
-    protected final TextureAtlas atlasTexture;
+    protected final TextureMap atlasTexture;
     protected final PBRType type;
     protected final ResourceLocation id;
     protected final Map<ResourceLocation, TextureAtlasSprite> sprites = new HashMap<>();
     protected final Set<TextureAtlasSprite> animatedSprites = new HashSet<>();
 
-    public PBRAtlasTexture(TextureAtlas atlasTexture, PBRType type) {
+    public PBRAtlasTexture(TextureMap atlasTexture, PBRType type) {
         this.atlasTexture = atlasTexture;
         this.type = type;
-        id = type.appendToFileLocation(atlasTexture.location());
+        id = type.appendToFileLocation(TextureMap.LOCATION_BLOCKS_TEXTURE);
     }
 
     public PBRType getType() {
@@ -42,8 +44,8 @@ public class PBRAtlasTexture extends AbstractTexture {
     }
 
     public void addSprite(TextureAtlasSprite sprite) {
-        sprites.put(sprite.getName(), sprite);
-        if (sprite.isAnimation()) {
+        sprites.put(new ResourceLocation(sprite.getIconName()), sprite);
+        if (sprite.hasAnimationMetadata()) {
             animatedSprites.add(sprite);
         }
     }
@@ -59,18 +61,22 @@ public class PBRAtlasTexture extends AbstractTexture {
     }
 
     public void upload(int atlasWidth, int atlasHeight, int mipLevel) {
-        int glId = getId();
-        TextureUtil.prepareImage(glId, mipLevel, atlasWidth, atlasHeight);
+        int glId = getGlTextureId();
+        for (int level = 0; level <= mipLevel; level++) {
+            int w = Math.max(1, atlasWidth >> level);
+            int h = Math.max(1, atlasHeight >> level);
+            IrisRenderSystem.texImage2D(glId, GL11.GL_TEXTURE_2D, level, GL11.GL_RGBA8, w, h, 0, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, null);
+        }
         TextureManipulationUtil.fillWithColor(glId, mipLevel, type.getDefaultValue());
 
         for (TextureAtlasSprite sprite : sprites.values()) {
             try {
                 uploadSprite(sprite);
             } catch (Throwable throwable) {
-                CrashReport crashReport = CrashReport.forThrowable(throwable, "Stitching texture atlas");
-                CrashReportCategory crashReportCategory = crashReport.addCategory("Texture being stitched together");
-                crashReportCategory.setDetail("Atlas path", id);
-                crashReportCategory.setDetail("Sprite", sprite);
+                CrashReport crashReport = CrashReport.makeCrashReport(throwable, "Stitching texture atlas");
+                CrashReportCategory crashReportCategory = crashReport.makeCategory("Texture being stitched together");
+                crashReportCategory.addDetail("Atlas path", () -> id.toString());
+                crashReportCategory.addDetail("Sprite", () -> sprite.toString());
                 throw new ReportedException(crashReport);
             }
         }
@@ -102,7 +108,7 @@ public class PBRAtlasTexture extends AbstractTexture {
     }
 
     protected void uploadSprite(TextureAtlasSprite sprite) {
-        if (sprite.isAnimation()) {
+        if (sprite.hasAnimationMetadata()) {
             TextureAtlasSpriteAccessor accessor = (TextureAtlasSpriteAccessor) sprite;
             AnimationMetadataSection metadata = accessor.getMetadata();
 
@@ -110,23 +116,24 @@ public class PBRAtlasTexture extends AbstractTexture {
             for (int frame = accessor.getFrame(); frame >= 0; frame--) {
                 int frameIndex = metadata.getFrameIndex(frame);
                 if (frameIndex >= 0 && frameIndex < frameCount) {
-                    accessor.callUpload(frameIndex);
+                    accessor.setFrame(frameIndex);
+                    accessor.setSubFrame(0);
+                    sprite.updateAnimation();
                     return;
                 }
             }
         }
 
-        sprite.uploadFirstFrame();
+        sprite.updateAnimation();
     }
 
     public void cycleAnimationFrames() {
-        bind();
+        GlStateManager.bindTexture(getGlTextureId());
         for (TextureAtlasSprite sprite : animatedSprites) {
-            sprite.cycleFrames();
+            sprite.updateAnimation();
         }
     }
 
-    @Override
     public void close() {
         PBRAtlasHolder pbrHolder = ((TextureAtlasExtension) atlasTexture).getPBRHolder();
         if (pbrHolder != null) {
@@ -142,6 +149,6 @@ public class PBRAtlasTexture extends AbstractTexture {
     }
 
     @Override
-    public void load(ResourceManager manager) {
+    public void loadTexture(IResourceManager manager) {
     }
 }

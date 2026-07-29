@@ -1,6 +1,6 @@
 package net.coderbot.iris.rendertarget;
 
-import com.mojang.blaze3d.platform.NativeImage;
+import net.coderbot.iris.vendored.NativeImage;
 import net.minecraft.client.renderer.texture.DynamicTexture;
 
 public class NativeImageBackedSingleColorTexture extends DynamicTexture {
@@ -12,11 +12,11 @@ public class NativeImageBackedSingleColorTexture extends DynamicTexture {
         this(rgba >> 24 & 0xFF, rgba >> 16 & 0xFF, rgba >> 8 & 0xFF, rgba & 0xFF);
     }
 
-    private static NativeImage create(int color) {
+    private static java.awt.image.BufferedImage create(int color) {
         NativeImage image = new NativeImage(NativeImage.Format.RGBA, 1, 1, false);
 
         image.setPixelRGBA(0, 0, color);
 
-        return image;
+        return image.getBufferedImage();
     }
 }

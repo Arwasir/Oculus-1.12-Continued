@@ -1,8 +1,8 @@
 package net.coderbot.iris.mixin.vertices;
 
-import com.mojang.blaze3d.platform.GlStateManager;
-import com.mojang.blaze3d.systems.RenderSystem;
-import org.lwjgl.opengl.GL20C;
+import net.minecraft.client.renderer.GlStateManager;
+import net.minecraft.client.renderer.GlStateManager;
+import org.lwjgl.opengl.GL20;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Overwrite;
 
@@ -17,7 +17,7 @@ public class MixinGlStateManager {
      */
     @Overwrite
     public static void _disableVertexAttribArray(int index) {
-        RenderSystem.assertThread(RenderSystem::isOnRenderThread);
-        GL20C.glDisableVertexAttribArray(index);
+        // RenderSystem.assertThread(RenderSystem::isOnRenderThread);
+        GL20.glDisableVertexAttribArray(index);
     }
 }

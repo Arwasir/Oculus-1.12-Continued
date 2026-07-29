@@ -1,10 +1,7 @@
 package net.coderbot.iris.vertices;
 
-import com.google.common.collect.ImmutableList;
-import net.minecraft.client.renderer.vertex.DefaultVertexFormats;
 import net.minecraft.client.renderer.vertex.VertexFormat;
 import net.minecraft.client.renderer.vertex.VertexFormatElement;
-import net.minecraftforge.common.ForgeHooks;
 
 public class IrisVertexFormats {
     public static final VertexFormatElement ENTITY_ELEMENT;
@@ -15,40 +12,42 @@ public class IrisVertexFormats {
     public static final VertexFormat TERRAIN;
     public static final VertexFormat ENTITY;
 
+    private static final VertexFormatElement ELEMENT_POSITION = new VertexFormatElement(0, VertexFormatElement.EnumType.FLOAT, VertexFormatElement.EnumUsage.POSITION, 3);
+    private static final VertexFormatElement ELEMENT_COLOR = new VertexFormatElement(0, VertexFormatElement.EnumType.UBYTE, VertexFormatElement.EnumUsage.COLOR, 4);
+    private static final VertexFormatElement ELEMENT_UV0 = new VertexFormatElement(0, VertexFormatElement.EnumType.FLOAT, VertexFormatElement.EnumUsage.UV, 2);
+    private static final VertexFormatElement ELEMENT_UV1 = new VertexFormatElement(1, VertexFormatElement.EnumType.SHORT, VertexFormatElement.EnumUsage.UV, 2);
+    private static final VertexFormatElement ELEMENT_UV2 = new VertexFormatElement(2, VertexFormatElement.EnumType.SHORT, VertexFormatElement.EnumUsage.UV, 2);
+    private static final VertexFormatElement ELEMENT_NORMAL = new VertexFormatElement(0, VertexFormatElement.EnumType.BYTE, VertexFormatElement.EnumUsage.NORMAL, 3);
+    private static final VertexFormatElement ELEMENT_PADDING = new VertexFormatElement(0, VertexFormatElement.EnumType.BYTE, VertexFormatElement.EnumUsage.PADDING, 1);
+
     static {
         ENTITY_ELEMENT = new VertexFormatElement(11, VertexFormatElement.EnumType.SHORT, VertexFormatElement.EnumUsage.GENERIC, 2);
         MID_TEXTURE_ELEMENT = new VertexFormatElement(12, VertexFormatElement.EnumType.FLOAT, VertexFormatElement.EnumUsage.GENERIC, 2);
         TANGENT_ELEMENT = new VertexFormatElement(13, VertexFormatElement.EnumType.BYTE, VertexFormatElement.EnumUsage.GENERIC, 4);
         MID_BLOCK_ELEMENT = new VertexFormatElement(14, VertexFormatElement.EnumType.BYTE, VertexFormatElement.EnumUsage.GENERIC, 3);
 
-        ImmutableList.Builder<VertexFormatElement> terrainElements = ImmutableList.builder();
-        ImmutableList.Builder<VertexFormatElement> entityElements = ImmutableList.builder();
+        TERRAIN = new VertexFormat();
+        TERRAIN.addElement(ELEMENT_POSITION);
+        TERRAIN.addElement(ELEMENT_COLOR);
+        TERRAIN.addElement(ELEMENT_UV0);
+        TERRAIN.addElement(ELEMENT_UV2);
+        TERRAIN.addElement(ELEMENT_NORMAL);
+        TERRAIN.addElement(ELEMENT_PADDING);
+        TERRAIN.addElement(ENTITY_ELEMENT);
+        TERRAIN.addElement(MID_TEXTURE_ELEMENT);
+        TERRAIN.addElement(TANGENT_ELEMENT);
+        TERRAIN.addElement(MID_BLOCK_ELEMENT);
+        TERRAIN.addElement(ELEMENT_PADDING);
 
-
-
-        terrainElements.add(DefaultVertexFormats.ELEMENT_POSITION); // 12
-        terrainElements.add(DefaultVertexFormat.ELEMENT_COLOR); // 16
-        terrainElements.add(DefaultVertexFormat.ELEMENT_UV0); // 24
-        terrainElements.add(DefaultVertexFormat.ELEMENT_UV2); // 28
-        terrainElements.add(DefaultVertexFormat.ELEMENT_NORMAL); // 31
-        terrainElements.add(DefaultVertexFormat.ELEMENT_PADDING); // 32
-        terrainElements.add(ENTITY_ELEMENT); // 36
-        terrainElements.add(MID_TEXTURE_ELEMENT); // 44
-        terrainElements.add(TANGENT_ELEMENT); // 48
-        terrainElements.add(MID_BLOCK_ELEMENT); // 51
-        terrainElements.add(DefaultVertexFormat.ELEMENT_PADDING); // 52
-
-        entityElements.add(DefaultVertexFormat.ELEMENT_POSITION); // 12
-        entityElements.add(DefaultVertexFormat.ELEMENT_COLOR); // 16
-        entityElements.add(DefaultVertexFormat.ELEMENT_UV0); // 24
-        entityElements.add(DefaultVertexFormat.ELEMENT_UV1); // 28
-        entityElements.add(DefaultVertexFormat.ELEMENT_UV2); // 32
-        entityElements.add(DefaultVertexFormat.ELEMENT_NORMAL); // 35
-        entityElements.add(DefaultVertexFormat.ELEMENT_PADDING); // 36
-        entityElements.add(MID_TEXTURE_ELEMENT); // 44
-        entityElements.add(TANGENT_ELEMENT); // 48
-
-        TERRAIN = new VertexFormat(terrainElements.build());
-        ENTITY = new VertexFormat(entityElements.build());
+        ENTITY = new VertexFormat();
+        ENTITY.addElement(ELEMENT_POSITION);
+        ENTITY.addElement(ELEMENT_COLOR);
+        ENTITY.addElement(ELEMENT_UV0);
+        ENTITY.addElement(ELEMENT_UV1);
+        ENTITY.addElement(ELEMENT_UV2);
+        ENTITY.addElement(ELEMENT_NORMAL);
+        ENTITY.addElement(ELEMENT_PADDING);
+        ENTITY.addElement(MID_TEXTURE_ELEMENT);
+        ENTITY.addElement(TANGENT_ELEMENT);
     }
 }

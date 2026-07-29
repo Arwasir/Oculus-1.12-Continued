@@ -2,11 +2,11 @@ package net.coderbot.iris.gl.texture;
 
 import net.coderbot.iris.gl.GlVersion;
 import org.lwjgl.opengl.GL11;
-import org.lwjgl.opengl.GL11C;
+import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL12;
-import org.lwjgl.opengl.GL12C;
+import org.lwjgl.opengl.GL12;
 import org.lwjgl.opengl.GL30;
-import org.lwjgl.opengl.GL30C;
+import org.lwjgl.opengl.GL30;
 
 import java.util.Optional;
 

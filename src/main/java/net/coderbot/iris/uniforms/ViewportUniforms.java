@@ -2,6 +2,7 @@ package net.coderbot.iris.uniforms;
 
 import net.coderbot.iris.gl.uniform.UniformHolder;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.shader.Framebuffer;
 
 import static net.coderbot.iris.gl.uniform.UniformUpdateFrequency.PER_FRAME;
 
@@ -24,8 +25,14 @@ public final class ViewportUniforms {
         // TODO: What about the custom scale.composite3 property?
         // NB: It is not safe to cache the render target due to mods like Resolution Control modifying the render target field.
         uniforms
-                .uniform1f(PER_FRAME, "viewHeight", () -> Minecraft.getInstance().getMainRenderTarget().height)
-                .uniform1f(PER_FRAME, "viewWidth", () -> Minecraft.getInstance().getMainRenderTarget().width)
+                .uniform1f(PER_FRAME, "viewHeight", () -> {
+                    Framebuffer fb = Minecraft.getMinecraft().getFramebuffer();
+                    return fb != null ? fb.framebufferHeight : Minecraft.getMinecraft().displayHeight;
+                })
+                .uniform1f(PER_FRAME, "viewWidth", () -> {
+                    Framebuffer fb = Minecraft.getMinecraft().getFramebuffer();
+                    return fb != null ? fb.framebufferWidth : Minecraft.getMinecraft().displayWidth;
+                })
                 .uniform1f(PER_FRAME, "aspectRatio", ViewportUniforms::getAspectRatio);
     }
 
@@ -33,6 +40,10 @@ public final class ViewportUniforms {
      * @return the current viewport aspect ratio, calculated from the current Minecraft window size
      */
     private static float getAspectRatio() {
-        return ((float) Minecraft.getInstance().getMainRenderTarget().width) / ((float) Minecraft.getInstance().getMainRenderTarget().height);
+        Framebuffer fb = Minecraft.getMinecraft().getFramebuffer();
+        if (fb != null) {
+            return ((float) fb.framebufferWidth) / ((float) fb.framebufferHeight);
+        }
+        return ((float) Minecraft.getMinecraft().displayWidth) / ((float) Minecraft.getMinecraft().displayHeight);
     }
 }

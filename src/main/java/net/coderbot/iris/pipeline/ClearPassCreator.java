@@ -1,7 +1,7 @@
 package net.coderbot.iris.pipeline;
 
 import com.google.common.collect.ImmutableList;
-import com.mojang.blaze3d.platform.GlStateManager;
+import net.minecraft.client.renderer.GlStateManager;
 import it.unimi.dsi.fastutil.ints.IntArrayList;
 import it.unimi.dsi.fastutil.ints.IntList;
 import net.coderbot.iris.rendertarget.RenderTarget;
@@ -11,7 +11,8 @@ import net.coderbot.iris.shaderpack.PackShadowDirectives;
 import net.coderbot.iris.shadows.ShadowRenderTargets;
 import net.coderbot.iris.vendored.joml.Vector2i;
 import net.coderbot.iris.vendored.joml.Vector4f;
-import org.lwjgl.opengl.GL21C;
+import org.lwjgl.opengl.GL11;
+import org.lwjgl.opengl.GL20;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -21,7 +22,7 @@ import java.util.Map;
 public class ClearPassCreator {
     public static ImmutableList<ClearPass> createClearPasses(RenderTargets renderTargets, boolean fullClear,
                                                              PackRenderTargetDirectives renderTargetDirectives) {
-        final int maxDrawBuffers = GlStateManager._getInteger(GL21C.GL_MAX_DRAW_BUFFERS);
+        final int maxDrawBuffers = GlStateManager.glGetInteger(GL20.GL_MAX_DRAW_BUFFERS);
 
         // Sort buffers by their clear color so we can group up glClear calls.
         Map<Vector2i, Map<ClearPassInformation, IntList>> clearByColor = new HashMap<>();
@@ -69,10 +70,10 @@ public class ClearPassCreator {
 
                     // No need to clear the depth buffer, since we're using Minecraft's depth buffer.
                     clearPasses.add(new ClearPass(clearInfo.getColor(), clearInfo::getWidth, clearInfo::getHeight,
-                            renderTargets.createClearFramebuffer(true, clearBuffers), GL21C.GL_COLOR_BUFFER_BIT));
+                            renderTargets.createClearFramebuffer(true, clearBuffers), GL11.GL_COLOR_BUFFER_BIT));
 
                     clearPasses.add(new ClearPass(clearInfo.getColor(), clearInfo::getWidth, clearInfo::getHeight,
-                            renderTargets.createClearFramebuffer(false, clearBuffers), GL21C.GL_COLOR_BUFFER_BIT));
+                            renderTargets.createClearFramebuffer(false, clearBuffers), GL11.GL_COLOR_BUFFER_BIT));
                 }
             });
         });
@@ -82,7 +83,7 @@ public class ClearPassCreator {
 
     public static ImmutableList<ClearPass> createShadowClearPasses(ShadowRenderTargets renderTargets, boolean fullClear,
                                                                    PackShadowDirectives renderTargetDirectives) {
-        final int maxDrawBuffers = GlStateManager._getInteger(GL21C.GL_MAX_DRAW_BUFFERS);
+        final int maxDrawBuffers = GlStateManager.glGetInteger(GL20.GL_MAX_DRAW_BUFFERS);
 
         // Sort buffers by their clear color so we can group up glClear calls.
         Map<Vector4f, IntList> clearByColor = new HashMap<>();
@@ -116,10 +117,10 @@ public class ClearPassCreator {
 
                 // No need to clear the depth buffer, since we're using Minecraft's depth buffer.
                 clearPasses.add(new ClearPass(clearColor, renderTargets::getResolution, renderTargets::getResolution,
-                        renderTargets.createFramebufferWritingToAlt(clearBuffers), GL21C.GL_COLOR_BUFFER_BIT));
+                        renderTargets.createFramebufferWritingToAlt(clearBuffers), GL11.GL_COLOR_BUFFER_BIT));
 
                 clearPasses.add(new ClearPass(clearColor, renderTargets::getResolution, renderTargets::getResolution,
-                        renderTargets.createFramebufferWritingToMain(clearBuffers), GL21C.GL_COLOR_BUFFER_BIT));
+                        renderTargets.createFramebufferWritingToMain(clearBuffers), GL11.GL_COLOR_BUFFER_BIT));
             }
         });
 

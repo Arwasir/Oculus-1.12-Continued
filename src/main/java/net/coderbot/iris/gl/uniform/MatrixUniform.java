@@ -1,6 +1,7 @@
 package net.coderbot.iris.gl.uniform;
 
 import net.coderbot.iris.gl.IrisRenderSystem;
+import net.coderbot.iris.vendored.joml.Matrix4f;
 import org.lwjgl.BufferUtils;
 
 import java.nio.FloatBuffer;
@@ -23,9 +24,9 @@ public class MatrixUniform extends Uniform {
         Matrix4f newValue = value.get();
 
         if (!newValue.equals(cachedValue)) {
-            cachedValue = newValue.copy();
+            cachedValue = new Matrix4f(newValue);
 
-            cachedValue.store(buffer);
+            cachedValue.get(buffer);
             buffer.rewind();
 
             IrisRenderSystem.uniformMatrix4fv(location, false, buffer);

@@ -1,6 +1,6 @@
 package net.coderbot.iris.mixin;
 
-import net.minecraft.client.Options;
+import net.minecraft.client.settings.GameSettings;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Redirect;
@@ -11,7 +11,7 @@ import org.spongepowered.asm.mixin.injection.Slice;
  * <p>
  * Fun.
  */
-@Mixin(Options.class)
+@Mixin(GameSettings.class)
 public abstract class MixinMaxFpsCrashFix {
     @Redirect(
             method = "load",

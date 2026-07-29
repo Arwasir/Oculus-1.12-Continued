@@ -3,10 +3,10 @@ package net.coderbot.iris.pipeline;
 import net.coderbot.iris.gbuffer_overrides.matching.InputAvailability;
 import net.coderbot.iris.gbuffer_overrides.matching.SpecialCondition;
 import net.coderbot.iris.gbuffer_overrides.state.RenderTargetStateListener;
-import net.coderbot.iris.mixin.LevelRendererAccessor;
 import net.coderbot.iris.shaderpack.CloudSetting;
 import net.coderbot.iris.uniforms.FrameUpdateNotifier;
-import net.minecraft.client.Camera;
+import net.minecraft.client.renderer.ActiveRenderInfo;
+import net.minecraft.client.renderer.LevelRenderer;
 
 import java.util.List;
 import java.util.OptionalInt;
@@ -14,7 +14,7 @@ import java.util.OptionalInt;
 public interface WorldRenderingPipeline {
     void beginLevelRendering();
 
-    void renderShadows(LevelRendererAccessor levelRenderer, Camera camera);
+    void renderShadows(LevelRenderer levelRenderer, ActiveRenderInfo camera);
 
     void addDebugText(List<String> messages);
 

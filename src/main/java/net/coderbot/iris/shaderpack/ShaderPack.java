@@ -30,7 +30,7 @@ import net.coderbot.iris.shaderpack.texture.TextureFilteringData;
 import net.coderbot.iris.shaderpack.texture.TextureStage;
 import net.irisshaders.iris.api.v0.IrisApi;
 import net.minecraft.client.Minecraft;
-import net.minecraft.network.chat.TranslatableComponent;
+import net.minecraft.util.text.TextComponentTranslation;
 import org.jetbrains.annotations.Nullable;
 
 import java.io.BufferedReader;
@@ -151,8 +151,8 @@ public class ShaderPack {
         List<String> invalidFeatureFlags = invalidFlagList.stream().map(FeatureFlags::getHumanReadableName).collect(Collectors.toList());
 
         if (!invalidFeatureFlags.isEmpty()) {
-            if (Minecraft.getInstance().screen instanceof ShaderPackScreen) {
-                Minecraft.getInstance().setScreen(new FeatureMissingErrorScreen(Minecraft.getInstance().screen, new TranslatableComponent("iris.unsupported.pack"), new TranslatableComponent("iris.unsupported.pack.description", FeatureFlags.getInvalidStatus(invalidFlagList), invalidFeatureFlags.stream()
+            if (Minecraft.getMinecraft().currentScreen instanceof ShaderPackScreen) {
+                Minecraft.getMinecraft().displayGuiScreen(new FeatureMissingErrorScreen(Minecraft.getMinecraft().currentScreen, new TextComponentTranslation("iris.unsupported.pack"), new TextComponentTranslation("iris.unsupported.pack.description", FeatureFlags.getInvalidStatus(invalidFlagList), invalidFeatureFlags.stream()
                         .collect(Collectors.joining(", ", ": ", ".")))));
             }
             IrisApi.getInstance().getConfig().setShadersEnabledAndApply(false);
@@ -193,10 +193,10 @@ public class ShaderPack {
 
         {
             String profileName = getCurrentProfileName();
-            OptionValues profileOptions = new MutableOptionValues(
+            OptionValues profileGameSettings = new MutableOptionValues(
                     this.shaderPackOptions.getOptionSet(), this.profile.current.map(p -> p.optionValues).orElse(new HashMap<>()));
 
-            int userOptionsChanged = this.shaderPackOptions.getOptionValues().getOptionsChanged() - profileOptions.getOptionsChanged();
+            int userOptionsChanged = this.shaderPackOptions.getOptionValues().getOptionsChanged() - profileGameSettings.getOptionsChanged();
 
             this.profileInfo = "Profile: " + profileName + " (+" + userOptionsChanged + " option" + (userOptionsChanged == 1 ? "" : "s") + " changed by user)";
         }

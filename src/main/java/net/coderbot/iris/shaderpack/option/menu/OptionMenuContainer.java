@@ -13,8 +13,8 @@ public class OptionMenuContainer {
     public final Map<String, OptionMenuElementScreen> subScreens = new HashMap<>();
 
     private final List<OptionMenuOptionElement> usedOptionElements = new ArrayList<>();
-    private final List<String> usedOptions = new ArrayList<>();
-    private final List<String> unusedOptions = new ArrayList<>(); // To be used when screens contain a "*" element
+    private final List<String> usedGameSettings = new ArrayList<>();
+    private final List<String> unusedGameSettings = new ArrayList<>(); // To be used when screens contain a "*" element
     private final Map<List<OptionMenuElement>, Integer> unusedOptionDumpQueue = new HashMap<>(); // Used by screens with "*" element
     private final ProfileSet profiles;
 
@@ -28,8 +28,8 @@ public class OptionMenuContainer {
                 shaderProperties.getMainScreenOptions().orElseGet(() -> Collections.singletonList("*")),
                 shaderProperties.getMainScreenColumnCount());
 
-        this.unusedOptions.addAll(shaderPackOptions.getOptionSet().getBooleanOptions().keySet());
-        this.unusedOptions.addAll(shaderPackOptions.getOptionSet().getStringOptions().keySet());
+        this.unusedGameSettings.addAll(shaderPackOptions.getOptionSet().getBooleanOptions().keySet());
+        this.unusedGameSettings.addAll(shaderPackOptions.getOptionSet().getStringOptions().keySet());
 
         Map<String, Integer> subScreenColumnCounts = shaderProperties.getSubScreenColumnCount();
         shaderProperties.getSubScreenOptions().forEach((screenKey, options) -> {
@@ -40,7 +40,7 @@ public class OptionMenuContainer {
         // Dump all unused options into screens containing "*"
         for (Map.Entry<List<OptionMenuElement>, Integer> entry : unusedOptionDumpQueue.entrySet()) {
             List<OptionMenuElement> elementsToInsert = new ArrayList<>();
-            List<String> unusedOptionsCopy = Lists.newArrayList(this.unusedOptions);
+            List<String> unusedOptionsCopy = Lists.newArrayList(this.unusedGameSettings);
 
             for (String optionId : unusedOptionsCopy) {
                 try {
@@ -74,11 +74,11 @@ public class OptionMenuContainer {
     }
 
     public void notifyOptionAdded(String optionId, OptionMenuOptionElement option) {
-        if (!usedOptions.contains(optionId)) {
+        if (!usedGameSettings.contains(optionId)) {
             usedOptionElements.add(option);
-            usedOptions.add(optionId);
+            usedGameSettings.add(optionId);
         }
 
-        unusedOptions.remove(optionId);
+        unusedGameSettings.remove(optionId);
     }
 }

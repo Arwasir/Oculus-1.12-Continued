@@ -1,7 +1,7 @@
 package net.coderbot.iris.mixin;
 
-import com.mojang.blaze3d.vertex.PoseStack;
-import com.mojang.math.Matrix4f;
+import net.coderbot.iris.compat.sodium.wrapper.vertex.PoseStack;
+import net.coderbot.iris.compat.sodium.wrapper.math.Matrix4f;
 import net.irisshaders.iris.api.v0.IrisApi;
 import net.minecraft.client.renderer.GameRenderer;
 import org.spongepowered.asm.mixin.Mixin;

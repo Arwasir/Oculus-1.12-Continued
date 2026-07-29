@@ -1,7 +1,7 @@
 package net.coderbot.iris.helpers;
 
 
-import com.mojang.blaze3d.platform.NativeImage;
+import net.coderbot.iris.vendored.NativeImage;
 
 /**
  * This is a port of the fast-srgb8 library from thomcc on <a href="https://github.com/thomcc/fast-srgb8">GitHub</a>.

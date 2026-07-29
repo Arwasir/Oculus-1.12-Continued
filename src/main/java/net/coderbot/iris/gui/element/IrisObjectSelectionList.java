@@ -1,15 +1,21 @@
 package net.coderbot.iris.gui.element;
 
+import net.coderbot.iris.compat.sodium.wrapper.vertex.PoseStack;
 import net.minecraft.client.Minecraft;
-import net.minecraftforge.fml.client.GuiModList;
-import net.minecraftforge.fml.client.GuiScrollingList;
+import net.minecraft.client.gui.ObjectSelectionList;
 
 public class IrisObjectSelectionList<E extends ObjectSelectionList.Entry<E>> extends ObjectSelectionList<E> {
     public IrisObjectSelectionList(Minecraft client, int width, int height, int top, int bottom, int left, int right, int itemHeight) {
-        super(client, width, height, top, bottom, itemHeight);
+        super(client, width, height, top, bottom, left, right, itemHeight);
+    }
 
-        this.x0 = left;
-        this.x1 = right;
+    @Override
+    protected void drawBackground() {
+    }
+
+    @Override
+    protected boolean isSelected(int index) {
+        return false;
     }
 
     @Override

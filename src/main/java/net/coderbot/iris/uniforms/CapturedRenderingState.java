@@ -1,6 +1,6 @@
 package net.coderbot.iris.uniforms;
 
-import com.mojang.math.Matrix4f;
+import net.coderbot.iris.compat.sodium.wrapper.math.Matrix4f;
 import net.coderbot.iris.gl.state.ValueUpdateNotifier;
 import net.coderbot.iris.vendored.joml.Vector3d;
 import net.minecraft.client.Minecraft;
@@ -40,7 +40,7 @@ public class CapturedRenderingState {
     }
 
     public Vector3d getFogColor() {
-        if (Minecraft.getInstance().level == null || fogColor == null) {
+        if (Minecraft.getMinecraft().world == null || fogColor == null) {
             return ZERO_VECTOR_3d;
         }
 

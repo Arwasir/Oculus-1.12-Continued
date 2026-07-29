@@ -1,11 +1,12 @@
 package net.coderbot.iris.gui.element;
 
-import com.mojang.blaze3d.vertex.PoseStack;
+import net.coderbot.iris.compat.sodium.wrapper.vertex.PoseStack;
 import net.coderbot.iris.gui.GuiUtil;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.Font;
-import net.minecraft.network.chat.Component;
-import org.lwjgl.glfw.GLFW;
+import net.minecraft.client.gui.FontRenderer;
+import net.minecraft.util.text.ITextComponent;
+import org.lwjgl.input.Keyboard;
+import org.lwjgl.input.Mouse;
 
 import java.util.*;
 import java.util.function.Function;
@@ -91,12 +92,12 @@ public class IrisElementRow {
         render(poseStack, x - this.width, y, height, mouseX, mouseY, tickDelta, hovered);
     }
 
-    private boolean sectionHovered(int sectionX, int sectionWidth, double mx, double my) {
+    private boolean sectionHovered(int sectionX, int sectionWidth, int mx, int my) {
         return mx > sectionX && mx < sectionX + sectionWidth &&
                 my > this.y && my < this.y + this.height;
     }
 
-    private Optional<Element> getHovered(double mx, double my) {
+    private Optional<Element> getHovered(int mx, int my) {
         int currentX = this.x;
 
         for (Element element : this.orderedElements) {
@@ -112,11 +113,11 @@ public class IrisElementRow {
         return Optional.empty();
     }
 
-    public boolean mouseClicked(double mx, double my, int button) {
+    public boolean mouseClicked(int mx, int my, int button) {
         return getHovered(mx, my).map(element -> element.mouseClicked(mx, my, button)).orElse(false);
     }
 
-    public boolean mouseReleased(double mx, double my, int button) {
+    public boolean mouseReleased(int mx, int my, int button) {
         return getHovered(mx, my).map(element -> element.mouseReleased(mx, my, button)).orElse(false);
     }
 
@@ -134,11 +135,11 @@ public class IrisElementRow {
 
         public abstract void renderLabel(PoseStack poseStack, int x, int y, int width, int height, int mouseX, int mouseY, float tickDelta, boolean hovered);
 
-        public boolean mouseClicked(double mx, double my, int button) {
+        public boolean mouseClicked(int mx, int my, int button) {
             return false;
         }
 
-        public boolean mouseReleased(double mx, double my, int button) {
+        public boolean mouseReleased(int mx, int my, int button) {
             return false;
         }
 
@@ -155,12 +156,12 @@ public class IrisElementRow {
         }
 
         @Override
-        public boolean mouseClicked(double mx, double my, int button) {
+        public boolean mouseClicked(int mx, int my, int button) {
             if (this.disabled) {
                 return false;
             }
 
-            if (button == GLFW.GLFW_MOUSE_BUTTON_1) {
+            if (button == 0) {
                 return this.onClick.apply((T) this);
             }
 
@@ -203,22 +204,22 @@ public class IrisElementRow {
      * A clickable button element that uses a text component as its label.
      */
     public static class TextButtonElement extends ButtonElement<TextButtonElement> {
-        protected final Font font;
-        public Component text;
+        protected final FontRenderer font;
+        public ITextComponent text;
 
-        public TextButtonElement(Component text, Function<TextButtonElement, Boolean> onClick) {
+        public TextButtonElement(ITextComponent text, Function<TextButtonElement, Boolean> onClick) {
             super(onClick);
 
-            this.font = Minecraft.getInstance().font;
+            this.font = Minecraft.getMinecraft().fontRenderer;
             this.text = text;
         }
 
         @Override
         public void renderLabel(PoseStack poseStack, int x, int y, int width, int height, int mouseX, int mouseY, float tickDelta, boolean hovered) {
-            int textX = x + (int) ((width - this.font.width(this.text)) * 0.5);
+            int textX = x + (int) ((width - this.font.getStringWidth(this.text.getFormattedText())) * 0.5);
             int textY = y + (int) ((height - 8) * 0.5);
 
-            this.font.drawShadow(poseStack, this.text, textX, textY, 0xFFFFFF);
+            this.font.drawStringWithShadow(this.text.getFormattedText(), textX, textY, 0xFFFFFF);
         }
     }
 }

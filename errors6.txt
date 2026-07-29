@@ -1,0 +1,100 @@
+﻿I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\batchedentityrendering\mixin\MixinBannerRenderer_Disabled.java:11: error: cannot find symbol
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\batchedentityrendering\mixin\MixinDebugScreenOverlay.java:12: error: cannot find symbol
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\batchedentityrendering\mixin\MixinLevelRenderer.java:35: error: Unable to locate obfuscation mapping for @Inject target renderLevel
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\batchedentityrendering\mixin\MixinLevelRenderer.java:49: error: Unable to locate obfuscation mapping for @Inject target renderLevel
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\batchedentityrendering\mixin\MixinLevelRenderer.java:56: error: Unable to locate obfuscation mapping for @Inject target renderLevel
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\batchedentityrendering\mixin\MixinLevelRenderer.java:63: error: Unable to locate obfuscation mapping for @Inject target renderLevel
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\batchedentityrendering\mixin\MixinLevelRenderer.java:69: error: Unable to locate obfuscation mapping for @Inject target renderLevel
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\batchedentityrendering\mixin\MixinRenderBuffers.java:29: error: Unable to locate obfuscation mapping for @Inject target bufferSource
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\batchedentityrendering\mixin\MixinRenderBuffers.java:38: error: Unable to locate obfuscation mapping for @Inject target crumblingBufferSource
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\iris\compat\sodium\mixin\block_id\MixinChunkRenderRebuildTask.java:20: error: Unable to locate obfuscation mapping for @Inject target performBuild
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\iris\compat\sodium\mixin\block_id\MixinChunkRenderRebuildTask.java:29: error: Unable to locate obfuscation mapping for @Inject target performBuild
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\iris\compat\sodium\mixin\block_id\MixinChunkRenderRebuildTask.java:58: error: Unable to locate obfuscation mapping for @Inject target performBuild
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\iris\compat\sodium\mixin\directional_shading\MixinFlatLightPipeline.java:14: error: Unable to locate obfuscation mapping for @Redirect target calculate
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\iris\compat\sodium\mixin\shader_overrides\MixinChunkRenderManager.java:13: error: Unable to locate obfuscation mapping for @Redirect target renderLayer
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\iris\compat\sodium\mixin\shader_overrides\MixinChunkRenderShaderBackend.java:108: error: Unable to locate obfuscation mapping for @Redirect target createShader
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\iris\compat\sodium\mixin\shader_overrides\MixinChunkRenderShaderBackend.java:151: error: Unable to locate obfuscation mapping for @Inject target begin
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\iris\compat\sodium\mixin\shader_overrides\MixinChunkRenderShaderBackend.java:164: error: Unable to locate obfuscation mapping for @Inject target end
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\iris\compat\sodium\mixin\shadow_map\MixinSodiumWorldRenderer.java:84: error: Unable to locate obfuscation mapping for @Inject target updateChunks
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\iris\mixin\compat\epicfight\MixinEpicFightRenderTypes.java:5: error: cannot find symbol
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\iris\mixin\compat\epicfight\MixinEpicFightRenderTypes.java:5: error: Mixin target yesman.epicfight.client.renderer.EpicFightRenderTypes could not be found
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\iris\mixin\entity_render_context\MixinBlockRenderManager.java:5: error: cannot find symbol
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\iris\mixin\fantastic\MixinLevelRenderer.java:19: error: cannot find symbol
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\iris\mixin\fantastic\MixinTerrainParticle.java:10: error: cannot find symbol
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\iris\mixin\gui\MixinVideoSettingsScreen.java:5: error: cannot find symbol
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\iris\mixin\integrationtest\MixinRenderTarget_StencilBufferTest.java:9: error: cannot find symbol
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\iris\mixin\MixinBlockStateBehavior.java:5: error: cannot find symbol
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\iris\mixin\MixinClientLanguage.java:5: error: cannot find symbol
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\iris\mixin\MixinDebugScreenOverlay.java:19: error: cannot find symbol
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\iris\mixin\MixinFogRenderer.java:5: error: cannot find symbol
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\iris\mixin\MixinGameRenderer.java:10: error: cannot find symbol
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\iris\mixin\MixinGameRenderer_NightVisionCompat.java:5: error: cannot find symbol
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\iris\mixin\MixinGlStateManager_FramebufferBinding.java:20: error: Unable to locate obfuscation mapping for @Inject target _glBindFramebuffer
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\iris\mixin\MixinGlStateManager_FramebufferBinding.java:46: error: Unable to locate obfuscation mapping for @Inject target _glDeleteFramebuffers
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\iris\mixin\MixinItemBlockRenderTypes.java:5: error: cannot find symbol
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\iris\mixin\MixinItemInHandRenderer.java:5: error: cannot find symbol
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\iris\mixin\MixinLevelRenderer.java:131: error: Unable to locate obfuscation mapping for @Inject target renderLevel
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\iris\mixin\MixinLevelRenderer.java:136: error: Unable to locate obfuscation mapping for @Inject target renderLevel
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\iris\mixin\MixinLevelRenderer.java:141: error: Unable to locate obfuscation mapping for @Inject target renderLevel
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\iris\mixin\MixinLevelRenderer.java:147: error: Unable to locate obfuscation mapping for @Inject target renderChunkLayer
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\iris\mixin\MixinLevelRenderer.java:152: error: Unable to locate obfuscation mapping for @Inject target renderChunkLayer
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\iris\mixin\MixinLevelRenderer.java:157: error: Unable to locate obfuscation mapping for @Inject target renderLevel
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\iris\mixin\MixinLevelRenderer.java:162: error: Unable to locate obfuscation mapping for @ModifyArg target renderSnowAndRain
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\iris\mixin\MixinLevelRenderer.java:171: error: Unable to locate obfuscation mapping for @Inject target renderLevel
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\iris\mixin\MixinLevelRenderer.java:176: error: Unable to locate obfuscation mapping for @Inject target renderLevel
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\iris\mixin\MixinLevelRenderer.java:181: error: Unable to locate obfuscation mapping for @Inject target renderLevel
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\iris\mixin\MixinLevelRenderer.java:186: error: Unable to locate obfuscation mapping for @Inject target renderLevel
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\iris\mixin\MixinLevelRenderer.java:191: error: Unable to locate obfuscation mapping for @Inject target renderLevel
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\iris\mixin\MixinLevelRenderer.java:196: error: Unable to locate obfuscation mapping for @ModifyArg target renderLevel
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\iris\mixin\MixinLevelRenderer.java:206: error: Unable to locate obfuscation mapping for @Inject target renderLevel
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\iris\mixin\MixinLevelRenderer.java:45: error: Unable to locate obfuscation mapping for @Inject target renderLevel
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\iris\mixin\MixinLevelRenderer.java:64: error: Unable to locate obfuscation mapping for @Inject target renderLevel
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\iris\mixin\MixinLevelRenderer.java:75: error: Unable to locate obfuscation mapping for @Inject target renderLevel
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\iris\mixin\MixinLevelRenderer.java:80: error: Unable to locate obfuscation mapping for @Inject target renderLevel
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\iris\mixin\MixinMinecraft_PipelineManagement.java:18: error: Unable to locate obfuscation mapping for @Inject target clearLevel
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\iris\mixin\MixinOptions_Entrypoint.java:16: error: Unable to locate obfuscation mapping for @Inject target load
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\iris\mixin\MixinParticleManager.java:24: error: Unable to locate obfuscation mapping for @Inject target renderParticles
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\iris\mixin\MixinParticleManager.java:31: error: Unable to locate obfuscation mapping for @Inject target renderParticles
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\iris\mixin\MixinRenderManager.java:7: error: cannot find symbol
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\iris\mixin\MixinRenderSystem.java:11: error: cannot find symbol
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\iris\mixin\MixinRenderTarget.java:14: error: cannot find symbol
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\iris\mixin\MixinScreenEffectRenderer.java:5: error: cannot find symbol
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\iris\mixin\MixinTheEndPortalRenderer.java:5: error: cannot find symbol
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\iris\mixin\MixinTitleScreen.java:5: error: cannot find symbol
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\iris\mixin\rendertype\MixinRenderType_FixTerrainAlpha.java:6: error: cannot find symbol
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\iris\mixin\shadows\ChunkInfoAccessor.java:5: error: cannot find symbol
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\iris\mixin\shadows\MixinBeaconRenderer.java:9: error: cannot find symbol
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\iris\mixin\shadows\MixinPreventRebuildNearInShadowPass.java:35: error: Unable to locate obfuscation mapping for @Inject target setupRender
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\iris\mixin\shadows\MixinPreventRebuildNearInShadowPass.java:53: error: Unable to locate obfuscation mapping for @Inject target setupRender
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\iris\mixin\sky\MixinClientLevelData_DisableVoidPlane.java:5: error: cannot find symbol
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\iris\mixin\sky\MixinDimensionSpecialEffects.java:5: error: cannot find symbol
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\iris\mixin\sky\MixinOptions_CloudsOverride.java:5: error: cannot find symbol
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\iris\mixin\state_tracking\MixinGlStateManager.java:19: error: Unable to locate obfuscation mapping for @Inject target _enableTexture
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\iris\mixin\state_tracking\MixinGlStateManager.java:34: error: Unable to locate obfuscation mapping for @Inject target _disableTexture
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\iris\mixin\state_tracking\MixinGlStateManager.java:49: error: Unable to locate obfuscation mapping for @Inject target _drawArrays
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\iris\mixin\state_tracking\MixinRenderTarget.java:14: error: cannot find symbol
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\iris\mixin\statelisteners\BooleanStateAccessor.java:6: error: Mixin target com/mojang/blaze3d/platform/GlStateManager$BooleanState could not be found
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\iris\mixin\statelisteners\MixinGlStateManager.java:28: error: Unable to locate obfuscation mapping for @Inject target _disableFog
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\iris\mixin\statelisteners\MixinGlStateManager.java:35: error: Unable to locate obfuscation mapping for @Inject target _fogMode
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\iris\mixin\statelisteners\MixinGlStateManager.java:42: error: Unable to locate obfuscation mapping for @Inject target _fogDensity
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\iris\mixin\statelisteners\MixinGlStateManager.java:49: error: Unable to locate obfuscation mapping for @Inject target _fogStart
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\iris\mixin\statelisteners\MixinGlStateManager.java:56: error: Unable to locate obfuscation mapping for @Inject target _fogEnd
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\iris\mixin\texture\MixinAbstractTexture.java:18: error: Unable to locate obfuscation mapping for @Inject target getId
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\iris\mixin\texture\MixinGlStateManager.java:19: error: Unable to locate obfuscation mapping for @Inject target _bindTexture
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\iris\mixin\texture\MixinGlStateManager.java:24: error: Unable to locate obfuscation mapping for @Inject target _texImage2D
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\iris\mixin\texture\MixinGlStateManager.java:30: error: Unable to locate obfuscation mapping for @Inject target _deleteTexture
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\iris\mixin\texture\MixinGlStateManager.java:35: error: Unable to locate obfuscation mapping for @Inject target _deleteTextures
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\iris\mixin\texture\MixinTextureAtlasSprite.java:6: error: cannot find symbol
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\iris\mixin\texture\pbr\MixinTextureAtlas.java:12: error: cannot find symbol
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\iris\mixin\texture\TextureAtlasAccessor.java:12: error: cannot find symbol
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\iris\mixin\vertices\block_rendering\MixinBufferBuilder_SeparateAo.java:6: error: cannot find symbol
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\iris\mixin\vertices\block_rendering\MixinChunkRebuildTask.java:6: error: cannot find symbol
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\iris\mixin\vertices\block_rendering\MixinWorldClient.java:13: error: cannot find symbol
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\iris\mixin\vertices\immediate\MixinBufferSource.java:32: error: Unable to locate obfuscation mapping for @Inject target endBatch
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\iris\mixin\vertices\immediate\MixinBufferSource.java:41: error: Unable to locate obfuscation mapping for @Inject target endBatch
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\iris\mixin\vertices\immediate\MixinLevelRenderer.java:18: error: Unable to locate obfuscation mapping for @Inject target renderLevel
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\iris\mixin\vertices\immediate\MixinLevelRenderer.java:23: error: Unable to locate obfuscation mapping for @Inject target renderLevel
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\iris\mixin\vertices\MixinBufferBuilder.java:6: error: cannot find symbol
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\iris\mixin\vertices\MixinVertexBuffer.java:15: error: cannot find symbol
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\iris\mixin\vertices\MixinVertexFormatElement.java:12: error: cannot find symbol
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\iris\texture\pbr\loader\AtlasPBRLoader.java:19: error: cannot find symbol

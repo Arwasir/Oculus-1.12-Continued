@@ -168,7 +168,7 @@ public class SodiumTerrainPipeline {
 	}
 
 	public void unbindFramebuffer() {
-		GlStateManager.bindFramebuffer(GL30C.GL_FRAMEBUFFER, 0);
+		GlStateManager.bindFramebuffer(GL30.GL_FRAMEBUFFER, 0);
 	}*/
 
     public ProgramImages initShadowImages(int programId) {

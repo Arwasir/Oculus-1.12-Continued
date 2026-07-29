@@ -29,7 +29,7 @@ public class ProgramBuilder extends ProgramUniforms.Builder implements SamplerHo
 
     public static ProgramBuilder begin(String name, @Nullable String vertexSource, @Nullable String geometrySource,
                                        @Nullable String fragmentSource, ImmutableSet<Integer> reservedTextureUnits) {
-        //RenderSystem.assertThread(RenderSystem::isOnRenderThread);
+        //// RenderSystem.assertThread(RenderSystem::isOnRenderThread);
         GlShader vertex;
         GlShader geometry;
         GlShader fragment;
@@ -64,7 +64,7 @@ public class ProgramBuilder extends ProgramUniforms.Builder implements SamplerHo
     }
 
     public static ProgramBuilder beginCompute(String name, @Nullable String source, ImmutableSet<Integer> reservedTextureUnits) {
-        //RenderSystem.assertThread(RenderSystem::isOnRenderThread);
+        //// RenderSystem.assertThread(RenderSystem::isOnRenderThread);
 
         if (!IrisRenderSystem.supportsCompute()) {
             throw new IllegalStateException("This PC does not support compute shaders, but it's attempting to be used???");

@@ -1,19 +1,20 @@
 package net.coderbot.iris.uniforms.builtin;
 
-import com.mojang.math.Matrix4f;
 import net.coderbot.iris.Iris;
 import net.coderbot.iris.gl.uniform.UniformHolder;
 import net.coderbot.iris.gl.uniform.UniformUpdateFrequency;
+import net.coderbot.iris.vendored.joml.Matrix4f;
 
 public class BuiltinReplacementUniforms {
     private static final Matrix4f lightmapTextureMatrix;
 
     static {
-        // This mimics the transformations done in LightmapTextureManager to the GL_TEXTURE matrix.
         lightmapTextureMatrix = new Matrix4f();
-        lightmapTextureMatrix.setIdentity();
-        lightmapTextureMatrix.multiply(0.00390625f);
-        lightmapTextureMatrix.multiply(Matrix4f.createTranslateMatrix(8.0f, 8.0f, 8.0f));
+        lightmapTextureMatrix.identity();
+        lightmapTextureMatrix.scale(0.00390625f);
+        Matrix4f translate = new Matrix4f();
+        translate.setTranslation(8.0f, 8.0f, 8.0f);
+        lightmapTextureMatrix.mul(translate);
     }
 
     public static void addBuiltinReplacementUniforms(UniformHolder uniforms) {

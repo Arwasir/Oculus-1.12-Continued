@@ -1,7 +1,7 @@
 package net.coderbot.iris.compat.sodium.impl.vertex_format.entity_xhfp;
 
+import me.jellysquid.mods.sodium.client.util.CompatMemoryUtil;
 import net.coderbot.iris.vertices.QuadView;
-import org.lwjgl.system.MemoryUtil;
 
 import java.nio.ByteBuffer;
 
@@ -44,7 +44,7 @@ public abstract class QuadViewEntity implements QuadView {
 
         @Override
         float getFloat(long writePointer) {
-            return MemoryUtil.memGetFloat(writePointer);
+            return CompatMemoryUtil.memGetFloat(writePointer);
         }
     }
 

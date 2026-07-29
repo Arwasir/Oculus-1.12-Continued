@@ -1,7 +1,7 @@
 package net.coderbot.iris.gl.program;
 
-import com.mojang.blaze3d.platform.GlStateManager;
-import com.mojang.blaze3d.shaders.ProgramManager;
+import net.minecraft.client.renderer.GlStateManager;
+import net.minecraft.client.shader.ShaderLinkHelper;
 import net.coderbot.iris.gl.GlResource;
 import net.minecraft.client.renderer.OpenGlHelper;
 

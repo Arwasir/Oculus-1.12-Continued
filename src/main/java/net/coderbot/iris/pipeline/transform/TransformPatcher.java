@@ -83,7 +83,7 @@ public class TransformPatcher {
                     continue;
                 }
                 // @Asek3 I have old GLSL-Transformer on JRE8, so I will off this
-                //tree.outputOptions.enablePrintInfo();
+                //tree.outputGameSettings.enablePrintInfo();
 
                 parameters.type = type;
                 Root root = tree.getRoot();

@@ -7,7 +7,6 @@ package net.coderbot.iris.gl;
 
 import net.coderbot.iris.Iris;
 import net.minecraft.client.renderer.OpenGlHelper;
-import org.lwjgl.MemoryUtil;
 import org.lwjgl.opengl.*;
 
 import java.io.PrintStream;
@@ -23,7 +22,7 @@ public final class GLDebug {
      * @return 0 for failure, 1 for success, 2 for restart required.
      */
     public static int setupDebugMessageCallback() {
-        return setupDebugMessageCallback(APIUtil.DEBUG_STREAM);
+        return setupDebugMessageCallback(System.err);
     }
 
     private static void trace(Consumer<String> output) {

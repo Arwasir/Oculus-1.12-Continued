@@ -4,6 +4,8 @@ import net.coderbot.iris.JomlConversions;
 import net.coderbot.iris.gl.uniform.UniformHolder;
 import net.coderbot.iris.vendored.joml.Vector3d;
 import net.minecraft.client.Minecraft;
+import net.minecraft.entity.Entity;
+import net.minecraft.util.math.Vec3d;
 
 import static net.coderbot.iris.gl.uniform.UniformUpdateFrequency.ONCE;
 import static net.coderbot.iris.gl.uniform.UniformUpdateFrequency.PER_FRAME;
@@ -12,7 +14,7 @@ import static net.coderbot.iris.gl.uniform.UniformUpdateFrequency.PER_FRAME;
  * @see <a href="https://github.com/IrisShaders/ShaderDoc/blob/master/uniforms.md#camera">Uniforms: Camera</a>
  */
 public class CameraUniforms {
-    private static final Minecraft client = Minecraft.getInstance();
+    private static final Minecraft client = Minecraft.getMinecraft();
 
     private CameraUniforms() {
     }
@@ -29,21 +31,16 @@ public class CameraUniforms {
     }
 
     private static int getRenderDistanceInBlocks() {
-        // TODO: Should we ask the game renderer for this?
-        return client.options.renderDistance * 16;
+        return client.gameSettings.renderDistanceChunks * 16;
     }
 
     public static Vector3d getUnshiftedCameraPosition() {
-        return JomlConversions.fromVec3(client.gameRenderer.getMainCamera().getPosition());
+        Entity viewEntity = client.getRenderViewEntity();
+        if (viewEntity == null) return new Vector3d();
+        return JomlConversions.fromVec3(new Vec3d(viewEntity.posX, viewEntity.posY + viewEntity.getEyeHeight(), viewEntity.posZ));
     }
 
     static class CameraPositionTracker {
-        /**
-         * Value range of cameraPosition. We want this to be small enough that precision is maintained when we convert
-         * from a double to a float, but big enough that shifts happen infrequently, since each shift corresponds with
-         * a noticeable change in shader animations and similar. 1000024 is the number used by Optifine for walking (however this is too much, so we choose 30000),
-         * with an extra 1024 check for if the user has teleported between camera positions.
-         */
         private static final double WALK_RANGE = 30000;
         private static final double TP_RANGE = 1000;
         private final Vector3d shift = new Vector3d();
@@ -56,7 +53,6 @@ public class CameraUniforms {
 
         private static double getShift(double value, double prevValue) {
             if (Math.abs(value) > WALK_RANGE || Math.abs(value - prevValue) > TP_RANGE) {
-                // Only shift by increments of WALK_RANGE - this is required for some packs (like SEUS PTGI) to work properly
                 return -(value - (value % WALK_RANGE));
             } else {
                 return 0.0;
@@ -70,11 +66,6 @@ public class CameraUniforms {
             updateShift();
         }
 
-        /**
-         * Updates our shift values to try to keep |x| < 30000 and |z| < 30000, to maintain precision with cameraPosition.
-         * Since our actual range is 60000x60000, this means that we won't excessively move back and forth when moving
-         * around a chunk border.
-         */
         private void updateShift() {
             double dX = getShift(currentCameraPosition.x, previousCameraPosition.x);
             double dZ = getShift(currentCameraPosition.z, previousCameraPosition.z);
@@ -84,11 +75,6 @@ public class CameraUniforms {
             }
         }
 
-        /**
-         * Shifts all current and future positions by the given amount. This is done in such a way that the difference
-         * between cameraPosition and previousCameraPosition remains the same, since they are completely arbitrary
-         * to the shader for the most part.
-         */
         private void applyShift(double dX, double dZ) {
             shift.x += dX;
             currentCameraPosition.x += dX;

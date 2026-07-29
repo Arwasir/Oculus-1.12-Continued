@@ -2,11 +2,11 @@ package net.coderbot.iris.gl.texture;
 
 import net.coderbot.iris.gl.IrisRenderSystem;
 import net.coderbot.iris.gl.framebuffer.GlFramebuffer;
-import org.lwjgl.opengl.GL;
-import org.lwjgl.opengl.GL20C;
-import org.lwjgl.opengl.GL30C;
-import org.lwjgl.opengl.GL43C;
-import org.lwjgl.system.MemoryUtil;
+import org.lwjgl.opengl.GLContext;
+import org.lwjgl.opengl.GL11;
+import org.lwjgl.opengl.GL20;
+import org.lwjgl.opengl.GL30;
+import org.lwjgl.opengl.GL43;
 
 public interface DepthCopyStrategy {
     static DepthCopyStrategy fastest(boolean combinedStencilRequired) {
@@ -16,14 +16,14 @@ public interface DepthCopyStrategy {
         //
         // Perhaps calling GL43.isAvailable would be a different option, but we only need one
         // function, so we just check for that function.
-        if (GL.getCapabilities().glCopyImageSubData != MemoryUtil.NULL) {
-            return new Gl43CopyImage();
+        if (GLContext.getCapabilities().OpenGL43) {
+            return new GL43opyImage();
         }
 
         if (combinedStencilRequired) {
             return new Gl30BlitFbCombinedDepthStencil();
         } else {
-            return new Gl20CopyTexture();
+            return new GL20opyTexture();
         }
     }
 
@@ -40,8 +40,8 @@ public interface DepthCopyStrategy {
     void copy(GlFramebuffer sourceFb, int sourceTexture, GlFramebuffer destFb, int destTexture, int width, int height);
 
     // FB -> T
-    class Gl20CopyTexture implements DepthCopyStrategy {
-        private Gl20CopyTexture() {
+    class GL20opyTexture implements DepthCopyStrategy {
+        private GL20opyTexture() {
             // private
         }
 
@@ -57,7 +57,7 @@ public interface DepthCopyStrategy {
             IrisRenderSystem.copyTexSubImage2D(
                     destTexture,
                     // target
-                    GL20C.GL_TEXTURE_2D,
+                    GL11.GL_TEXTURE_2D,
                     // level
                     0,
                     // xoffset, yoffset
@@ -86,15 +86,15 @@ public interface DepthCopyStrategy {
         public void copy(GlFramebuffer sourceFb, int sourceTexture, GlFramebuffer destFb, int destTexture, int width, int height) {
             IrisRenderSystem.blitFramebuffer(sourceFb.getId(), destFb.getId(), 0, 0, width, height,
                     0, 0, width, height,
-                    GL30C.GL_DEPTH_BUFFER_BIT | GL30C.GL_STENCIL_BUFFER_BIT,
-                    GL30C.GL_NEAREST);
+                    GL11.GL_DEPTH_BUFFER_BIT | GL11.GL_STENCIL_BUFFER_BIT,
+                    GL11.GL_NEAREST);
         }
     }
 
     // T -> T
     // Fastest
-    class Gl43CopyImage implements DepthCopyStrategy {
-        private Gl43CopyImage() {
+    class GL43opyImage implements DepthCopyStrategy {
+        private GL43opyImage() {
             // private
         }
 
@@ -105,15 +105,15 @@ public interface DepthCopyStrategy {
 
         @Override
         public void copy(GlFramebuffer sourceFb, int sourceTexture, GlFramebuffer destFb, int destTexture, int width, int height) {
-            GL43C.glCopyImageSubData(
+            GL43.glCopyImageSubData(
                     sourceTexture,
-                    GL43C.GL_TEXTURE_2D,
+                    GL11.GL_TEXTURE_2D,
                     0,
                     0,
                     0,
                     0,
                     destTexture,
-                    GL43C.GL_TEXTURE_2D,
+                    GL11.GL_TEXTURE_2D,
                     0,
                     0,
                     0,

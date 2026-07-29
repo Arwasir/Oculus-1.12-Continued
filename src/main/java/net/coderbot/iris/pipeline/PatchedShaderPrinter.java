@@ -1,8 +1,7 @@
 package net.coderbot.iris.pipeline;
 
 import net.coderbot.iris.Iris;
-import net.minecraftforge.fml.loading.FMLLoader;
-import net.minecraftforge.fml.loading.FMLPaths;
+import net.minecraft.client.Minecraft;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -14,8 +13,7 @@ import java.util.stream.Stream;
  * Static class that deals with printing the patched_shader folder.
  */
 public class PatchedShaderPrinter {
-    public static final boolean prettyPrintShaders = !FMLLoader.isProduction()
-            || System.getProperty("iris.prettyPrintShaders", "false").equals("true");
+    public static final boolean prettyPrintShaders = System.getProperty("iris.prettyPrintShaders", "false").equals("true");
     private static boolean outputLocationCleared = false;
     private static int programCounter = 0;
 
@@ -26,7 +24,7 @@ public class PatchedShaderPrinter {
 
     public static void debugPatchedShaders(String name, String vertex, String geometry, String fragment) {
         if (prettyPrintShaders) {
-            final Path debugOutDir = FMLPaths.GAMEDIR.get().resolve("patched_shaders");
+            final Path debugOutDir = Minecraft.getMinecraft().gameDir.toPath().resolve("patched_shaders");
             if (!outputLocationCleared) {
                 try {
                     if (Files.exists(debugOutDir)) {

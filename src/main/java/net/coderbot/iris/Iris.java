@@ -90,13 +90,7 @@ public class Iris {
     private static String IRIS_VERSION;
     private static boolean fallback;
 
-    // Wrapped in try-catch due to early initializing class
     public Iris() {
-        try {
-            MinecraftForge.EVENT_BUS.register(this);
-            //ModLoadingContext.get().registerExtensionPoint(ExtensionPoint.DISPLAYTEST, () -> Pair.of(() -> FMLNetworkConstants.IGNORESERVERONLY, (a, b) -> true));
-        } catch (Exception ignored) {
-        }
     }
 
     /**
@@ -135,6 +129,12 @@ public class Iris {
     }
 
     public static void handleKeybinds(Minecraft minecraft) {
+        if (reloadKeybind == null) {
+            if (!initialized) {
+                return;
+            }
+            return;
+        }
         if (reloadKeybind.isPressed()) {
             try {
                 reload();
@@ -543,11 +543,12 @@ public class Iris {
         WorldClient level = Minecraft.getMinecraft().world;
 
         if (level != null) {
-            return new NamespacedId(level.provider.getDimensionType().getName(), level.provider.getDimensionType().getSuffix());
+            int dimId = level.provider.getDimension();
+            if (dimId == 0) return DimensionId.OVERWORLD;
+            if (dimId == -1) return DimensionId.NETHER;
+            if (dimId == 1) return DimensionId.END;
+            return new NamespacedId("minecraft", level.provider.getDimensionType().getName());
         } else {
-            // This prevents us from reloading the shaderpack unless we need to. Otherwise, if the player is in the
-            // nether and quits the game, we might end up reloading the shaders on exit and on entry to the level
-            // because the code thinks that the dimension changed.
             return lastDimension;
         }
     }
@@ -680,7 +681,11 @@ public class Iris {
 
     @Mod.EventHandler
     public void onInitializeClient(final FMLPreInitializationEvent event) {
-        IRIS_VERSION = Loader.instance().getModList().stream().filter(m -> m.getModId().equals(MODID)).findAny().map(ModContainer::getVersion).orElseThrow(NullPointerException::new);
+        if (!initialized) {
+            new Iris().onEarlyInitialize();
+        }
+        IRIS_VERSION = Loader.instance().getModList().stream().filter(m -> m.getModId().equals(MODID)).findAny().map(ModContainer::getVersion).orElse("unknown");
+        MinecraftForge.EVENT_BUS.register(this);
         ClientRegistry.registerKeyBinding(reloadKeybind);
         ClientRegistry.registerKeyBinding(toggleShadersKeybind);
         ClientRegistry.registerKeyBinding(shaderpackScreenKeybind);

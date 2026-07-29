@@ -142,8 +142,8 @@ public final class OptionAnnotatedSource {
             parseLine(builder, index, line);
         }
 
-        this.booleanOptions = builder.booleanOptions.build();
-        this.stringOptions = builder.stringOptions.build();
+        this.booleanOptions = builder.booleanGameSettings.build();
+        this.stringOptions = builder.stringGameSettings.build();
         this.diagnostics = builder.diagnostics.build();
         this.booleanDefineReferences = ImmutableMap.copyOf(builder.booleanDefineReferences);
     }
@@ -281,7 +281,7 @@ public final class OptionAnnotatedSource {
                 return;
             }
 
-            builder.booleanOptions.put(index, new BooleanOption(OptionType.CONST, name, comment, booleanValue));
+            builder.booleanGameSettings.put(index, new BooleanOption(OptionType.CONST, name, comment, booleanValue));
             return;
         }
 
@@ -294,7 +294,7 @@ public final class OptionAnnotatedSource {
         StringOption option = StringOption.create(OptionType.CONST, name, comment, value);
 
         if (option != null) {
-            builder.stringOptions.put(index, option);
+            builder.stringGameSettings.put(index, option);
         } else {
             builder.diagnostics.put(index, "Ignoring this const option because it is missing an allowed values list" +
                     "in a comment, but is not a boolean const option.");
@@ -336,7 +336,7 @@ public final class OptionAnnotatedSource {
 
         if (line.isEnd()) {
             // Plain define directive without a comment.
-            builder.booleanOptions.put(index, new BooleanOption(OptionType.DEFINE, name, null, !hasLeadingComment));
+            builder.booleanGameSettings.put(index, new BooleanOption(OptionType.DEFINE, name, null, !hasLeadingComment));
             return;
         }
 
@@ -346,7 +346,7 @@ public final class OptionAnnotatedSource {
             // values (true and false)
             String comment = line.takeRest().trim();
 
-            builder.booleanOptions.put(index, new BooleanOption(OptionType.DEFINE, name, comment, !hasLeadingComment));
+            builder.booleanGameSettings.put(index, new BooleanOption(OptionType.DEFINE, name, comment, !hasLeadingComment));
             return;
         } else if (!tookWhitespace) {
             // Invalid syntax.
@@ -402,7 +402,7 @@ public final class OptionAnnotatedSource {
             return;
         }
 
-        builder.stringOptions.put(index, option);
+        builder.stringGameSettings.put(index, option);
 
 		/*
 	    //#define   SHADOWS // Whether shadows are enabled
@@ -544,14 +544,14 @@ public final class OptionAnnotatedSource {
     }
 
     private static class AnnotationsBuilder {
-        private final ImmutableMap.Builder<Integer, BooleanOption> booleanOptions;
-        private final ImmutableMap.Builder<Integer, StringOption> stringOptions;
+        private final ImmutableMap.Builder<Integer, BooleanOption> booleanGameSettings;
+        private final ImmutableMap.Builder<Integer, StringOption> stringGameSettings;
         private final ImmutableMap.Builder<Integer, String> diagnostics;
         private final Map<String, IntList> booleanDefineReferences;
 
         private AnnotationsBuilder() {
-            booleanOptions = ImmutableMap.builder();
-            stringOptions = ImmutableMap.builder();
+            booleanGameSettings = ImmutableMap.builder();
+            stringGameSettings = ImmutableMap.builder();
             diagnostics = ImmutableMap.builder();
             booleanDefineReferences = new HashMap<>();
         }

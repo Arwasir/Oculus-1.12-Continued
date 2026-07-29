@@ -1,0 +1,100 @@
+﻿I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\batchedentityrendering\mixin\MixinLevelRenderer.java:110: error: ';' expected
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\batchedentityrendering\mixin\MixinLevelRenderer.java:110: error: ';' expected
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\batchedentityrendering\mixin\MixinLevelRenderer.java:110: error: ';' expected
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\batchedentityrendering\mixin\MixinLevelRenderer.java:110: error: <identifier> expected
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\batchedentityrendering\mixin\MixinLevelRenderer.java:110: error: illegal start of type
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\batchedentityrendering\mixin\MixinLevelRenderer.java:110: error: illegal start of type
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\batchedentityrendering\mixin\MixinLevelRenderer.java:110: error: illegal start of type
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\batchedentityrendering\mixin\MixinLevelRenderer.java:111: error: ';' expected
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\batchedentityrendering\mixin\MixinLevelRenderer.java:111: error: <identifier> expected
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\batchedentityrendering\mixin\MixinLevelRenderer.java:111: error: illegal character: '\'
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\batchedentityrendering\mixin\MixinLevelRenderer.java:111: error: unclosed character literal
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\batchedentityrendering\mixin\MixinLevelRenderer.java:111: error: unclosed character literal
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\batchedentityrendering\mixin\MixinLevelRenderer.java:112: error: ';' expected
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\batchedentityrendering\mixin\MixinLevelRenderer.java:112: error: ';' expected
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\batchedentityrendering\mixin\MixinLevelRenderer.java:112: error: <identifier> expected
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\batchedentityrendering\mixin\MixinLevelRenderer.java:112: error: <identifier> expected
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\batchedentityrendering\mixin\MixinLevelRenderer.java:112: error: <identifier> expected
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\batchedentityrendering\mixin\MixinLevelRenderer.java:112: error: <identifier> expected
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\batchedentityrendering\mixin\MixinLevelRenderer.java:112: error: illegal line end in character literal
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\batchedentityrendering\mixin\MixinLevelRenderer.java:112: error: illegal start of type
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\batchedentityrendering\mixin\MixinLevelRenderer.java:112: error: illegal start of type
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\batchedentityrendering\mixin\MixinLevelRenderer.java:112: error: unclosed character literal
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\batchedentityrendering\mixin\MixinLevelRenderer.java:36: error: <identifier> expected
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\batchedentityrendering\mixin\MixinLevelRenderer.java:36: error: <identifier> expected
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\batchedentityrendering\mixin\MixinLevelRenderer.java:36: error: illegal start of expression
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\batchedentityrendering\mixin\MixinLevelRenderer.java:38: error: ';' expected
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\batchedentityrendering\mixin\MixinLevelRenderer.java:38: error: ';' expected
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\batchedentityrendering\mixin\MixinLevelRenderer.java:38: error: <identifier> expected
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\batchedentityrendering\mixin\MixinLevelRenderer.java:38: error: illegal start of type
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\batchedentityrendering\mixin\MixinLevelRenderer.java:38: error: illegal start of type
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\batchedentityrendering\mixin\MixinLevelRenderer.java:39: error: ';' expected
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\batchedentityrendering\mixin\MixinLevelRenderer.java:39: error: ';' expected
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\batchedentityrendering\mixin\MixinLevelRenderer.java:39: error: <identifier> expected
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\batchedentityrendering\mixin\MixinLevelRenderer.java:39: error: illegal start of type
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\batchedentityrendering\mixin\MixinLevelRenderer.java:39: error: illegal start of type
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\batchedentityrendering\mixin\MixinLevelRenderer.java:40: error: ';' expected
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\batchedentityrendering\mixin\MixinLevelRenderer.java:40: error: ';' expected
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\batchedentityrendering\mixin\MixinLevelRenderer.java:40: error: <identifier> expected
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\batchedentityrendering\mixin\MixinLevelRenderer.java:40: error: illegal start of type
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\batchedentityrendering\mixin\MixinLevelRenderer.java:40: error: illegal start of type
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\batchedentityrendering\mixin\MixinLevelRenderer.java:41: error: ';' expected
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\batchedentityrendering\mixin\MixinLevelRenderer.java:41: error: ';' expected
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\batchedentityrendering\mixin\MixinLevelRenderer.java:41: error: <identifier> expected
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\batchedentityrendering\mixin\MixinLevelRenderer.java:41: error: illegal start of type
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\batchedentityrendering\mixin\MixinLevelRenderer.java:41: error: illegal start of type
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\batchedentityrendering\mixin\MixinLevelRenderer.java:42: error: ';' expected
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\batchedentityrendering\mixin\MixinLevelRenderer.java:42: error: ';' expected
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\batchedentityrendering\mixin\MixinLevelRenderer.java:42: error: <identifier> expected
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\batchedentityrendering\mixin\MixinLevelRenderer.java:42: error: illegal start of type
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\batchedentityrendering\mixin\MixinLevelRenderer.java:42: error: illegal start of type
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\batchedentityrendering\mixin\MixinLevelRenderer.java:43: error: ';' expected
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\batchedentityrendering\mixin\MixinLevelRenderer.java:43: error: ';' expected
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\batchedentityrendering\mixin\MixinLevelRenderer.java:43: error: <identifier> expected
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\batchedentityrendering\mixin\MixinLevelRenderer.java:43: error: illegal start of type
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\batchedentityrendering\mixin\MixinLevelRenderer.java:43: error: illegal start of type
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\batchedentityrendering\mixin\MixinLevelRenderer.java:44: error: ';' expected
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\batchedentityrendering\mixin\MixinLevelRenderer.java:44: error: ';' expected
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\batchedentityrendering\mixin\MixinLevelRenderer.java:44: error: <identifier> expected
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\batchedentityrendering\mixin\MixinLevelRenderer.java:44: error: illegal start of type
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\batchedentityrendering\mixin\MixinLevelRenderer.java:44: error: illegal start of type
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\batchedentityrendering\mixin\MixinLevelRenderer.java:45: error: ';' expected
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\batchedentityrendering\mixin\MixinLevelRenderer.java:45: error: ';' expected
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\batchedentityrendering\mixin\MixinLevelRenderer.java:45: error: <identifier> expected
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\batchedentityrendering\mixin\MixinLevelRenderer.java:45: error: illegal start of type
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\batchedentityrendering\mixin\MixinLevelRenderer.java:45: error: illegal start of type
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\batchedentityrendering\mixin\MixinLevelRenderer.java:46: error: ';' expected
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\batchedentityrendering\mixin\MixinLevelRenderer.java:46: error: ';' expected
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\batchedentityrendering\mixin\MixinLevelRenderer.java:46: error: <identifier> expected
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\batchedentityrendering\mixin\MixinLevelRenderer.java:46: error: illegal start of type
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\batchedentityrendering\mixin\MixinLevelRenderer.java:46: error: illegal start of type
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\batchedentityrendering\mixin\MixinLevelRenderer.java:47: error: ';' expected
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\batchedentityrendering\mixin\MixinLevelRenderer.java:47: error: ';' expected
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\batchedentityrendering\mixin\MixinLevelRenderer.java:47: error: <identifier> expected
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\batchedentityrendering\mixin\MixinLevelRenderer.java:47: error: illegal start of type
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\batchedentityrendering\mixin\MixinLevelRenderer.java:47: error: illegal start of type
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\batchedentityrendering\mixin\MixinLevelRenderer.java:48: error: ';' expected
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\batchedentityrendering\mixin\MixinLevelRenderer.java:48: error: ';' expected
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\batchedentityrendering\mixin\MixinLevelRenderer.java:48: error: <identifier> expected
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\batchedentityrendering\mixin\MixinLevelRenderer.java:48: error: illegal start of type
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\batchedentityrendering\mixin\MixinLevelRenderer.java:48: error: illegal start of type
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\batchedentityrendering\mixin\MixinLevelRenderer.java:49: error: ';' expected
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\batchedentityrendering\mixin\MixinLevelRenderer.java:49: error: ';' expected
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\batchedentityrendering\mixin\MixinLevelRenderer.java:49: error: <identifier> expected
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\batchedentityrendering\mixin\MixinLevelRenderer.java:49: error: illegal start of type
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\batchedentityrendering\mixin\MixinLevelRenderer.java:49: error: illegal start of type
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\batchedentityrendering\mixin\MixinLevelRenderer.java:50: error: ';' expected
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\batchedentityrendering\mixin\MixinLevelRenderer.java:50: error: ';' expected
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\batchedentityrendering\mixin\MixinLevelRenderer.java:50: error: <identifier> expected
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\batchedentityrendering\mixin\MixinLevelRenderer.java:50: error: illegal start of type
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\batchedentityrendering\mixin\MixinLevelRenderer.java:50: error: illegal start of type
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\batchedentityrendering\mixin\MixinLevelRenderer.java:51: error: ';' expected
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\batchedentityrendering\mixin\MixinLevelRenderer.java:51: error: ';' expected
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\batchedentityrendering\mixin\MixinLevelRenderer.java:51: error: <identifier> expected
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\batchedentityrendering\mixin\MixinLevelRenderer.java:51: error: illegal start of type
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\batchedentityrendering\mixin\MixinLevelRenderer.java:51: error: illegal start of type
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\batchedentityrendering\mixin\MixinLevelRenderer.java:52: error: ';' expected
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\batchedentityrendering\mixin\MixinLevelRenderer.java:52: error: ';' expected
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\batchedentityrendering\mixin\MixinLevelRenderer.java:52: error: <identifier> expected
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\batchedentityrendering\mixin\MixinLevelRenderer.java:52: error: illegal start of type
+I:\MINECRAFT_MODS\Oculus-1.12_\src\main\java\net\coderbot\batchedentityrendering\mixin\MixinLevelRenderer.java:52: error: illegal start of type

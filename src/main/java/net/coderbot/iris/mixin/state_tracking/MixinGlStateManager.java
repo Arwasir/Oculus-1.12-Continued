@@ -1,6 +1,6 @@
 package net.coderbot.iris.mixin.state_tracking;
 
-import com.mojang.blaze3d.platform.GlStateManager;
+import net.minecraft.client.renderer.GlStateManager;
 import net.coderbot.iris.Iris;
 import net.coderbot.iris.gbuffer_overrides.state.StateTracker;
 import net.coderbot.iris.pipeline.WorldRenderingPipeline;
@@ -16,7 +16,7 @@ public class MixinGlStateManager {
     @Shadow
     private static int activeTexture;
 
-    @Inject(method = "_enableTexture()V", at = @At("HEAD"))
+    @Inject(method = "enableTexture2D", at = @At("HEAD"), require = 0)
     private static void iris$onEnableTexture(CallbackInfo ci) {
         if (activeTexture == IrisSamplers.ALBEDO_TEXTURE_UNIT) {
             StateTracker.INSTANCE.albedoSampler = true;
@@ -31,7 +31,7 @@ public class MixinGlStateManager {
         Iris.getPipelineManager().getPipeline().ifPresent(p -> p.setInputs(StateTracker.INSTANCE.getInputs()));
     }
 
-    @Inject(method = "_disableTexture()V", at = @At("HEAD"))
+    @Inject(method = "disableTexture2D", at = @At("HEAD"), require = 0)
     private static void iris$onDisableTexture(CallbackInfo ci) {
         if (activeTexture == IrisSamplers.ALBEDO_TEXTURE_UNIT) {
             StateTracker.INSTANCE.albedoSampler = false;
@@ -46,7 +46,7 @@ public class MixinGlStateManager {
         Iris.getPipelineManager().getPipeline().ifPresent(p -> p.setInputs(StateTracker.INSTANCE.getInputs()));
     }
 
-    @Inject(method = "_drawArrays(III)V", at = @At("HEAD"))
+    @Inject(method = "glDrawArrays", at = @At("HEAD"), require = 0)
     private static void iris$beforeDrawArrays(int mode, int first, int count, CallbackInfo ci) {
         Iris.getPipelineManager().getPipeline().ifPresent(WorldRenderingPipeline::syncProgram);
     }

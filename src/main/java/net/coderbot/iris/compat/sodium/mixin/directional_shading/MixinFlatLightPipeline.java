@@ -8,11 +8,11 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Redirect;
 
-
-@Mixin(FlatLightPipeline.class)
+@Mixin(value = FlatLightPipeline.class, remap = false)
 public class MixinFlatLightPipeline {
     @Redirect(method = "calculate", at = @At(value = "INVOKE",
-            target = "Lme/jellysquid/mods/sodium/client/world/WorldSlice;getBrightness(Lnet/minecraft/util/EnumFacing;Z)F"))
+            target = "Lme/jellysquid/mods/sodium/client/world/WorldSlice;getBrightness(Lnet/minecraft/util/EnumFacing;Z)F"),
+            require = 0)
     private float iris$getBrightness(WorldSlice instance, EnumFacing direction, boolean shaded) {
         if (BlockRenderingSettings.INSTANCE.shouldDisableDirectionalShading()) {
             return 1.0F;

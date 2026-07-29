@@ -8,11 +8,12 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Redirect;
 
-@Mixin(ChunkRenderManager.class)
+@Mixin(value = ChunkRenderManager.class, remap = false)
 public class MixinChunkRenderManager {
     @Redirect(method = "renderLayer",
             at = @At(value = "INVOKE",
-                    target = "Lme/jellysquid/mods/sodium/client/render/chunk/ChunkRenderBackend;begin()V"))
+                    target = "Lme/jellysquid/mods/sodium/client/render/chunk/ChunkRenderBackend;begin()V"),
+            require = 0)
     private void iris$backendBeginExt(ChunkRenderBackend<?> backend, BlockRenderPass pass, double x, double y, double z) {
         if (backend instanceof ChunkRenderBackendExt) {
             ((ChunkRenderBackendExt) backend).iris$begin(pass);

@@ -1,7 +1,7 @@
 package net.coderbot.iris.mixin;
 
 import net.irisshaders.iris.api.v0.item.IrisItemLightProvider;
-import net.minecraft.world.item.Item;
+import net.minecraft.item.Item;
 import org.spongepowered.asm.mixin.Mixin;
 
 @Mixin(Item.class)

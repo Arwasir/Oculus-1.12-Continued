@@ -1,9 +1,9 @@
 package net.coderbot.iris.texture.format;
 
 import net.coderbot.iris.Iris;
-import net.minecraft.resources.ResourceLocation;
-import net.minecraft.server.packs.resources.Resource;
-import net.minecraft.server.packs.resources.ResourceManager;
+import net.minecraft.util.ResourceLocation;
+import net.minecraft.client.resources.IResource;
+import net.minecraft.client.resources.IResourceManager;
 import org.jetbrains.annotations.Nullable;
 
 import java.io.FileNotFoundException;
@@ -21,7 +21,7 @@ public class TextureFormatLoader {
         return format;
     }
 
-    public static void reload(ResourceManager resourceManager) {
+    public static void reload(IResourceManager resourceManager) {
         TextureFormat newFormat = loadFormat(resourceManager);
         boolean didFormatChange = !Objects.equals(format, newFormat);
         format = newFormat;
@@ -31,8 +31,8 @@ public class TextureFormatLoader {
     }
 
     @Nullable
-    private static TextureFormat loadFormat(ResourceManager resourceManager) {
-        try (Resource resource = resourceManager.getResource(LOCATION)) {
+    private static TextureFormat loadFormat(IResourceManager resourceManager) {
+        try (IResource resource = resourceManager.getResource(LOCATION)) {
             Properties properties = new Properties();
             properties.load(resource.getInputStream());
             String format = properties.getProperty("format");

@@ -12,51 +12,24 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 import org.spongepowered.asm.mixin.injection.callback.LocalCapture;
 
-/**
- * Passes additional information indirectly to the vertex writer to support the mc_Entity and at_midBlock parts of the vertex format.
- */
-@Mixin(ChunkRenderRebuildTask.class)
+@Mixin(value = ChunkRenderRebuildTask.class, remap = false)
 public class MixinChunkRenderRebuildTask {
     @Inject(method = "performBuild", at = @At(value = "INVOKE",
             target = "Lme/jellysquid/mods/sodium/client/render/chunk/compile/ChunkBuildBuffers;setRenderOffset(III)V"),
-            locals = LocalCapture.CAPTURE_FAILHARD)
+            locals = LocalCapture.CAPTURE_FAILHARD, require = 0)
     private void iris$setLocalPos(ChunkRenderCacheLocal cache, ChunkBuildBuffers buffers, CancellationSource cancellationSource, CallbackInfoReturnable<ChunkBuildResult<?>> cir, int relX, int relY, int relZ) {
         if (buffers instanceof ChunkBuildBuffersExt) {
             ((ChunkBuildBuffersExt) buffers).iris$setLocalPos(relX, relY, relZ);
         }
     }
 
-    @Inject(method = "performBuild", at = @At(value = "INVOKE", target = "Lme/jellysquid/mods/sodium/client/util/MathUtil;hashPos(Lnet/minecraft/util/math/BlockPos;)J"), locals = LocalCapture.CAPTURE_FAILHARD)
+    @Inject(method = "performBuild", at = @At(value = "INVOKE", target = "Lme/jellysquid/mods/sodium/client/util/MathUtil;hashPos(Lnet/minecraft/util/math/BlockPos;)J"), locals = LocalCapture.CAPTURE_FAILHARD, require = 0)
     private void iris$wrapGetBlockLayer() {
-
     }
 
-    /*
-
-    @Redirect(method = "performBuild", at = @At(value = "INVOKE",
-            target = "Lme/jellysquid/mods/sodium/client/util/MathUtil;hashPos(Lnet/minecraft/util/math/BlockPos;)J"))
-    private long iris$wrapGetBlockLayer(BlockPos pos, ChunkRenderCacheLocal cache, ChunkBuildBuffers buffers) {
-        if (buffers instanceof ChunkBuildBuffersExt) {
-            ((ChunkBuildBuffersExt) buffers).iris$setMaterialId(blockState, ExtendedDataHelper.BLOCK_RENDER_TYPE);
-        }
-
-        return MathUtil.hashPos(pos);
-    }
-
-     */
-	/*
-	@Redirect(method = "performBuild", at = @At(value = "INVOKE",
-			target = "Lme/jellysquid/mods/sodium/client/render/pipeline/FluidRenderer;render(Lnet/minecraft/world/level/BlockAndTintGetter;Lnet/minecraft/world/level/material/FluidState;Lnet/minecraft/core/BlockPos;Lme/jellysquid/mods/sodium/client/render/chunk/compile/buffers/ChunkModelBuffers;)Z"))
-	private boolean iris$wrapGetFluidLayer(FluidRenderer renderer, BlockAndTintGetter world, FluidState fluidState, BlockPos pos, ChunkModelBuffers modelBuffers, ChunkRenderCacheLocal cache, ChunkBuildBuffers buffers) {
-		if (buffers instanceof ChunkBuildBuffersExt) {
-			((ChunkBuildBuffersExt) buffers).iris$setMaterialId(fluidState.createLegacyBlock(), ExtendedDataHelper.FLUID_RENDER_TYPE);
-		}
-
-		return renderer.render(world, fluidState, pos, modelBuffers);
-	}
-	*/
     @Inject(method = "performBuild",
-            at = @At(value = "INVOKE", target = "Lnet/minecraft/block/Block;hasTileEntity(Lnet/minecraft/block/state/IBlockState;)Z"))
+            at = @At(value = "INVOKE", target = "Lnet/minecraft/block/Block;hasTileEntity(Lnet/minecraft/block/state/IBlockState;)Z"),
+            require = 0)
     private void iris$resetContext(ChunkRenderCacheLocal cache, ChunkBuildBuffers buffers,
                                    CancellationSource cancellationSource, CallbackInfoReturnable<ChunkBuildResult<?>> cir) {
         if (buffers instanceof ChunkBuildBuffersExt) {

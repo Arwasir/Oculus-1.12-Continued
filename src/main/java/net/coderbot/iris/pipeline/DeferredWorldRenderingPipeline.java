@@ -3,10 +3,9 @@ package net.coderbot.iris.pipeline;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableSet;
 import com.google.common.primitives.Ints;
-import com.mojang.blaze3d.pipeline.RenderTarget;
-import com.mojang.blaze3d.platform.GlStateManager;
-import com.mojang.blaze3d.systems.RenderSystem;
-import com.mojang.datafixers.util.Pair;
+import net.minecraft.client.shader.Framebuffer;
+import net.minecraft.client.renderer.GlStateManager;
+import org.apache.commons.lang3.tuple.Pair;
 import net.coderbot.iris.Iris;
 import net.coderbot.iris.block_rendering.BlockMaterialMapping;
 import net.coderbot.iris.block_rendering.BlockRenderingSettings;
@@ -29,7 +28,7 @@ import net.coderbot.iris.gl.texture.DepthBufferFormat;
 import net.coderbot.iris.gui.option.IrisVideoSettings;
 import net.coderbot.iris.layer.GbufferPrograms;
 import net.coderbot.iris.mixin.GlStateManagerAccessor;
-import net.coderbot.iris.mixin.LevelRendererAccessor;
+import net.minecraft.client.renderer.LevelRenderer;
 import net.coderbot.iris.pipeline.transform.PatchShaderType;
 import net.coderbot.iris.pipeline.transform.TransformPatcher;
 import net.coderbot.iris.postprocess.BufferFlipper;
@@ -56,15 +55,14 @@ import net.coderbot.iris.uniforms.CommonUniforms;
 import net.coderbot.iris.uniforms.FrameUpdateNotifier;
 import net.coderbot.iris.vendored.joml.Vector3d;
 import net.coderbot.iris.vendored.joml.Vector4f;
-import net.minecraft.client.Camera;
+import net.minecraft.client.renderer.ActiveRenderInfo;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.DimensionSpecialEffects;
 import net.minecraft.client.renderer.texture.AbstractTexture;
 import org.jetbrains.annotations.Nullable;
-import org.lwjgl.opengl.GL15C;
-import org.lwjgl.opengl.GL20C;
-import org.lwjgl.opengl.GL21C;
-import org.lwjgl.opengl.GL30C;
+import org.lwjgl.opengl.GL11;
+import org.lwjgl.opengl.GL13;
+import org.lwjgl.opengl.GL15;
+import org.lwjgl.opengl.GL30;
 
 import java.util.*;
 import java.util.function.IntFunction;
@@ -150,13 +148,13 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
 
         this.packDirectives = programs.getPackDirectives();
 
-        RenderTarget mainTarget = Minecraft.getInstance().getMainRenderTarget();
+        Framebuffer mainTarget = Minecraft.getMinecraft().getFramebuffer();
 
-        int depthTextureId = mainTarget.getDepthTextureId();
+        int depthTextureId = mainTarget.depthBuffer;
         int internalFormat = TextureInfoCache.INSTANCE.getInfo(depthTextureId).getInternalFormat();
         DepthBufferFormat depthBufferFormat = DepthBufferFormat.fromGlEnumOrDefault(internalFormat);
 
-        this.renderTargets = new RenderTargets(mainTarget.width, mainTarget.height, depthTextureId,
+        this.renderTargets = new RenderTargets(mainTarget.framebufferWidth, mainTarget.framebufferHeight, depthTextureId,
                 ((Blaze3dRenderTargetExt) mainTarget).iris$getDepthBufferVersion(),
                 depthBufferFormat, programs.getPackDirectives().getRenderTargetDirectives().getRenderTargetSettings(), programs.getPackDirectives());
 
@@ -187,13 +185,13 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
         BlockRenderingSettings.INSTANCE.setUseExtendedVertexFormat(true);
 
         // Don't clobber anything in texture unit 0. It probably won't cause issues, but we're just being cautious here.
-        GlStateManager._activeTexture(GL20C.GL_TEXTURE2);
+        GlStateManager.setActiveTexture(GL13.GL_TEXTURE2);
 
         customTextureManager = new CustomTextureManager(programs.getPackDirectives(), programs.getPack().getCustomTextureDataMap(), programs.getPack().getCustomNoiseTexture());
 
         whitePixel = new NativeImageBackedSingleColorTexture(255, 255, 255, 255);
 
-        GlStateManager._activeTexture(GL20C.GL_TEXTURE0);
+        GlStateManager.setActiveTexture(GL13.GL_TEXTURE0);
 
         this.flippedBeforeShadow = ImmutableSet.of();
 
@@ -287,8 +285,8 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
 
             ProgramId finalId = id;
 
-            return cachedPasses.computeIfAbsent(new Pair<>(id, availability), p -> {
-                ProgramSource source = resolver.resolveNullable(p.getFirst());
+            return cachedPasses.computeIfAbsent(Pair.of(id, availability), p -> {
+                ProgramSource source = resolver.resolveNullable(p.getLeft());
 
                 if (condition == RenderCondition.SHADOW) {
                     if (!shadowDirectives.isShadowEnabled().orElse(shadowRenderTargets != null)) {
@@ -423,9 +421,9 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
             };
         } else {
             if (IrisRenderSystem.supportsCompute()) {
-                colorSpaceConverter = new ColorSpaceComputeConverter(mainTarget.width, mainTarget.height, IrisVideoSettings.colorSpace);
+                colorSpaceConverter = new ColorSpaceComputeConverter(mainTarget.framebufferWidth, mainTarget.framebufferHeight, IrisVideoSettings.colorSpace);
             } else {
-                colorSpaceConverter = new ColorSpaceFragmentConverter(mainTarget.width, mainTarget.height, IrisVideoSettings.colorSpace);
+                colorSpaceConverter = new ColorSpaceFragmentConverter(mainTarget.framebufferWidth, mainTarget.framebufferHeight, IrisVideoSettings.colorSpace);
             }
         }
 
@@ -455,7 +453,7 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
 
     private void checkWorld() {
         // If we're not in a world, then obviously we cannot possibly be rendering a world.
-        if (Minecraft.getInstance().level == null) {
+        if (Minecraft.getMinecraft().world == null) {
             isRenderingWorld = false;
             current = null;
         }
@@ -551,7 +549,7 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
             case TERRAIN_CUTOUT_MIPPED:
                 return RenderCondition.TERRAIN_OPAQUE;
             case ENTITIES:
-                if (GlStateManagerAccessor.getBLEND().srcRgb == GlStateManager.SourceFactor.SRC_ALPHA.value && GlStateManagerAccessor.getBLEND().dstRgb == GlStateManager.SourceFactor.ONE_MINUS_SRC_ALPHA.value && GlStateManagerAccessor.getBLEND().srcAlpha == GlStateManager.SourceFactor.ONE.value && GlStateManagerAccessor.getBLEND().dstAlpha == GlStateManager.SourceFactor.ONE_MINUS_SRC_ALPHA.value) {
+                if (GlStateManagerAccessor.getBLEND().srcFactor == GlStateManager.SourceFactor.SRC_ALPHA.factor && GlStateManagerAccessor.getBLEND().dstFactor == GlStateManager.DestFactor.ONE_MINUS_SRC_ALPHA.factor && GlStateManagerAccessor.getBLEND().srcFactorAlpha == GlStateManager.SourceFactor.ONE.factor && GlStateManagerAccessor.getBLEND().dstFactorAlpha == GlStateManager.DestFactor.ONE_MINUS_SRC_ALPHA.factor) {
                     return RenderCondition.ENTITIES_TRANSLUCENT;
                 } else {
                     return RenderCondition.ENTITIES;
@@ -767,11 +765,11 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
         horizonRenderer.destroy();
 
         // Make sure that any custom framebuffers are not bound before destroying render targets
-        GlStateManager._glBindFramebuffer(GL30C.GL_READ_FRAMEBUFFER, 0);
-        GlStateManager._glBindFramebuffer(GL30C.GL_DRAW_FRAMEBUFFER, 0);
-        GlStateManager._glBindFramebuffer(GL30C.GL_FRAMEBUFFER, 0);
+        org.lwjgl.opengl.GL30.glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, 0);
+        org.lwjgl.opengl.GL30.glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, 0);
+        org.lwjgl.opengl.GL30.glBindFramebuffer(GL30.GL_FRAMEBUFFER, 0);
 
-        Minecraft.getInstance().getMainRenderTarget().bindWrite(false);
+        Minecraft.getMinecraft().getFramebuffer().bindFramebuffer(false);
 
         // Destroy our render targets
         //
@@ -786,12 +784,12 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
 
         // Destroy custom textures and the static samplers (normals, specular, and noise)
         customTextureManager.destroy();
-        whitePixel.releaseId();
+        whitePixel.deleteGlTexture();
     }
 
     private void prepareRenderTargets() {
         // Make sure we're using texture unit 0 for this.
-        RenderSystem.activeTexture(GL15C.GL_TEXTURE0);
+        GlStateManager.setActiveTexture(GL13.GL_TEXTURE0);
         Vector4f emptyClearColor = new Vector4f(1.0F);
 
         if (shadowRenderTargets != null) {
@@ -805,7 +803,7 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
             } else {
                 // Clear depth first, regardless of any color clearing.
                 shadowRenderTargets.getDepthSourceFb().bind();
-                RenderSystem.clear(GL21C.GL_DEPTH_BUFFER_BIT, Minecraft.ON_OSX);
+                GlStateManager.clear(GL11.GL_DEPTH_BUFFER_BIT);
 
                 ImmutableList<ClearPass> passes;
 
@@ -828,15 +826,15 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
             }
         }
 
-        RenderTarget main = Minecraft.getInstance().getMainRenderTarget();
+        Framebuffer main = Minecraft.getMinecraft().getFramebuffer();
         Blaze3dRenderTargetExt mainExt = (Blaze3dRenderTargetExt) main;
 
-        int depthTextureId = main.getDepthTextureId();
+        int depthTextureId = main.depthBuffer;
         int internalFormat = TextureInfoCache.INSTANCE.getInfo(depthTextureId).getInternalFormat();
         DepthBufferFormat depthBufferFormat = DepthBufferFormat.fromGlEnumOrDefault(internalFormat);
 
-        boolean changed = renderTargets.resizeIfNeeded(mainExt.iris$getDepthBufferVersion(), depthTextureId, main.width,
-                main.height, depthBufferFormat, packDirectives);
+        boolean changed = renderTargets.resizeIfNeeded(mainExt.iris$getDepthBufferVersion(), depthTextureId, main.framebufferWidth,
+                main.framebufferHeight, depthBufferFormat, packDirectives);
 
         if (changed) {
             prepareRenderer.recalculateSizes();
@@ -855,7 +853,7 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
 
         if (changed || IrisVideoSettings.colorSpace != currentColorSpace) {
             currentColorSpace = IrisVideoSettings.colorSpace;
-            colorSpaceConverter.rebuildProgram(main.width, main.height, currentColorSpace);
+            colorSpaceConverter.rebuildProgram(main.framebufferWidth, main.framebufferHeight, currentColorSpace);
         }
 
         final ImmutableList<ClearPass> passes;
@@ -878,7 +876,7 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
         }
 
         // Reset framebuffer and viewport
-        Minecraft.getInstance().getMainRenderTarget().bindWrite(true);
+        Minecraft.getMinecraft().getFramebuffer().bindFramebuffer(true);
     }
 
     private ComputeProgram[] createShadowComputes(ComputeSource[] compute, ProgramSet programSet) {
@@ -956,8 +954,8 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
 
         deferredRenderer.renderAll();
 
-        RenderSystem.enableBlend();
-        RenderSystem.enableAlphaTest();
+        GlStateManager.enableBlend();
+        GlStateManager.enableAlpha();
 
         // note: we are careful not to touch the lightmap texture unit or overlay color texture unit here,
         // so we don't need to do anything to restore them if needed.
@@ -972,7 +970,7 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
     }
 
     @Override
-    public void renderShadows(LevelRendererAccessor levelRenderer, Camera playerCamera) {
+    public void renderShadows(LevelRenderer levelRenderer, ActiveRenderInfo playerCamera) {
         if (shouldRenderPrepareBeforeShadow) {
             isRenderingFullScreenPass = true;
 
@@ -1049,19 +1047,19 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
         // while rendering the sky.
         //
         // A lot of dimension mods touch sky rendering, FabricSkyboxes injects at HEAD and cancels, etc.
-        DimensionSpecialEffects.SkyType skyType = Minecraft.getInstance().level.effects().skyType();
-
-        if (skyType == DimensionSpecialEffects.SkyType.NORMAL) {
-            RenderSystem.disableTexture();
-            RenderSystem.depthMask(false);
+        // In 1.12.2, there is no DimensionSpecialEffects.SkyType concept.
+        // The horizon renderer should render in normal dimensions (overworld-like).
+        {
+            GlStateManager.disableTexture2D();
+            GlStateManager.depthMask(false);
 
             Vector3d fogColor = CapturedRenderingState.INSTANCE.getFogColor();
-            RenderSystem.color3f((float) fogColor.x, (float) fogColor.y, (float) fogColor.z);
+            GlStateManager.color((float) fogColor.x, (float) fogColor.y, (float) fogColor.z);
 
             horizonRenderer.renderHorizon(CapturedRenderingState.INSTANCE.getGbufferModelView());
 
-            RenderSystem.depthMask(true);
-            RenderSystem.enableTexture();
+            GlStateManager.depthMask(true);
+            GlStateManager.enableTexture2D();
         }
     }
 
@@ -1086,7 +1084,7 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
 
         compositeRenderer.renderAll();
         finalPassRenderer.renderFinalPass();
-        colorSpaceConverter.process(Minecraft.getInstance().getMainRenderTarget().getColorTextureId());
+        colorSpaceConverter.process(Minecraft.getMinecraft().getFramebuffer().framebufferTexture);
 
         isRenderingFullScreenPass = false;
     }
@@ -1172,8 +1170,8 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
     public void onBindTexture(int id) {
         if (shouldBindPBR && isRenderingWorld) {
             PBRTextureHolder pbrHolder = PBRTextureManager.INSTANCE.getOrLoadHolder(id);
-            currentNormalTexture = pbrHolder.getNormalTexture().getId();
-            currentSpecularTexture = pbrHolder.getSpecularTexture().getId();
+              currentNormalTexture = pbrHolder.getNormalTexture().getGlTextureId();
+              currentSpecularTexture = pbrHolder.getSpecularTexture().getGlTextureId();
 
             TextureFormat textureFormat = TextureFormatLoader.getFormat();
             if (textureFormat != null) {
@@ -1217,10 +1215,10 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
             }
 
             if (shadowViewport) {
-                RenderSystem.viewport(0, 0, shadowMapResolution, shadowMapResolution);
+                GlStateManager.viewport(0, 0, shadowMapResolution, shadowMapResolution);
             } else {
-                RenderTarget main = Minecraft.getInstance().getMainRenderTarget();
-                RenderSystem.viewport(0, 0, main.width, main.height);
+                Framebuffer main = Minecraft.getMinecraft().getFramebuffer();
+                GlStateManager.viewport(0, 0, main.framebufferWidth, main.framebufferHeight);
             }
 
             if (program != null && !sodiumTerrainRendering) {
