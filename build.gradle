@@ -68,6 +68,13 @@ dependencies {
 
 	implementation 'org.jetbrains:annotations:20.1.0'
 	implementation files("libs/relictium-mc1.12.2-1.2.0-dev.jar")
+	implementation shadow(project(path: ":glsl-relocated", configuration: "bundledJar")) {
+		transitive = false
+	}
+	implementation(shadow("org.anarres:jcpp:1.4.14")) {
+		transitive = false
+	}
+	implementation shadow("org.slf4j:slf4j-api:1.7.12")
 
 }
 
@@ -84,11 +91,48 @@ processResources {
 }
 
 jar {
+	duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+	exclude 'META-INF/*.SF'
+	exclude 'META-INF/*.DSA'
+	exclude 'META-INF/*.RSA'
 	manifest {
 		attributes(
+			'FMLCorePlugin': 'net.coderbot.iris.mixin.OculusMixinTweaker',
+			'FMLCorePluginContainsFMLMod': true,
+			'FMLAT': 'oculus_at.cfg',
 			'MixinConfigs': 'mixins.oculus.json,mixins.oculus.fantastic.json,mixins.oculus.vertexformat.json,mixins.oculus.bettermipmaps.json,mixins.oculus.fixes.maxfpscrash.json,mixins.oculus.optimized-stitching.json,oculus-batched-entity-rendering.mixins.json,mixins.oculus.compat.sodium.json,mixins.oculus.compat.json'
 		)
 	}
+}
+
+shadowJar {
+	duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+
+	configurations = [project.configurations.shadow]
+
+	from jar.archiveFile
+
+	relocate 'org.apache.commons.collections4', 'oculus.org.apache.commons.collections4'
+	relocate 'org.anarres.cpp', 'oculus.org.anarres.cpp'
+	relocate 'org.slf4j', 'oculus.org.slf4j'
+
+	exclude 'META-INF/*.SF'
+	exclude 'META-INF/*.DSA'
+	exclude 'META-INF/*.RSA'
+
+	manifest {
+		attributes(
+			'FMLCorePlugin': 'net.coderbot.iris.mixin.OculusMixinTweaker',
+			'FMLCorePluginContainsFMLMod': true,
+			'FMLAT': 'oculus_at.cfg',
+			'MixinConfigs': 'mixins.oculus.json,mixins.oculus.fantastic.json,mixins.oculus.vertexformat.json,mixins.oculus.bettermipmaps.json,mixins.oculus.fixes.maxfpscrash.json,mixins.oculus.optimized-stitching.json,oculus-batched-entity-rendering.mixins.json,mixins.oculus.compat.sodium.json,mixins.oculus.compat.json'
+		)
+	}
+}
+
+tasks.named('reobfJar').configure {
+	inputJar = shadowJar.archiveFile
+	dependsOn shadowJar
 }
 
 checkstyle {
@@ -215,10 +259,10 @@ publishing {
 			artifact(sourcesJar) {
 				builtBy remapSourcesJar
 			}
-		}
-	}
-
+    }
+}
 	repositories {
 	}
 }
 */
+

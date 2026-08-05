@@ -102,7 +102,13 @@ public class RenderTarget {
     }
 
     public void destroy() {
-        requireValid();
+        if (!isValid) {
+            // Already destroyed. This happens when ShaderPipelineManager.setActivePipeline() deletes the
+            // previously active pipeline while it is still registered in PipelineManager.pipelinesPerDimension;
+            // a later destroyPipeline() would otherwise throw here and abort the whole teardown.
+            return;
+        }
+
         isValid = false;
 
         org.lwjgl.opengl.GL11.glDeleteTextures(mainTexture);

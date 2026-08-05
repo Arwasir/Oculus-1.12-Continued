@@ -15,7 +15,7 @@ public class IrisObjectSelectionList<E extends ObjectSelectionList.Entry<E>> ext
 
     @Override
     protected boolean isSelected(int index) {
-        return false;
+        return this.getEntry(index) == this.getSelected();
     }
 
     @Override

@@ -60,7 +60,7 @@ public class MixinGlStateManager {
         }
     }
 
-    @Inject(method = "tryBlendFuncSeparate", at = @At("RETURN"), require = 0)
+    @Inject(method = "tryBlendFuncSeparate(IIII)V", at = @At("RETURN"), require = 0)
     private static void iris$onBlendFunc(int srcRgb, int dstRgb, int srcAlpha, int dstAlpha, CallbackInfo ci) {
         if (blendFuncListener != null) {
             blendFuncListener.run();

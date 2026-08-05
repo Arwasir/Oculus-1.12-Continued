@@ -10,12 +10,12 @@ import org.spongepowered.asm.mixin.injection.Redirect;
 
 import java.util.EnumMap;
 
-@Mixin(GlVertexFormat.Builder.class)
+@Mixin(GlVertexFormat.class)
 public class MixinGlVertexFormatBuilder {
     private static final GlVertexAttribute EMPTY
             = new GlVertexAttribute(GlVertexAttributeFormat.FLOAT, 0, false, 0, 0);
 
-    @Redirect(method = "build",
+    @Redirect(method = "getAttribute",
             at = @At(value = "INVOKE",
                     target = "java/util/EnumMap.get (Ljava/lang/Object;)Ljava/lang/Object;"),
             remap = false)

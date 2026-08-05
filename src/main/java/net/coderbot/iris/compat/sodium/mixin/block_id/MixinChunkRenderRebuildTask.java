@@ -9,22 +9,31 @@ import net.coderbot.iris.compat.sodium.impl.block_context.ChunkBuildBuffersExt;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
-import org.spongepowered.asm.mixin.injection.callback.LocalCapture;
 
 @Mixin(value = ChunkRenderRebuildTask.class, remap = false)
 public class MixinChunkRenderRebuildTask {
-    @Inject(method = "performBuild", at = @At(value = "INVOKE",
-            target = "Lme/jellysquid/mods/sodium/client/render/chunk/compile/ChunkBuildBuffers;setRenderOffset(III)V"),
-            locals = LocalCapture.CAPTURE_FAILHARD, require = 0)
-    private void iris$setLocalPos(ChunkRenderCacheLocal cache, ChunkBuildBuffers buffers, CancellationSource cancellationSource, CallbackInfoReturnable<ChunkBuildResult<?>> cir, int relX, int relY, int relZ) {
+    /**
+     * The arguments of ChunkBuildBuffers.setRenderOffset are the block's local position within the chunk
+     * section (pos.getX() - offset.getX(), ...), i.e. the exact values Iris captures via LocalCapture in 1.16.
+     * LocalCapture is unusable on this port: Relictium's performBuild declares renderData/occluder/bounds
+     * before the relX/relY/relZ loop counters, so the first LVT slots are objects and Mixin 0.8 throws
+     * "LVT in performBuild has incompatible changes" (Expected [I, I, I], Found
+     * [ChunkRenderData$Builder, VisGraph, ChunkRenderBounds$Builder]) even with require = 0.
+     * A @Redirect sidesteps the LVT entirely.
+     */
+    @Redirect(method = "performBuild", remap = false,
+            at = @At(value = "INVOKE",
+                    target = "Lme/jellysquid/mods/sodium/client/render/chunk/compile/ChunkBuildBuffers;setRenderOffset(III)V",
+                    remap = false),
+            require = 0)
+    private void iris$setLocalPos(ChunkBuildBuffers buffers, int localX, int localY, int localZ) {
         if (buffers instanceof ChunkBuildBuffersExt) {
-            ((ChunkBuildBuffersExt) buffers).iris$setLocalPos(relX, relY, relZ);
+            ((ChunkBuildBuffersExt) buffers).iris$setLocalPos(localX, localY, localZ);
         }
-    }
 
-    @Inject(method = "performBuild", at = @At(value = "INVOKE", target = "Lme/jellysquid/mods/sodium/client/util/MathUtil;hashPos(Lnet/minecraft/util/math/BlockPos;)J"), locals = LocalCapture.CAPTURE_FAILHARD, require = 0)
-    private void iris$wrapGetBlockLayer() {
+        buffers.setRenderOffset(localX, localY, localZ);
     }
 
     @Inject(method = "performBuild",

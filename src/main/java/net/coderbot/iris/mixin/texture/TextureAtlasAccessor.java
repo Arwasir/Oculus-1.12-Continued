@@ -7,7 +7,7 @@ import org.spongepowered.asm.mixin.gen.Accessor;
 
 import java.util.Map;
 
-@Mixin(targets = "net.minecraft.client.renderer.texture.TextureMap", remap = false)
+@Mixin(targets = "net.minecraft.client.renderer.texture.TextureMap")
 public interface TextureAtlasAccessor {
     @Accessor("mapRegisteredSprites")
     Map<String, TextureAtlasSprite> getTexturesByName();

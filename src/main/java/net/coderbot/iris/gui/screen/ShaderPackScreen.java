@@ -275,6 +275,28 @@ public class ShaderPackScreen extends GuiScreen implements HudHideable {
         super.keyTyped(typedChar, key);
     }
 
+    @Override
+    public void handleMouseInput() throws IOException {
+        super.handleMouseInput();
+        if (!this.guiHidden) {
+            if (optionMenuOpen && this.shaderOptionList != null) {
+                this.shaderOptionList.handleMouseInput();
+            } else if (this.shaderPackList != null) {
+                this.shaderPackList.handleMouseInput();
+            }
+        }
+    }
+
+    @Override
+    protected void mouseClicked(int mouseX, int mouseY, int mouseButton) throws IOException {
+        super.mouseClicked(mouseX, mouseY, mouseButton);
+    }
+
+    @Override
+    protected void mouseReleased(int mouseX, int mouseY, int state) {
+        super.mouseReleased(mouseX, mouseY, state);
+    }
+
     public void onPackListFilesDrop(List<Path> paths) {
         List<Path> packs = paths.stream().filter(Iris::isValidShaderpack).collect(Collectors.toList());
 

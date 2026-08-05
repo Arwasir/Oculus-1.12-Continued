@@ -1,0 +1,9 @@
+Manifest-Version: 1.0
+MixinConfigs: mixins.oculus.json,mixins.oculus.fantastic.json,mixins.ocu
+ lus.vertexformat.json,mixins.oculus.bettermipmaps.json,mixins.oculus.fi
+ xes.maxfpscrash.json,mixins.oculus.optimized-stitching.json,oculus-batc
+ hed-entity-rendering.mixins.json,mixins.oculus.compat.sodium.json,mixin
+ s.oculus.compat.json
+Class-Path: glsl-relocated-shadow.jar jcpp-1.4.14.jar slf4j-api-1.7.12.j
+ ar
+

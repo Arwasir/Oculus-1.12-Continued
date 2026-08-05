@@ -15,6 +15,8 @@ import java.nio.ByteBuffer;
 import java.nio.FloatBuffer;
 import java.nio.IntBuffer;
 
+import org.lwjgl.BufferUtils;
+
 /**
  * This class is responsible for abstracting calls to OpenGL and asserting that calls are run on the render thread.
  */
@@ -23,31 +25,52 @@ public class IrisRenderSystem {
     private static boolean hasMultibind;
     private static boolean supportsCompute;
 
-    public static void initRenderer() {
-        if (GLContext.getCapabilities().OpenGL45) {
-            dsaState = new DSACore();
-            Iris.logger.info("OpenGL 4.5 detected, enabling DSA.");
-        } else if (GLContext.getCapabilities().GL_ARB_direct_state_access) {
-            dsaState = new DSAARB();
-            Iris.logger.info("ARB_direct_state_access detected, enabling DSA.");
-        } else {
-            dsaState = new DSAUnsupported();
-            Iris.logger.info("DSA support not detected.");
-        }
+    private static IntBuffer directIntBuffer(int[] data) {
+        IntBuffer buf = BufferUtils.createIntBuffer(data.length);
+        buf.put(data);
+        buf.flip();
+        return buf;
+    }
 
-        hasMultibind = GLContext.getCapabilities().OpenGL45 || GLContext.getCapabilities().GL_ARB_multi_bind;
+    private static FloatBuffer directFloatBuffer(float[] data) {
+        FloatBuffer buf = BufferUtils.createFloatBuffer(data.length);
+        buf.put(data);
+        buf.flip();
+        return buf;
+    }
+
+    public static void initRenderer() {
+        // MC 1.12.2 creates a low GL context (2.1), so OpenGL45/ARB DSA capabilities are unreliable.
+        // Use the standard bind-then-operate path (DSAUnsupported) which works on all hardware.
+        dsaState = new DSAUnsupported();
+
+        // Log GL context info for debugging shader compatibility issues
+        org.lwjgl.opengl.ContextCapabilities caps = GLContext.getCapabilities();
+        Iris.logger.info("OpenGL context info:");
+        Iris.logger.info("  OpenGL version: " + caps.OpenGL11 + " (1.1), " + caps.OpenGL12 + " (1.2), ...");
+        Iris.logger.info("  OpenGL 2.0: " + caps.OpenGL20 + ", 2.1: " + caps.OpenGL21);
+        Iris.logger.info("  OpenGL 3.0: " + caps.OpenGL30 + ", 3.1: " + caps.OpenGL31 + ", 3.2: " + caps.OpenGL32);
+        Iris.logger.info("  OpenGL 3.3: " + caps.OpenGL33 + ", 4.0: " + caps.OpenGL40);
+        Iris.logger.info("  OpenGL 4.1: " + caps.OpenGL41 + ", 4.2: " + caps.OpenGL42 + ", 4.3: " + caps.OpenGL43);
+        Iris.logger.info("  OpenGL 4.4: " + caps.OpenGL44 + ", 4.5: " + caps.OpenGL45);
+        Iris.logger.info("  GLSL version string: " + org.lwjgl.opengl.GL11.glGetString(GL11.GL_VERSION));
+        Iris.logger.info("  GLSL shading language: " + org.lwjgl.opengl.GL11.glGetString(GL20.GL_SHADING_LANGUAGE_VERSION));
+        Iris.logger.info("  Renderer: " + org.lwjgl.opengl.GL11.glGetString(GL11.GL_RENDERER));
+        Iris.logger.info("  Using standard GL path (DSA not available on MC 1.12.2 context).");
+
+        hasMultibind = caps.OpenGL45 || caps.GL_ARB_multi_bind;
 
         supportsCompute = supportsCompute();
     }
 
     public static void getIntegerv(int pname, int[] params) {
         //// RenderSystem.assertThread(RenderSystem::isOnRenderThreadOrInit);
-        GL11.glGetInteger(pname, IntBuffer.wrap(params));
+        GL11.glGetInteger(pname, directIntBuffer(params));
     }
 
     public static void getFloatv(int pname, float[] params) {
         //// RenderSystem.assertThread(RenderSystem::isOnRenderThreadOrInit);
-        GL11.glGetFloat(pname, FloatBuffer.wrap(params));
+        GL11.glGetFloat(pname, directFloatBuffer(params));
     }
 
     public static void generateMipmaps(int texture, int mipmapTarget) {
@@ -161,23 +184,29 @@ public class IrisRenderSystem {
     }
 
     private static IntBuffer singleton(int val){
-        return IntBuffer.wrap(new int[]{val});
+        return directIntBuffer(new int[]{val});
     }
 
-    public static String getActiveUniform(int program, int index, int size, IntBuffer type, ByteBuffer name) {
+    public static String getActiveUniform(int program, int index, IntBuffer size, IntBuffer type, ByteBuffer name) {
         //// RenderSystem.assertThread(RenderSystem::isOnRenderThreadOrInit);
-
-        return GL20.glGetActiveUniform(program, index, GL20.GL_ACTIVE_UNIFORM_MAX_LENGTH);
+        // LWJGL 2 void overload fills size, type, and name buffer
+        name.clear();
+        GL20.glGetActiveUniform(program, index, null, size, type, name);
+        name.flip();
+        int len = name.remaining();
+        byte[] bytes = new byte[len];
+        name.get(bytes);
+        return new String(bytes, java.nio.charset.StandardCharsets.US_ASCII).trim();
     }
 
     public static void readPixels(int x, int y, int width, int height, int format, int type, float[] pixels) {
         //// RenderSystem.assertThread(RenderSystem::isOnRenderThreadOrInit);
-        GL11.glReadPixels(x, y, width, height, format, type, FloatBuffer.wrap(pixels));
+        GL11.glReadPixels(x, y, width, height, format, type, directFloatBuffer(pixels));
     }
 
     public static void bufferData(int target, float[] data, int usage) {
         //// RenderSystem.assertThread(RenderSystem::isOnRenderThreadOrInit);
-        GL15.glBufferData(target, FloatBuffer.wrap(data), usage);
+        GL15.glBufferData(target, directFloatBuffer(data), usage);
     }
 
     public static int bufferStorage(int target, float[] data, int usage) {
@@ -224,7 +253,7 @@ public class IrisRenderSystem {
     }
 
     public static void getProgramiv(int program, int value, int[] storage) {
-        GL20.glGetProgram(program, value, IntBuffer.wrap(storage));
+        GL20.glGetProgram(program, value, directIntBuffer(storage));
     }
 
     public static void dispatchCompute(int workX, int workY, int workZ) {
@@ -261,7 +290,14 @@ public class IrisRenderSystem {
     }
 
     public static void bindTextureToUnit(int unit, int texture) {
-        dsaState.bindTextureToUnit(unit, texture);
+        if (dsaState != null) {
+            dsaState.bindTextureToUnit(unit, texture);
+        } else {
+            // initRenderer() has not run yet (early boot, before GlStateManager.initRenderer is called),
+            // so fall back to the classic bind path that does not need DSA state.
+            GlStateManager.setActiveTexture(GL13.GL_TEXTURE0 + unit);
+            GlStateManager.bindTexture(texture);
+        }
     }
 
     // These functions are deprecated and unavailable in the core profile.
@@ -271,7 +307,7 @@ public class IrisRenderSystem {
         //// RenderSystem.assertThread(RenderSystem::isOnRenderThreadOrInit);
         GlStateManager.matrixMode(GL11.GL_PROJECTION);
         GlStateManager.pushMatrix();
-        GL11.glLoadMatrix(FloatBuffer.wrap(matrix));
+        GL11.glLoadMatrix(directFloatBuffer(matrix));
         GlStateManager.matrixMode(GL11.GL_MODELVIEW);
     }
 
@@ -352,7 +388,7 @@ public class IrisRenderSystem {
 
         @Override
         public void texParameteriv(int texture, int target, int pname, int[] params) {
-            ARBDirectStateAccess.glTextureParameter(texture, pname, IntBuffer.wrap(params));
+            ARBDirectStateAccess.glTextureParameter(texture, pname, directIntBuffer(params));
         }
 
         @Override
@@ -362,7 +398,7 @@ public class IrisRenderSystem {
 
         @Override
         public void drawBuffers(int framebuffer, int[] buffers) {
-            ARBDirectStateAccess.glNamedFramebufferDrawBuffers(framebuffer, IntBuffer.wrap(buffers));
+            ARBDirectStateAccess.glNamedFramebufferDrawBuffers(framebuffer, directIntBuffer(buffers));
         }
 
         @Override
@@ -390,7 +426,7 @@ public class IrisRenderSystem {
         @Override
         public int bufferStorage(int target, float[] data, int usage) {
             int buffer = GL45.glCreateBuffers();
-            GL45.glNamedBufferData(buffer, FloatBuffer.wrap(data), usage);
+            GL45.glNamedBufferData(buffer, directFloatBuffer(data), usage);
             return buffer;
         }
 
@@ -456,7 +492,7 @@ public class IrisRenderSystem {
         @Override
         public void texParameteriv(int texture, int target, int pname, int[] params) {
             GlStateManager.bindTexture(texture);
-            GL11.glTexParameter(target, pname, IntBuffer.wrap(params));
+            GL11.glTexParameter(target, pname, directIntBuffer(params));
         }
 
         @Override
@@ -468,7 +504,7 @@ public class IrisRenderSystem {
         @Override
         public void drawBuffers(int framebuffer, int[] buffers) {
             OpenGlHelper.glBindFramebuffer(GL30.GL_FRAMEBUFFER, framebuffer);
-            GL20.glDrawBuffers(IntBuffer.wrap(buffers));
+            GL20.glDrawBuffers(directIntBuffer(buffers));
         }
 
         @Override

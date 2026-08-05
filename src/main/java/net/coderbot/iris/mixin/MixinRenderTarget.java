@@ -11,12 +11,12 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  * Allows Iris to detect when the depth texture was re-created, so we can re-attach it
  * to the shader framebuffers. See DeferredWorldRenderingPipeline and RenderTargets.
  */
-@Mixin(targets = "net.minecraft.client.shader.Framebuffer", remap = false)
+@Mixin(targets = "net.minecraft.client.shader.Framebuffer")
 public class MixinRenderTarget implements Blaze3dRenderTargetExt {
     private int iris$depthBufferVersion;
     private int iris$colorBufferVersion;
 
-    @Inject(method = "deleteFramebuffers", at = @At("HEAD"), require = 0)
+    @Inject(method = "deleteFramebuffer", at = @At("HEAD"), require = 0)
     private void iris$onDestroyBuffers(CallbackInfo ci) {
         iris$depthBufferVersion++;
         iris$colorBufferVersion++;

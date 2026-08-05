@@ -14,7 +14,7 @@ import java.nio.FloatBuffer;
 @Mixin(ChunkProgram.class)
 public class MixinChunkProgram {
     @Redirect(method = "setup", remap = false,
-            at = @At(value = "INVOKE", target = "Lorg/lwjgl/opengl/GL20;glUniform1i(II)V"))
+            at = @At(value = "INVOKE", target = "Lorg/lwjgl/opengl/GL20;glUniform1i(II)V", remap = false))
     private void iris$redirectUniform1i(int location, int value) {
         if (location == -1) {
             return;

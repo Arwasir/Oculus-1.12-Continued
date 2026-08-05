@@ -5,6 +5,7 @@ import io.github.singlerr.TextComponentExtension;
 import lombok.experimental.ExtensionMethod;
 import net.coderbot.iris.config.IrisConfig;
 import net.coderbot.iris.gl.GLDebug;
+import net.coderbot.iris.gl.IrisRenderSystem;
 import net.coderbot.iris.gl.shader.StandardMacros;
 import net.coderbot.iris.gui.screen.ShaderPackScreen;
 import net.coderbot.iris.pipeline.DeferredWorldRenderingPipeline;
@@ -69,7 +70,6 @@ public class Iris {
     public static final String MODNAME = "Oculus";
 
     public static final IrisLogging logger = new IrisLogging(MODNAME);
-    private static final boolean sodiumInstalled = Loader.isModLoaded("rubidium");
     private static final Map<String, String> shaderPackOptionQueue = new HashMap<>();
     public static NamespacedId lastDimension = null;
     private static Path shaderpacksDirectory;
@@ -625,7 +625,17 @@ public class Iris {
     }
 
     public static boolean isSodiumInstalled() {
-        return sodiumInstalled;
+        try {
+            Class.forName("io.themade4.relictium.Relictium");
+            return true;
+        } catch (Throwable ignored) {
+        }
+
+        try {
+            return Loader.isModLoaded("vintagium");
+        } catch (Throwable ignored) {
+            return false;
+        }
     }
 
     public static Path getShaderpacksDirectory() {
@@ -689,6 +699,10 @@ public class Iris {
         ClientRegistry.registerKeyBinding(reloadKeybind);
         ClientRegistry.registerKeyBinding(toggleShadersKeybind);
         ClientRegistry.registerKeyBinding(shaderpackScreenKeybind);
+
+        GLDebug.initRenderer();
+        IrisRenderSystem.initRenderer();
+        onRenderSystemInit();
     }
 
     @SubscribeEvent

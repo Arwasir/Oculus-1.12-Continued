@@ -16,7 +16,7 @@ import java.text.StringCharacterIterator;
 import java.util.List;
 import java.util.Objects;
 
-@Mixin(targets = "net.minecraft.client.gui.GuiOverlayDebug", remap = false)
+@Mixin(targets = "net.minecraft.client.gui.GuiOverlayDebug")
 public abstract class MixinDebugScreenOverlay {
     @Unique
     private static final List<BufferPoolMXBean> iris$pools = ManagementFactory.getPlatformMXBeans(BufferPoolMXBean.class);
@@ -58,7 +58,7 @@ public abstract class MixinDebugScreenOverlay {
         return ManagementFactory.getMemoryMXBean().getNonHeapMemoryUsage().getUsed();
     }
 
-    @Inject(method = "getSystemInformation", at = @At("RETURN"), require = 0)
+    @Inject(method = "call", at = @At("RETURN"), require = 0)
     private void iris$appendShaderPackText(CallbackInfoReturnable<List<String>> cir) {
         List<String> messages = cir.getReturnValue();
 
@@ -83,7 +83,7 @@ public abstract class MixinDebugScreenOverlay {
         }
     }
 
-    @Inject(method = "getGameInformation", at = @At("RETURN"), require = 0)
+    @Inject(method = "getDebugInfoRight", at = @At("RETURN"), require = 0)
     private void iris$appendShadowDebugText(CallbackInfoReturnable<List<String>> cir) {
         List<String> messages = cir.getReturnValue();
 

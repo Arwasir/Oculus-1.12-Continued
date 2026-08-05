@@ -2,9 +2,9 @@
   "required": true,
   "minVersion": "0.8",
   "package": "net.coderbot.iris.mixin.bettermipmaps",
+  "refmap": "vintagium.mixins.refmap.json",
   "compatibilityLevel": "JAVA_8",
   "client": [
-    "MixinMipmapGenerator",
     "MixinTextureAtlasSprite"
   ],
   "injectors": {

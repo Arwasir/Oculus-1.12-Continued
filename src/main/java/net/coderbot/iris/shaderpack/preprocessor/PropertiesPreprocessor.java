@@ -37,8 +37,8 @@ public class PropertiesPreprocessor {
             });
 
             return process(pp, source);
-        } catch (LexerException e) {
-            throw new RuntimeException("Unexpected LexerException processing macros", e);
+        } catch (Exception e) {
+            throw new RuntimeException("Unexpected error processing macros", e);
         }
     }
 

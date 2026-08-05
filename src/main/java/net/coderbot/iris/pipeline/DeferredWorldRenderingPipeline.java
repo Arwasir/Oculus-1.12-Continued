@@ -64,6 +64,12 @@ import org.lwjgl.opengl.GL13;
 import org.lwjgl.opengl.GL15;
 import org.lwjgl.opengl.GL30;
 
+import me.jellysquid.mods.sodium.client.gl.device.RenderDevice;
+import me.jellysquid.mods.sodium.client.gl.shader.IShaderPipeline;
+import me.jellysquid.mods.sodium.client.model.vertex.type.ChunkVertexType;
+import me.jellysquid.mods.sodium.client.render.chunk.passes.BlockRenderPass;
+import net.coderbot.iris.compat.sodium.impl.vertex_format.IrisModelVertexFormats;
+
 import java.util.*;
 import java.util.function.IntFunction;
 import java.util.function.Supplier;
@@ -71,7 +77,7 @@ import java.util.function.Supplier;
 /**
  * Encapsulates the compiled shader program objects for the currently loaded shaderpack.
  */
-public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, RenderTargetStateListener {
+public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, RenderTargetStateListener, IShaderPipeline {
     private final RenderTargets renderTargets;
     private final Supplier<ShadowRenderTargets> shadowTargetsSupplier;
     private final ProgramTable<Pass> table;
@@ -154,8 +160,15 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
         int internalFormat = TextureInfoCache.INSTANCE.getInfo(depthTextureId).getInternalFormat();
         DepthBufferFormat depthBufferFormat = DepthBufferFormat.fromGlEnumOrDefault(internalFormat);
 
+        int depthBufferVersion = 0;
+        int colorBufferVersion = 0;
+        if (mainTarget instanceof Blaze3dRenderTargetExt) {
+            depthBufferVersion = ((Blaze3dRenderTargetExt) mainTarget).iris$getDepthBufferVersion();
+            colorBufferVersion = ((Blaze3dRenderTargetExt) mainTarget).iris$getColorBufferVersion();
+        }
+
         this.renderTargets = new RenderTargets(mainTarget.framebufferWidth, mainTarget.framebufferHeight, depthTextureId,
-                ((Blaze3dRenderTargetExt) mainTarget).iris$getDepthBufferVersion(),
+                depthBufferVersion,
                 depthBufferFormat, programs.getPackDirectives().getRenderTargetDirectives().getRenderTargetSettings(), programs.getPackDirectives());
 
         this.sunPathRotation = programs.getPackDirectives().getSunPathRotation();
@@ -576,13 +589,22 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
         }
     }
 
+    private static int syncProgramCallCount = 0;
+    private static int matchDebugCallCount = 0;
+
     private void matchPass() {
         if (!isRenderingWorld || isRenderingFullScreenPass || isPostChain || !isMainBound) {
             return;
         }
 
         if (sodiumTerrainRendering) {
-            beginPass(table.match(getCondition(getPhase()), new InputAvailability(true, true, false)));
+            Pass matched = table.match(getCondition(getPhase()), new InputAvailability(true, true, false));
+            if (matchDebugCallCount < 20) {
+                Iris.logger.info("[MATCH DEBUG #{}] sodium phase={} condition={} matched={}",
+                        matchDebugCallCount, phase, getCondition(getPhase()), matched);
+                matchDebugCallCount++;
+            }
+            beginPass(matched);
             return;
         }
 
@@ -827,13 +849,16 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
         }
 
         Framebuffer main = Minecraft.getMinecraft().getFramebuffer();
-        Blaze3dRenderTargetExt mainExt = (Blaze3dRenderTargetExt) main;
-
         int depthTextureId = main.depthBuffer;
         int internalFormat = TextureInfoCache.INSTANCE.getInfo(depthTextureId).getInternalFormat();
         DepthBufferFormat depthBufferFormat = DepthBufferFormat.fromGlEnumOrDefault(internalFormat);
 
-        boolean changed = renderTargets.resizeIfNeeded(mainExt.iris$getDepthBufferVersion(), depthTextureId, main.framebufferWidth,
+        int depthVersion = 0;
+        if (main instanceof Blaze3dRenderTargetExt) {
+            depthVersion = ((Blaze3dRenderTargetExt) main).iris$getDepthBufferVersion();
+        }
+
+        boolean changed = renderTargets.resizeIfNeeded(depthVersion, depthTextureId, main.framebufferWidth,
                 main.framebufferHeight, depthBufferFormat, packDirectives);
 
         if (changed) {
@@ -1016,6 +1041,7 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
 
     @Override
     public void beginLevelRendering() {
+        Iris.logger.info("[IRIS DEBUG] beginLevelRendering called");
         isRenderingFullScreenPass = false;
         isRenderingWorld = true;
         isBeforeTranslucent = true;
@@ -1065,6 +1091,7 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
 
     @Override
     public void finalizeLevelRendering() {
+        Iris.logger.info("[IRIS DEBUG] finalizeLevelRendering called");
         checkWorld();
 
         if (!isRenderingWorld) {
@@ -1115,8 +1142,16 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
         GbufferPrograms.runPhaseChangeNotifier();
     }
 
+    private static int syncCallCount = 0;
+
     @Override
     public void syncProgram() {
+        if (syncCallCount < 20) {
+            Iris.logger.info("[SYNC DEBUG #{}] isRenderingWorld={} isRenderingFullScreenPass={} isPostChain={} isMainBound={} sodiumTerrain={} phase={} overridePhase={} inputs={} current={}",
+                    syncCallCount, isRenderingWorld, isRenderingFullScreenPass, isPostChain, isMainBound,
+                    sodiumTerrainRendering, phase, overridePhase, inputs, current);
+            syncCallCount++;
+        }
         matchPass();
     }
 
@@ -1183,6 +1218,48 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
         }
     }
 
+    // ==================== IShaderPipeline implementation ====================
+
+    @Override
+    public void createShaders(RenderDevice device) {
+        // Programs are already compiled during pipeline construction via the ProgramTable.
+        // No additional shader creation needed here.
+    }
+
+    @Override
+    public void begin(BlockRenderPass pass) {
+        // Called by Relictium's ChunkRenderShaderBackend.begin(pass) instead of Sodium's default shader setup.
+        // matchPass() selects the correct Iris Pass (FBO + program) based on the current rendering phase.
+        matchPass();
+    }
+
+    @Override
+    public void end(BlockRenderPass pass) {
+        // Called by Relictium's ChunkRenderShaderBackend.end() instead of Sodium's default shader teardown.
+        if (current != null) {
+            current.stopUsing();
+            current = null;
+            Program.unbind();
+        }
+    }
+
+    @Override
+    public void delete() {
+        destroy();
+    }
+
+    @Override
+    public ChunkVertexType getVertexType() {
+        return IrisModelVertexFormats.MODEL_VERTEX_XHFP;
+    }
+
+    @Override
+    public boolean isReady() {
+        return true;
+    }
+
+    // ==================== End IShaderPipeline implementation ====================
+
     private final class Pass {
         @Nullable
         private final Program program;
@@ -1221,7 +1298,11 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
                 GlStateManager.viewport(0, 0, main.framebufferWidth, main.framebufferHeight);
             }
 
-            if (program != null && !sodiumTerrainRendering) {
+            // NB: In 1.16.5 the sodium override program is bound by Sodium's own begin() when
+            // sodiumTerrainRendering is true, so Pass.use() skips program.use(). Relictium's
+            // begin(BlockRenderPass) never binds the override program on the active-pipeline path,
+            // so skipping here would leave NO program bound for the multidraw. Always bind.
+            if (program != null) {
                 program.use();
             }
 

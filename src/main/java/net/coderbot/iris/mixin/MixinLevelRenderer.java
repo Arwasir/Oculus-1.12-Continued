@@ -1,6 +1,7 @@
 package net.coderbot.iris.mixin;
 
 import net.coderbot.iris.Iris;
+import net.coderbot.iris.compat.sodium.wrapper.math.Matrix4f;
 import net.coderbot.iris.gl.program.Program;
 import net.coderbot.iris.pipeline.WorldRenderingPhase;
 import net.coderbot.iris.uniforms.CapturedRenderingState;
@@ -8,21 +9,42 @@ import net.coderbot.iris.uniforms.SystemTimeUniforms;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.particle.ParticleManager;
 import net.minecraft.client.renderer.EntityRenderer;
+import net.minecraft.client.renderer.GlStateManager;
 import net.minecraft.client.renderer.RenderGlobal;
 import net.minecraft.entity.Entity;
+import org.lwjgl.BufferUtils;
+import org.lwjgl.opengl.GL11;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
+import java.nio.FloatBuffer;
+
+/**
+ * 1.12.2 port note:
+ * In 1.16.5 these hooks target WorldRenderer.renderLevel, which contains all the world rendering.
+ * In 1.12.2 EntityRenderer.renderWorld is only a thin wrapper that calls renderWorldPass(int, float, long);
+ * sky, terrain, entities, clouds, particles and the world border are all rendered inside renderWorldPass.
+ * The previous renderWorld-targeted INVOKE injections were dead (require=0, silent), so the pipeline
+ * never began: isRenderingWorld stayed false and matchPass() returned null every frame. The deferred
+ * framebuffer was never bound and the composite never ran, which made the world render as if every
+ * terrain fragment had been discarded (sky + entities visible, terrain invisible).
+ */
 @Mixin(EntityRenderer.class)
 public class MixinLevelRenderer {
     @Unique
     private boolean iris$wasShadowsActive;
 
-    @Inject(method = "renderWorldPass", at = @At(value = "INVOKE",
-            target = "Lnet/minecraft/client/renderer/RenderGlobal;renderSky(FI)V"), require = 0)
+    // Reused per-frame capture buffers for the gbuffer matrices (client render thread only).
+    private static final FloatBuffer MODELVIEW_BUFFER = BufferUtils.createFloatBuffer(16);
+    private static final FloatBuffer PROJECTION_BUFFER = BufferUtils.createFloatBuffer(16);
+
+    @Inject(method = "renderWorldPass",
+            at = @At(value = "INVOKE",
+                    target = "Lnet/minecraft/client/renderer/RenderGlobal;renderSky(FI)V"),
+            require = 0)
     private void iris$beginLevelRender(int pass, float partialTicks, long finishTimeNano, CallbackInfo ci) {
         CapturedRenderingState.INSTANCE.setTickDelta(partialTicks);
         SystemTimeUniforms.COUNTER.beginFrame();
@@ -34,8 +56,8 @@ public class MixinLevelRenderer {
         Iris.getPipelineManager().getPipeline().ifPresent(pipeline -> pipeline.beginLevelRendering());
     }
 
-    @Inject(method = "renderWorldPass", at = @At("RETURN"), require = 0)
-    private void iris$endLevelRender(int pass, float partialTicks, long finishTimeNano, CallbackInfo ci) {
+    @Inject(method = "renderWorld", at = @At("RETURN"), require = 0)
+    private void iris$endLevelRender(float partialTicks, long finishTimeNano, CallbackInfo ci) {
         Iris.getPipelineManager().getPipeline().ifPresent(pipeline -> {
             Minecraft.getMinecraft().profiler.endStartSection("iris_final");
             pipeline.finalizeLevelRendering();
@@ -43,59 +65,89 @@ public class MixinLevelRenderer {
         Program.unbind();
     }
 
-    @Inject(method = "renderWorldPass", at = @At(value = "INVOKE",
-            target = "Lnet/minecraft/client/renderer/RenderGlobal;setupTerrain(Lnet/minecraft/entity/Entity;DLnet/minecraft/client/renderer/culling/ICamera;IZ)V"),
+    @Inject(method = "renderWorldPass",
+            at = @At(value = "INVOKE",
+                    target = "Lnet/minecraft/client/renderer/RenderGlobal;setupTerrain(Lnet/minecraft/entity/Entity;DLnet/minecraft/client/renderer/culling/ICamera;IZ)V"),
             require = 0)
     private void iris$renderTerrainShadows(int pass, float partialTicks, long finishTimeNano, CallbackInfo ci) {
-        Iris.getPipelineManager().getPipeline().ifPresent(pipeline -> {
-            pipeline.renderShadows(null, null);
-        });
+        // 1.12.2 port: capture the gbuffer model-view and projection matrices from the fixed-function
+        // GL matrix stack. In 1.16 these are captured by MixinLevelRenderer (matrices.last().pose())
+        // and MixinGameRenderer (projectionMatrix); 1.12.2 has no MatrixStack, so the matrices live on
+        // the GL stack, set up by EntityRenderer.setupCameraTransform (renderWorldPass:1329) and the
+        // post-sky projection restore (renderWorldPass:1350-1352, far = farPlaneDistance * sqrt(2)).
+        // This injection runs at the setupTerrain call — after that restore and before the first
+        // pipeline program use (renderBlockLayer at 1381). Without this, CapturedRenderingState held
+        // null matrices and the first Pass.use() NPE'd in MatrixUniforms$Inverted (crash 16:20).
+        MODELVIEW_BUFFER.clear();
+        PROJECTION_BUFFER.clear();
+        GlStateManager.getFloat(GL11.GL_MODELVIEW_MATRIX, MODELVIEW_BUFFER);
+        GlStateManager.getFloat(GL11.GL_PROJECTION_MATRIX, PROJECTION_BUFFER);
+        CapturedRenderingState.INSTANCE.setGbufferModelView(Matrix4f.fromFloatBuffer(MODELVIEW_BUFFER));
+        CapturedRenderingState.INSTANCE.setGbufferProjection(Matrix4f.fromFloatBuffer(PROJECTION_BUFFER));
+
+        // Shadow pass NOT IMPLEMENTED in the 1.12.2 port:
+        // - ShadowRenderer.renderShadows expects a LevelRenderer; the port's net.minecraft.client.renderer.LevelRenderer
+        //   stub only holds renderBuffers/frameId/clouds fields. getEntityRenderDispatcher() returns null, so
+        //   dispatcher.shouldRender() in renderEntities/renderPlayerEntity NPEs when the pack requests entity shadows.
+        // - levelRenderer.renderChunkLayer(...) and renderEntity(...) are no-ops: there is no sodium shadow terrain
+        //   path in this port, so the shadow atlas would stay empty even if the call were made.
+        // - Passing null here crashed at ShadowRenderer.java:467 (levelRenderer.getRenderBuffers()).
+        // The vanilla pipeline (sky/terrain/entities/composite) does not depend on the shadow pass; shadow
+        // uniforms simply keep their defaults. Re-enable once a real shadow terrain path exists.
+        // (This hook used to be dead in the port because it targeted renderWorld; it is alive now that it targets
+        // renderWorldPass — the crash #14 that surfaced on 08.04 was the first execution of this code path.)
     }
 
-    @Inject(method = "renderWorldPass", at = @At(value = "INVOKE",
-            target = "Lnet/minecraft/client/renderer/RenderGlobal;renderSky(FI)V"), require = 0)
+    @Inject(method = "renderWorldPass",
+            at = @At(value = "INVOKE",
+                    target = "Lnet/minecraft/client/renderer/RenderGlobal;renderSky(FI)V"),
+            require = 0)
     private void iris$beginSky(int pass, float partialTicks, long finishTimeNano, CallbackInfo ci) {
         Iris.getPipelineManager().getPipeline().ifPresent(pipeline ->
                 pipeline.setPhase(WorldRenderingPhase.CUSTOM_SKY));
     }
 
-    @Inject(method = "renderWorldPass", at = @At(value = "INVOKE",
-            target = "Lnet/minecraft/client/renderer/RenderGlobal;renderSky(FI)V", shift = At.Shift.AFTER),
+    @Inject(method = "renderWorldPass",
+            at = @At(value = "INVOKE",
+                    target = "Lnet/minecraft/client/renderer/RenderGlobal;renderSky(FI)V", shift = At.Shift.AFTER),
             require = 0)
     private void iris$endSky(int pass, float partialTicks, long finishTimeNano, CallbackInfo ci) {
         Iris.getPipelineManager().getPipeline().ifPresent(pipeline ->
                 pipeline.setPhase(WorldRenderingPhase.NONE));
     }
 
-    @Inject(method = "renderWorldPass", at = @At(value = "INVOKE",
-            target = "Lnet/minecraft/client/renderer/RenderGlobal;renderClouds(FIDDD)V"), require = 0)
-    private void iris$beginClouds(int pass, float partialTicks, long finishTimeNano, CallbackInfo ci) {
+    @Inject(method = "renderCloudsCheck",
+            at = @At(value = "INVOKE",
+                    target = "Lnet/minecraft/client/renderer/RenderGlobal;renderClouds(FIDDD)V"),
+            require = 0)
+    private void iris$beginClouds(RenderGlobal renderGlobalIn, float partialTicks, int pass, double x, double y, double z, CallbackInfo ci) {
         Iris.getPipelineManager().getPipeline().ifPresent(pipeline ->
                 pipeline.setPhase(WorldRenderingPhase.CLOUDS));
     }
 
-    @Inject(method = "renderWorldPass", at = @At(value = "INVOKE",
-            target = "Lnet/minecraft/client/renderer/RenderGlobal;renderClouds(FIDDD)V", shift = At.Shift.AFTER),
+    @Inject(method = "renderCloudsCheck",
+            at = @At(value = "INVOKE",
+                    target = "Lnet/minecraft/client/renderer/RenderGlobal;renderClouds(FIDDD)V", shift = At.Shift.AFTER),
             require = 0)
-    private void iris$endClouds(int pass, float partialTicks, long finishTimeNano, CallbackInfo ci) {
+    private void iris$endClouds(RenderGlobal renderGlobalIn, float partialTicks, int pass, double x, double y, double z, CallbackInfo ci) {
         Iris.getPipelineManager().getPipeline().ifPresent(pipeline ->
                 pipeline.setPhase(WorldRenderingPhase.NONE));
     }
 
-    @Inject(method = "renderWorldPass", at = @At(value = "INVOKE",
-            target = "Lnet/minecraft/client/renderer/RenderGlobal;renderBlockLayer(Lnet/minecraft/client/renderer/BlockRenderLayer;DILnet/minecraft/entity/Entity;)I"),
+    @Inject(method = "renderWorldPass",
+            at = @At(value = "INVOKE",
+                    target = "Lnet/minecraft/client/renderer/RenderGlobal;renderBlockLayer(Lnet/minecraft/util/BlockRenderLayer;DILnet/minecraft/entity/Entity;)I"),
             require = 0)
     private void iris$beginTerrainLayer(int pass, float partialTicks, long finishTimeNano, CallbackInfo ci) {
-        Iris.getPipelineManager().getPipeline().ifPresent(pipeline ->
-                pipeline.setPhase(WorldRenderingPhase.TERRAIN_SOLID));
+        // Phase is now set per-layer in MixinRenderGlobal via renderBlockLayer hook
     }
 
-    @Inject(method = "renderWorldPass", at = @At(value = "INVOKE",
-            target = "Lnet/minecraft/client/renderer/RenderGlobal;renderBlockLayer(Lnet/minecraft/client/renderer/BlockRenderLayer;DILnet/minecraft/entity/Entity;)I",
+    @Inject(method = "renderWorldPass",
+            at = @At(value = "INVOKE",
+                    target = "Lnet/minecraft/client/renderer/RenderGlobal;renderBlockLayer(Lnet/minecraft/util/BlockRenderLayer;DILnet/minecraft/entity/Entity;)I",
                     shift = At.Shift.AFTER), require = 0)
     private void iris$endTerrainLayer(int pass, float partialTicks, long finishTimeNano, CallbackInfo ci) {
-        Iris.getPipelineManager().getPipeline().ifPresent(pipeline ->
-                pipeline.setPhase(WorldRenderingPhase.NONE));
+        // Phase is now reset per-layer in MixinRenderGlobal via renderBlockLayer hook
     }
 
     @Inject(method = "renderRainSnow", at = @At("HEAD"), require = 0)
@@ -110,32 +162,36 @@ public class MixinLevelRenderer {
                 pipeline.setPhase(WorldRenderingPhase.NONE));
     }
 
-    @Inject(method = "renderWorldPass", at = @At(value = "INVOKE",
-            target = "Lnet/minecraft/client/renderer/RenderGlobal;renderWorldBorder(Lnet/minecraft/entity/Entity;F)V"),
+    @Inject(method = "renderWorldPass",
+            at = @At(value = "INVOKE",
+                    target = "Lnet/minecraft/client/renderer/RenderGlobal;renderWorldBorder(Lnet/minecraft/entity/Entity;F)V"),
             require = 0)
     private void iris$beginWorldBorder(int pass, float partialTicks, long finishTimeNano, CallbackInfo ci) {
         Iris.getPipelineManager().getPipeline().ifPresent(pipeline ->
                 pipeline.setPhase(WorldRenderingPhase.WORLD_BORDER));
     }
 
-    @Inject(method = "renderWorldPass", at = @At(value = "INVOKE",
-            target = "Lnet/minecraft/client/renderer/RenderGlobal;renderWorldBorder(Lnet/minecraft/entity/Entity;F)V",
+    @Inject(method = "renderWorldPass",
+            at = @At(value = "INVOKE",
+                    target = "Lnet/minecraft/client/renderer/RenderGlobal;renderWorldBorder(Lnet/minecraft/entity/Entity;F)V",
                     shift = At.Shift.AFTER), require = 0)
     private void iris$endWorldBorder(int pass, float partialTicks, long finishTimeNano, CallbackInfo ci) {
         Iris.getPipelineManager().getPipeline().ifPresent(pipeline ->
                 pipeline.setPhase(WorldRenderingPhase.NONE));
     }
 
-    @Inject(method = "renderWorldPass", at = @At(value = "INVOKE",
-            target = "Lnet/minecraft/client/particle/ParticleManager;renderParticles(Lnet/minecraft/entity/Entity;F)V"),
+    @Inject(method = "renderWorldPass",
+            at = @At(value = "INVOKE",
+                    target = "Lnet/minecraft/client/particle/ParticleManager;renderParticles(Lnet/minecraft/entity/Entity;F)V"),
             require = 0)
     private void iris$beginParticles(int pass, float partialTicks, long finishTimeNano, CallbackInfo ci) {
         Iris.getPipelineManager().getPipeline().ifPresent(pipeline ->
                 pipeline.setPhase(WorldRenderingPhase.PARTICLES));
     }
 
-    @Inject(method = "renderWorldPass", at = @At(value = "INVOKE",
-            target = "Lnet/minecraft/client/particle/ParticleManager;renderParticles(Lnet/minecraft/entity/Entity;F)V",
+    @Inject(method = "renderWorldPass",
+            at = @At(value = "INVOKE",
+                    target = "Lnet/minecraft/client/particle/ParticleManager;renderParticles(Lnet/minecraft/entity/Entity;F)V",
                     shift = At.Shift.AFTER), require = 0)
     private void iris$endParticles(int pass, float partialTicks, long finishTimeNano, CallbackInfo ci) {
         Iris.getPipelineManager().getPipeline().ifPresent(pipeline ->

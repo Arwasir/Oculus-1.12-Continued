@@ -11,7 +11,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  * This mixin listens for code that binds a different framebuffer from the main minecraft framebuffer, and then disables
  * shaders accordingly.
  */
-@Mixin(targets = "net.minecraft.client.shader.Framebuffer", remap = false)
+@Mixin(targets = "net.minecraft.client.shader.Framebuffer")
 public class MixinRenderTarget {
     @Inject(method = "bindFramebuffer", at = @At("RETURN"), require = 0)
     private void iris$onBindFramebuffer(boolean bl, CallbackInfo ci) {

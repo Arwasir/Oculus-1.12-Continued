@@ -12,20 +12,20 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-@Mixin(targets = "net.minecraft.client.renderer.VertexBuffer", remap = false)
+@Mixin(targets = "net.minecraft.client.renderer.vertex.VertexBuffer")
 public class MixinVertexBuffer {
     @Shadow
     @Final
     @Mutable
-    private VertexFormat format;
+    private VertexFormat vertexFormat;
 
     @Inject(method = "<init>", at = @At("RETURN"), require = 0)
     private void iris$onInit(VertexFormat format, CallbackInfo ci) {
         if (BlockRenderingSettings.INSTANCE.shouldUseExtendedVertexFormat()) {
             if (format == DefaultVertexFormats.BLOCK) {
-                this.format = IrisVertexFormats.TERRAIN;
+                this.vertexFormat = IrisVertexFormats.TERRAIN;
             } else if (format == DefaultVertexFormats.ITEM) {
-                this.format = IrisVertexFormats.ENTITY;
+                this.vertexFormat = IrisVertexFormats.ENTITY;
             }
         }
     }

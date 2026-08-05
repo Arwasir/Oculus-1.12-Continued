@@ -6,17 +6,10 @@
   "client": [
     "MixinBufferBuilder",
     "MixinBufferBuilder_SegmentRendering",
-    "MixinRenderBuffers",
-    "MixinRenderType",
     "MixinDebugScreenOverlay",
     "MixinTheEndPortalRenderer",
-    "MixinBufferSource",
-    "MixinCompositeRenderType",
     "MixinLevelRenderer",
-    "MixinLevelRenderer_EntityListSorting",
-    "CompositeStateAccessor",
-    "RenderTypeAccessor",
-    "RenderStateShardAccessor"
+    "MixinLevelRenderer_EntityListSorting"
   ],
   "injectors": {
     "defaultRequire": 1

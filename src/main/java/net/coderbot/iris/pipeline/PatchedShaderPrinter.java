@@ -13,7 +13,7 @@ import java.util.stream.Stream;
  * Static class that deals with printing the patched_shader folder.
  */
 public class PatchedShaderPrinter {
-    public static final boolean prettyPrintShaders = System.getProperty("iris.prettyPrintShaders", "false").equals("true");
+    public static final boolean prettyPrintShaders = true;
     private static boolean outputLocationCleared = false;
     private static int programCounter = 0;
 

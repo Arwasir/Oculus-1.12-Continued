@@ -15,11 +15,11 @@ public class MixinLevelRenderer {
     @Unique
     private Groupable iris$groupable;
 
-    @Inject(method = "renderWorldPass", at = @At("HEAD"), require = 0)
-    private void batchedentityrendering$beginLevelRender(int pass, float partialTicks, long finishTimeNano, CallbackInfo ci) {
+    @Inject(method = "renderWorld", at = @At("HEAD"), require = 0)
+    private void batchedentityrendering$beginLevelRender(float partialTicks, long finishTimeNano, CallbackInfo ci) {
     }
 
-    @Inject(method = "renderWorldPass", at = @At("RETURN"), require = 0)
-    private void batchedentityrendering$endLevelRender(int pass, float partialTicks, long finishTimeNano, CallbackInfo ci) {
+    @Inject(method = "renderWorld", at = @At("RETURN"), require = 0)
+    private void batchedentityrendering$endLevelRender(float partialTicks, long finishTimeNano, CallbackInfo ci) {
     }
 }

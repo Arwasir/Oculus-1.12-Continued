@@ -502,9 +502,10 @@ public class CompatibilityTransformer {
         public DeclarationMatcher(StorageType storageType) {
             super("out float name;", Matcher.externalDeclarationPattern);
             this.storageType = storageType;
-            markClassWildcard("qualifier", pattern.nodeIndex.getOne(TypeQualifier.class));
-            markClassWildcard("type", pattern.nodeIndex.getOne(BuiltinNumericTypeSpecifier.class));
-            markClassWildcard("name*", pattern.identifierIndex.getOne("name").getAncestor(DeclarationMember.class));
+            Root root = pattern.getRoot();
+            markClassWildcard("qualifier", root.nodeIndex.getOne(TypeQualifier.class));
+            markClassWildcard("type", root.nodeIndex.getOne(BuiltinNumericTypeSpecifier.class));
+            markClassWildcard("name*", root.identifierIndex.getOne("name").getAncestor(DeclarationMember.class));
         }
 
         public boolean matchesSpecialized(ExternalDeclaration tree, ShaderType shaderType) {

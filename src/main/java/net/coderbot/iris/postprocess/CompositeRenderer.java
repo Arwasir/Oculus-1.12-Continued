@@ -252,13 +252,15 @@ public class CompositeRenderer {
     private Program createProgram(ProgramSource source, ImmutableSet<Integer> flipped, ImmutableSet<Integer> flippedAtLeastOnceSnapshot,
                                   Supplier<ShadowRenderTargets> shadowTargetsSupplier) {
         // TODO: Properly handle empty shaders
-        Map<PatchShaderType, String> transformed = TransformPatcher.patchComposite(
-                source.getVertexSource().orElseThrow(NullPointerException::new),
-                source.getGeometrySource().orElse(null),
-                source.getFragmentSource().orElseThrow(NullPointerException::new));
+        String rawVertex = source.getVertexSource().orElseThrow(NullPointerException::new);
+        String rawGeometry = source.getGeometrySource().orElse(null);
+        String rawFragment = source.getFragmentSource().orElseThrow(NullPointerException::new);
+        org.apache.logging.log4j.LogManager.getLogger("Oculus").info("TransformPatcher input [" + source.getName() + "]: vertex=" + (rawVertex == null ? "null" : rawVertex.length() + " chars, first80='" + (rawVertex.length() > 80 ? rawVertex.substring(0, 80) : rawVertex) + "'") + ", fragment=" + (rawFragment == null ? "null" : rawFragment.length() + " chars, first80='" + (rawFragment.length() > 80 ? rawFragment.substring(0, 80) : rawFragment) + "'"));
+        Map<PatchShaderType, String> transformed = TransformPatcher.patchComposite(rawVertex, rawGeometry, rawFragment);
         String vertex = transformed.get(PatchShaderType.VERTEX);
         String geometry = transformed.get(PatchShaderType.GEOMETRY);
         String fragment = transformed.get(PatchShaderType.FRAGMENT);
+        org.apache.logging.log4j.LogManager.getLogger("Oculus").info("TransformPatcher output [" + source.getName() + "]: vertex=" + (vertex == null ? "null" : vertex.length() + " chars") + ", fragment=" + (fragment == null ? "null" : fragment.length() + " chars"));
         PatchedShaderPrinter.debugPatchedShaders(source.getName(), vertex, geometry, fragment);
 
         Objects.requireNonNull(flipped);

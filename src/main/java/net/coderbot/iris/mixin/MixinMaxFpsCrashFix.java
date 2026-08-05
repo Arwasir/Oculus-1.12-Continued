@@ -14,8 +14,8 @@ import org.spongepowered.asm.mixin.injection.Slice;
 @Mixin(GameSettings.class)
 public abstract class MixinMaxFpsCrashFix {
     @Redirect(
-            method = "load",
-            at = @At(value = "INVOKE", target = "Ljava/lang/Integer;parseInt(Ljava/lang/String;)I"),
+            method = "loadOptions",
+            at = @At(value = "INVOKE", target = "Ljava/lang/Integer;parseInt(Ljava/lang/String;)I", remap = false),
             slice = @Slice(from = @At(value = "CONSTANT", args = "stringValue=maxFps"), to = @At(value = "CONSTANT", args = "stringValue=difficulty")),
             allow = 1
     )

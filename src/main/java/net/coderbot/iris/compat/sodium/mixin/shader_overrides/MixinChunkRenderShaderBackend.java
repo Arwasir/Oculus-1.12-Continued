@@ -97,6 +97,11 @@ public class MixinChunkRenderShaderBackend implements ChunkRenderBackendExt {
         throw new AssertionError();
     }
 
+    @Shadow
+    public void begin(BlockRenderPass pass) {
+        throw new AssertionError();
+    }
+
     @Inject(method = "<init>", at = @At("RETURN"), remap = false, require = 0)
     private void iris$onInit(ChunkVertexType vertexType, CallbackInfo ci) {
         irisChunkProgramOverrides = new IrisChunkProgramOverrides();
@@ -134,14 +139,37 @@ public class MixinChunkRenderShaderBackend implements ChunkRenderBackendExt {
 
     @Override
     public void iris$begin(BlockRenderPass pass) {
+        iris$beginSodiumTerrain(pass);
+        begin(pass);
+    }
+
+    // Relictium's ChunkRenderShaderBackend.begin(BlockRenderPass) never invokes the no-arg begin(),
+    // so the upstream @Redirect on "ChunkRenderBackend;begin()V" has no candidates on the terrain path.
+    // Hook the 1-arg begin directly so beginSodiumTerrainRendering() actually runs.
+    @Inject(method = "begin(Lme/jellysquid/mods/sodium/client/render/chunk/passes/BlockRenderPass;)V",
+            at = @At("HEAD"), remap = false, require = 1)
+    private void iris$onBegin(BlockRenderPass pass, CallbackInfo ci) {
+        iris$beginSodiumTerrain(pass);
+    }
+
+    @Unique
+    private static int chunkOverrideLogCount = 0;
+
+    @Unique
+    private void iris$beginSodiumTerrain(BlockRenderPass pass) {
         if (ShadowRenderingState.areShadowsCurrentlyBeingRendered()) {
             GlStateManager.disableCull();
         }
 
         this.override = irisChunkProgramOverrides.getProgramOverride(device, pass);
 
+        if (chunkOverrideLogCount < 20) {
+            Iris.logger.info("[CHUNK OVERRIDE #{}] pass={} override={} activeProgram={}",
+                    chunkOverrideLogCount, pass.toString(), override, activeProgram);
+            chunkOverrideLogCount++;
+        }
+
         Iris.getPipelineManager().getPipeline().ifPresent(WorldRenderingPipeline::beginSodiumTerrainRendering);
-        begin();
     }
 
     @Inject(method = "begin",

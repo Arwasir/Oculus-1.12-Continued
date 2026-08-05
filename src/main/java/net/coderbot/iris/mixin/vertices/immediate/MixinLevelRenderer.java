@@ -10,13 +10,13 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 @Mixin(value = EntityRenderer.class, priority = 999)
 public class MixinLevelRenderer {
 
-    @Inject(method = "renderWorldPass", at = @At("HEAD"), require = 0)
-    private void iris$immediateStateBeginLevelRender(int pass, float partialTicks, long finishTimeNano, CallbackInfo ci) {
+    @Inject(method = "renderWorld", at = @At("HEAD"), require = 0)
+    private void iris$immediateStateBeginLevelRender(float partialTicks, long finishTimeNano, CallbackInfo ci) {
         ImmediateState.isRenderingLevel = true;
     }
 
-    @Inject(method = "renderWorldPass", at = @At("RETURN"), require = 0)
-    private void iris$immediateStateEndLevelRender(int pass, float partialTicks, long finishTimeNano, CallbackInfo ci) {
+    @Inject(method = "renderWorld", at = @At("RETURN"), require = 0)
+    private void iris$immediateStateEndLevelRender(float partialTicks, long finishTimeNano, CallbackInfo ci) {
         ImmediateState.isRenderingLevel = false;
     }
 }

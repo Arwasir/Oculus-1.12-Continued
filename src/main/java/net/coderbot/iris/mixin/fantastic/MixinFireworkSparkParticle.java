@@ -6,7 +6,7 @@ import net.minecraft.client.particle.ParticleSimpleAnimated;
 import net.coderbot.iris.compat.sodium.wrapper.vertex.PoseStack;
 import org.spongepowered.asm.mixin.Mixin;
 
-@Mixin(targets = "net.minecraft.client.particle.FireworkParticles$SparkParticle")
+@Mixin(targets = "net.minecraft.client.particle.ParticleFirework$Spark")
 public abstract class MixinFireworkSparkParticle extends ParticleSimpleAnimated {
     private MixinFireworkSparkParticle(net.minecraft.world.World world, double x, double y, double z, int combined, int particleScale, ParticleManager emitter) {
         super(world, x, y, z, combined, particleScale, 0.0F);

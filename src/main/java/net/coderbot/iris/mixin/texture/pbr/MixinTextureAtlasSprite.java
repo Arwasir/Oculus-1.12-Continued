@@ -5,21 +5,19 @@ import net.coderbot.iris.texture.pbr.TextureAtlasSpriteExtension;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
-import org.spongepowered.asm.mixin.injection.At;
-import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
+/**
+ * NOTE: In 1.12.2, {@link TextureAtlasSprite} does NOT extend AbstractTexture, so this mixin must
+ * target the sprite class directly — applying the interface to AbstractTexture would not make
+ * TextureAtlasSprite castable to {@link TextureAtlasSpriteExtension}.
+ * <p>
+ * There is no per-sprite GL deletion lifecycle in 1.12.2 (sprites are dropped wholesale when the
+ * atlas reloads), so no close hook is injected here.
+ */
 @Mixin(TextureAtlasSprite.class)
 public class MixinTextureAtlasSprite implements TextureAtlasSpriteExtension {
     @Unique
     private PBRSpriteHolder pbrHolder;
-
-    @Inject(method = "close()V", at = @At("TAIL"), remap = false)
-    private void iris$onTailClose(CallbackInfo ci) {
-        if (pbrHolder != null) {
-            pbrHolder.close();
-        }
-    }
 
     @Override
     public PBRSpriteHolder getPBRHolder() {

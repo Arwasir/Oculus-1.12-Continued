@@ -9,12 +9,12 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-@Mixin(targets = "net.minecraft.client.renderer.texture.TextureMap", remap = false)
+@Mixin(targets = "net.minecraft.client.renderer.texture.TextureMap")
 public abstract class MixinTextureAtlas implements TextureAtlasExtension {
     @Unique
     private PBRAtlasHolder pbrHolder;
 
-    @Inject(method = "updateAnimation", at = @At("TAIL"), require = 0)
+    @Inject(method = "updateAnimations", at = @At("TAIL"), require = 0)
     private void iris$onTailCycleAnimationFrames(CallbackInfo ci) {
         if (pbrHolder != null) {
             pbrHolder.cycleAnimationFrames();

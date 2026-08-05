@@ -10,7 +10,7 @@ import org.spongepowered.asm.mixin.injection.ModifyVariable;
  * Allows the vanilla directional shading effect to be fully disabled by shader packs. This is needed by many packs
  * because they implement their own lighting effects, which visually clash with vanilla's directional shading lighting.
  */
-@Mixin(value = WorldClient.class, remap = false)
+@Mixin(value = WorldClient.class)
 public class MixinWorldClient {
     @ModifyVariable(method = "getShade", at = @At("HEAD"), argsOnly = true, require = 0)
     private boolean iris$maybeDisableDirectionalShading(boolean shaded) {

@@ -40,6 +40,7 @@ public final class CommonUniforms {
 
     static {
         GbufferPrograms.init();
+        TextureTracker.INSTANCE.toString();
     }
 
     private CommonUniforms() {
@@ -51,10 +52,12 @@ public final class CommonUniforms {
         ViewportUniforms.addViewportUniforms(uniforms);
         WorldTimeUniforms.addWorldTimeUniforms(uniforms);
         SystemTimeUniforms.addSystemTimeUniforms(uniforms);
-        new CelestialUniforms(directives.getSunPathRotation()).addCelestialUniforms(uniforms);
-        IdMapUniforms.addIdMapUniforms(updateNotifier, uniforms, idMap, directives.isOldHandLight());
+        new CelestialUniforms(directives != null ? directives.getSunPathRotation() : 0.0f).addCelestialUniforms(uniforms);
+        IdMapUniforms.addIdMapUniforms(updateNotifier, uniforms, idMap, directives != null && directives.isOldHandLight());
         IrisExclusiveUniforms.addIrisExclusiveUniforms(uniforms);
-        MatrixUniforms.addMatrixUniforms(uniforms, directives);
+        if (directives != null) {
+            MatrixUniforms.addMatrixUniforms(uniforms, directives);
+        }
         HardcodedCustomUniforms.addHardcodedCustomUniforms(uniforms, updateNotifier);
         FogUniforms.addFogUniforms(uniforms);
 
@@ -95,6 +98,8 @@ public final class CommonUniforms {
 
     public static void generalCommonUniforms(UniformHolder uniforms, FrameUpdateNotifier updateNotifier, PackDirectives directives) {
         ExternallyManagedUniforms.addExternallyManagedUniforms116(uniforms);
+
+        if (directives == null) return;
 
         SmoothedVec2f eyeBrightnessSmooth = new SmoothedVec2f(directives.getEyeBrightnessHalfLife(), directives.getEyeBrightnessHalfLife(), CommonUniforms::getEyeBrightness, updateNotifier);
 

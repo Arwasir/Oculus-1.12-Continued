@@ -12,10 +12,10 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 @Mixin(AbstractTexture.class)
 public class MixinAbstractTexture {
     @Shadow
-    protected int id;
+    protected int glTextureId;
 
     @Inject(method = "getGlTextureId", at = @At("RETURN"), require = 0)
     private void iris$afterGenerateId(CallbackInfoReturnable<Integer> cir) {
-        TextureTracker.INSTANCE.trackTexture(id, (AbstractTexture) (Object) this);
+        TextureTracker.INSTANCE.trackTexture(glTextureId, (AbstractTexture) (Object) this);
     }
 }

@@ -65,4 +65,13 @@ public class Matrix4f {
         m.delegate.scale(x, y, z);
         return m;
     }
+
+    /**
+     * Wraps a 4x4 column-major matrix (OpenGL convention, as returned by glGetFloatv) into a
+     * Matrix4f. Used to capture the gbufferModelView/gbufferProjection matrices from the 1.12.2
+     * fixed-function GL matrix stack (there is no MatrixStack in this version).
+     */
+    public static Matrix4f fromFloatBuffer(java.nio.FloatBuffer buf) {
+        return new Matrix4f(new net.coderbot.iris.vendored.joml.Matrix4f().set(buf));
+    }
 }

@@ -122,8 +122,13 @@ public class TransformPatcher {
     }
 
     private static Map<PatchShaderType, String> transform(String vertex, String geometry, String fragment, Parameters parameters) {
+        LOGGER.info("TransformPatcher.transform called: vertex=" + (vertex == null ? "null" : vertex.length() + " chars")
+            + ", geometry=" + (geometry == null ? "null" : geometry.length() + " chars")
+            + ", fragment=" + (fragment == null ? "null" : fragment.length() + " chars")
+            + ", patch=" + parameters.patch);
         // stop if all are null
         if (vertex == null && geometry == null && fragment == null) {
+            LOGGER.info("TransformPatcher.transform: all null, returning null");
             return null;
         }
 
@@ -134,6 +139,7 @@ public class TransformPatcher {
             key = new CacheKey(parameters, vertex, geometry, fragment);
             if (cache.containsKey(key)) {
                 result = cache.get(key);
+                LOGGER.info("TransformPatcher.transform: cache HIT");
             }
         }
 
@@ -144,7 +150,13 @@ public class TransformPatcher {
             inputs.put(PatchShaderType.VERTEX, vertex);
             inputs.put(PatchShaderType.GEOMETRY, geometry);
             inputs.put(PatchShaderType.FRAGMENT, fragment);
-            result = transformer.transform(inputs, parameters);
+            try {
+                result = transformer.transform(inputs, parameters);
+            } catch (RecognitionException e) {
+                throw new RuntimeException("Failed to transform shader sources", e);
+            }
+            LOGGER.info("TransformPatcher.transform: transformer returned: vertex=" + (result.get(PatchShaderType.VERTEX) == null ? "null" : result.get(PatchShaderType.VERTEX).length() + " chars")
+                + ", fragment=" + (result.get(PatchShaderType.FRAGMENT) == null ? "null" : result.get(PatchShaderType.FRAGMENT).length() + " chars"));
             if (useCache) {
                 cache.put(key, result);
             }

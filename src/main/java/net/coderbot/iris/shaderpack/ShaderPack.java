@@ -222,6 +222,7 @@ public class ShaderPack {
             ImmutableList<String> lines = includeProcessor.getIncludedFile(path);
 
             if (lines == null) {
+                Iris.logger.info("Source provider [" + pathString + "]: lines=null, returning null");
                 return null;
             }
 
@@ -239,7 +240,15 @@ public class ShaderPack {
             // directly. This removes one obstacle to accurate reporting of line numbers for errors,
             // though there exist many more (such as relocating all #extension directives and similar things)
             String source = builder.toString();
+            Iris.logger.info("Source provider [" + pathString + "]: " + lines.size() + " lines, pre-JCPP length=" + source.length());
+            Iris.logger.info("Source provider [" + pathString + "]: first 300 chars: " + source.substring(0, Math.min(300, source.length())));
             source = JcppProcessor.glslPreprocessSource(source, finalEnvironmentDefines1);
+            Iris.logger.info("Source provider [" + pathString + "]: post-JCPP length=" + source.length());
+            if (source.length() < 200) {
+                Iris.logger.info("Source provider [" + pathString + "]: post-JCPP full source: [" + source + "]");
+            } else {
+                Iris.logger.info("Source provider [" + pathString + "]: post-JCPP first 300 chars: " + source.substring(0, Math.min(300, source.length())));
+            }
 
             return source;
         };

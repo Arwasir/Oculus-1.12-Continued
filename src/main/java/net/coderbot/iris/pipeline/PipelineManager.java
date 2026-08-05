@@ -1,5 +1,7 @@
 package net.coderbot.iris.pipeline;
 
+import me.jellysquid.mods.sodium.client.gl.shader.IShaderPipeline;
+import me.jellysquid.mods.sodium.client.gl.shader.ShaderPipelineManager;
 import net.minecraft.client.renderer.GlStateManager;
 import net.coderbot.iris.Iris;
 import net.coderbot.iris.block_rendering.BlockRenderingSettings;
@@ -31,8 +33,24 @@ public class PipelineManager {
             SystemTimeUniforms.TIMER.reset();
 
             Iris.logger.info("Creating pipeline for dimension {}", currentDimension);
+            WorldRenderingPipeline previousPipeline = this.pipeline;
             pipeline = pipelineFactory.apply(currentDimension);
             pipelinesPerDimension.put(currentDimension, pipeline);
+
+            // ShaderPipelineManager.setActivePipeline() deletes the previously active pipeline when it is
+            // replaced. Drop it from our registry first, otherwise it stays in pipelinesPerDimension as a
+            // destroyed pipeline and a later destroyPipeline() would throw on its already-deleted render
+            // targets (leaving the map uncleared and poisoning every subsequent toggle/unload).
+            if (previousPipeline != null && previousPipeline != pipeline) {
+                pipelinesPerDimension.entrySet().removeIf(entry -> entry.getValue() == previousPipeline);
+            }
+
+            // Register the pipeline with Relictium's ShaderPipelineManager so Sodium delegates chunk rendering to it
+            if (pipeline instanceof IShaderPipeline) {
+                ShaderPipelineManager.setActivePipeline((IShaderPipeline) pipeline);
+            } else {
+                ShaderPipelineManager.setActivePipeline(null);
+            }
 
             if (BlockRenderingSettings.INSTANCE.isReloadRequired()) {
                 if (Minecraft.getMinecraft().renderGlobal != null) {
@@ -43,6 +61,13 @@ public class PipelineManager {
             }
         } else {
             pipeline = pipelinesPerDimension.get(currentDimension);
+
+            // Ensure the cached pipeline is also registered with ShaderPipelineManager
+            if (pipeline instanceof IShaderPipeline) {
+                ShaderPipelineManager.setActivePipeline((IShaderPipeline) pipeline);
+            } else {
+                ShaderPipelineManager.setActivePipeline(null);
+            }
         }
 
         return pipeline;
@@ -82,10 +107,22 @@ public class PipelineManager {
      * @see <a href="https://github.com/IrisShaders/Iris/issues/1330">this GitHub issue</a>
      */
     public void destroyPipeline() {
+        // Clear the active pipeline in Relictium's ShaderPipelineManager FIRST: setActivePipeline(null) makes
+        // Relictium delete the currently active pipeline via its own replace path while it is still alive.
+        // Doing this after the destroy loop used to double-delete an already-destroyed pipeline.
+        ShaderPipelineManager.setActivePipeline(null);
+
         pipelinesPerDimension.forEach((dimensionId, pipeline) -> {
             Iris.logger.info("Destroying pipeline {}", dimensionId);
             resetTextureState();
-            pipeline.destroy();
+            try {
+                pipeline.destroy();
+            } catch (RuntimeException e) {
+                // Never let a single pipeline abort the teardown: an earlier failure used to leave the map
+                // uncleared, so every later toggle/unload failed with "Attempted to use a deleted composite
+                // render target" (and quitting to title crashed).
+                Iris.logger.error("Failed to destroy pipeline {}; continuing with the remaining pipelines", dimensionId, e);
+            }
         });
 
         pipelinesPerDimension.clear();

@@ -3,6 +3,7 @@
   "plugin": "net.coderbot.iris.compat.sodium.mixin.IrisSodiumCompatMixinPlugin",
   "required": true,
   "minVersion": "0.8",
+  "refmap": "vintagium.mixins.refmap.json",
   "compatibilityLevel": "JAVA_8",
   "injectors": {
     "defaultRequire": 1
@@ -21,10 +22,8 @@
     "options.MixinSodiumGameOptions",
     "options.MixinSodiumOptionsGUI",
     "pbr_animation.MixinTextureAtlasSprite",
-    "separate_ao.MixinBufferBuilder_IntrinsicSeparateAo",
     "separate_ao.MixinBlockRenderer",
     "separate_ao.MixinFluidRenderer",
-    "shader_overrides.MixinChunkProgram",
     "shader_overrides.MixinChunkRenderManager",
     "shader_overrides.MixinChunkRenderShaderBackend",
     "shader_overrides.MixinShaderType",

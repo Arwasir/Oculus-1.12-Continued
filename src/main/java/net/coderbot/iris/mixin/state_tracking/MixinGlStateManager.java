@@ -5,6 +5,7 @@ import net.coderbot.iris.Iris;
 import net.coderbot.iris.gbuffer_overrides.state.StateTracker;
 import net.coderbot.iris.pipeline.WorldRenderingPipeline;
 import net.coderbot.iris.samplers.IrisSamplers;
+import org.lwjgl.opengl.GL11;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
@@ -14,15 +15,15 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 @Mixin(GlStateManager.class)
 public class MixinGlStateManager {
     @Shadow
-    private static int activeTexture;
+    private static int activeTextureUnit;
 
     @Inject(method = "enableTexture2D", at = @At("HEAD"), require = 0)
     private static void iris$onEnableTexture(CallbackInfo ci) {
-        if (activeTexture == IrisSamplers.ALBEDO_TEXTURE_UNIT) {
+        if (activeTextureUnit == IrisSamplers.ALBEDO_TEXTURE_UNIT) {
             StateTracker.INSTANCE.albedoSampler = true;
-        } else if (activeTexture == IrisSamplers.LIGHTMAP_TEXTURE_UNIT) {
+        } else if (activeTextureUnit == IrisSamplers.LIGHTMAP_TEXTURE_UNIT) {
             StateTracker.INSTANCE.lightmapSampler = true;
-        } else if (activeTexture == IrisSamplers.OVERLAY_TEXTURE_UNIT) {
+        } else if (activeTextureUnit == IrisSamplers.OVERLAY_TEXTURE_UNIT) {
             StateTracker.INSTANCE.overlaySampler = true;
         } else {
             return;
@@ -33,21 +34,16 @@ public class MixinGlStateManager {
 
     @Inject(method = "disableTexture2D", at = @At("HEAD"), require = 0)
     private static void iris$onDisableTexture(CallbackInfo ci) {
-        if (activeTexture == IrisSamplers.ALBEDO_TEXTURE_UNIT) {
+        if (activeTextureUnit == IrisSamplers.ALBEDO_TEXTURE_UNIT) {
             StateTracker.INSTANCE.albedoSampler = false;
-        } else if (activeTexture == IrisSamplers.LIGHTMAP_TEXTURE_UNIT) {
+        } else if (activeTextureUnit == IrisSamplers.LIGHTMAP_TEXTURE_UNIT) {
             StateTracker.INSTANCE.lightmapSampler = false;
-        } else if (activeTexture == IrisSamplers.OVERLAY_TEXTURE_UNIT) {
+        } else if (activeTextureUnit == IrisSamplers.OVERLAY_TEXTURE_UNIT) {
             StateTracker.INSTANCE.overlaySampler = false;
         } else {
             return;
         }
 
         Iris.getPipelineManager().getPipeline().ifPresent(p -> p.setInputs(StateTracker.INSTANCE.getInputs()));
-    }
-
-    @Inject(method = "glDrawArrays", at = @At("HEAD"), require = 0)
-    private static void iris$beforeDrawArrays(int mode, int first, int count, CallbackInfo ci) {
-        Iris.getPipelineManager().getPipeline().ifPresent(WorldRenderingPipeline::syncProgram);
     }
 }

@@ -19,7 +19,24 @@ public class IrisSodiumCompatMixinPlugin implements IMixinConfigPlugin {
 
     @Override
     public void onLoad(String mixinPackage) {
-        isRubidiumLoaded = Loader.isModLoaded("rubidium");
+        isRubidiumLoaded = false;
+
+        // NOTE: Loader.isModLoaded() can throw NullPointerException during the coremod phase,
+        // since FML's Loader is not yet initialized. Use Class.forName as the primary check.
+        // IMPORTANT: Do NOT Class.forName any class that is a mixin target (e.g. ChunkMeshAttribute),
+        // as that would load the class too early and break mixin preparation.
+        try {
+            Class.forName("io.themade4.relictium.Relictium");
+            isRubidiumLoaded = true;
+        } catch (Throwable ignored) {
+        }
+
+        if (!isRubidiumLoaded) {
+            try {
+                isRubidiumLoaded = Loader.isModLoaded("relictium") || Loader.isModLoaded("rubidium");
+            } catch (Throwable ignored) {
+            }
+        }
     }
 
     @Override

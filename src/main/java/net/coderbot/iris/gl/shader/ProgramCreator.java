@@ -48,7 +48,14 @@ public class ProgramCreator {
         int result = OpenGlHelper.glGetProgrami(program, GL20.GL_LINK_STATUS);
 
         if (result != GL11.GL_TRUE) {
-            throw new RuntimeException("Shader program linking failed, see log for details");
+            // Log individual shader compile status for debugging
+            for (GlShader shader : shaders) {
+                int compileStatus = OpenGlHelper.glGetShaderi(shader.getHandle(), GL20.GL_COMPILE_STATUS);
+                String shaderLog = IrisRenderSystem.getShaderInfoLog(shader.getHandle());
+                LOGGER.error("  Shader compile status: " + compileStatus + ", log: " + shaderLog);
+            }
+            LOGGER.error("Full link log for " + name + ": " + log);
+            throw new RuntimeException("Shader program linking failed for " + name + ", see log for details");
         }
 
         return program;
