@@ -1,9 +1,9 @@
 package net.coderbot.iris.mixin;
 
 import net.coderbot.iris.Iris;
+import net.coderbot.iris.ShaderpackDetail;
 import net.minecraft.crash.CrashReport;
 import net.minecraft.crash.CrashReportCategory;
-import net.minecraft.crash.ICrashReportDetail;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
@@ -22,16 +22,6 @@ public abstract class MixinCrashReport {
     private void fillSystemDetails(CallbackInfo info) {
         if (Iris.getCurrentPackName() == null) return; // this also gets called at startup for some reason
 
-        getCategory().addDetail("Loaded Shaderpack", new ICrashReportDetail<String>() {
-            @Override
-            public String call() throws Exception {
-                StringBuilder sb = new StringBuilder(Iris.getCurrentPackName() + (Iris.isFallback() ? " (fallback)" : ""));
-                Iris.getCurrentPack().ifPresent(pack -> {
-                    sb.append("\n\t\t");
-                    sb.append(pack.getProfileInfo());
-                });
-                return sb.toString();
-            }
-        });
+        getCategory().addDetail("Loaded Shaderpack", new ShaderpackDetail());
     }
 }

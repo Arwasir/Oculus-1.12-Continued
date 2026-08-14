@@ -43,6 +43,12 @@ public class PipelineManager {
             // targets (leaving the map uncleared and poisoning every subsequent toggle/unload).
             if (previousPipeline != null && previousPipeline != pipeline) {
                 pipelinesPerDimension.entrySet().removeIf(entry -> entry.getValue() == previousPipeline);
+
+                // DeferredWorldRenderingPipeline.delete() does not destroy a pipeline that is still the
+                // active one (see the comment there), so the replace path inside
+                // ShaderPipelineManager.setActivePipeline() would leave this pipeline's GL resources
+                // allocated on a dimension switch. Destroy it explicitly (idempotent).
+                previousPipeline.destroy();
             }
 
             // Register the pipeline with Relictium's ShaderPipelineManager so Sodium delegates chunk rendering to it
@@ -62,11 +68,18 @@ public class PipelineManager {
         } else {
             pipeline = pipelinesPerDimension.get(currentDimension);
 
-            // Ensure the cached pipeline is also registered with ShaderPipelineManager
+            // Register the cached pipeline with ShaderPipelineManager, but only when it actually changed.
+            // preparePipeline is called once per frame; the unconditional setActivePipeline() below used to
+            // log "Installed shader pipeline"/"Restored default shader pipeline" every frame (5960 lines in
+            // the 14:37:02 window) and to re-register pipelines that Relictium had already torn down.
             if (pipeline instanceof IShaderPipeline) {
-                ShaderPipelineManager.setActivePipeline((IShaderPipeline) pipeline);
+                if (ShaderPipelineManager.getActivePipeline() != pipeline) {
+                    ShaderPipelineManager.setActivePipeline((IShaderPipeline) pipeline);
+                }
             } else {
-                ShaderPipelineManager.setActivePipeline(null);
+                if (ShaderPipelineManager.getActivePipeline() != null) {
+                    ShaderPipelineManager.setActivePipeline(null);
+                }
             }
         }
 

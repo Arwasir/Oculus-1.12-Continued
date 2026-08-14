@@ -163,6 +163,10 @@ public class CompositeRenderer {
         return this.flippedAtLeastOnceFinal;
     }
 
+    public int getPassCount() {
+        return this.passes.size();
+    }
+
     public void recalculateSizes() {
         for (Pass pass : passes) {
             if (pass instanceof ComputeOnlyPass) {

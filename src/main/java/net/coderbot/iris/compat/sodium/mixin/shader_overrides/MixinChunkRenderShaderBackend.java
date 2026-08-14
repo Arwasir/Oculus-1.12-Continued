@@ -10,7 +10,6 @@ import me.jellysquid.mods.sodium.client.render.chunk.passes.BlockRenderPass;
 import me.jellysquid.mods.sodium.client.render.chunk.shader.ChunkProgram;
 import me.jellysquid.mods.sodium.client.render.chunk.shader.ChunkRenderShaderBackend;
 import net.coderbot.iris.Iris;
-import net.coderbot.iris.compat.sodium.impl.shader_overrides.ChunkRenderBackendExt;
 import net.coderbot.iris.compat.sodium.impl.shader_overrides.IrisChunkProgramOverrides;
 import net.coderbot.iris.compat.sodium.impl.vertex_format.IrisModelVertexFormats;
 import net.coderbot.iris.gl.program.ProgramSamplers;
@@ -39,18 +38,20 @@ import java.nio.charset.StandardCharsets;
 import java.util.List;
 
 @Mixin(value = ChunkRenderShaderBackend.class, remap = false)
-public class MixinChunkRenderShaderBackend implements ChunkRenderBackendExt {
-    @Shadow(remap = false)
-    protected ChunkProgram activeProgram;
+public class MixinChunkRenderShaderBackend {
     @Shadow
     @Final
     protected ChunkVertexType vertexType;
+    @Shadow
+    protected ChunkProgram activeProgram;
     @Unique
     private IrisChunkProgramOverrides irisChunkProgramOverrides;
     @Unique
     private RenderDevice device;
     @Unique
     private ChunkProgram override;
+    @Unique
+    private static int irisDebugCount = 0;
 
     private static String getShaderPath(ResourceLocation name) {
         return String.format("/assets/%s/shaders/%s", name.getNamespace(), name.getPath());
@@ -92,23 +93,13 @@ public class MixinChunkRenderShaderBackend implements ChunkRenderBackendExt {
         }
     }
 
-    @Shadow
-    public void begin() {
-        throw new AssertionError();
-    }
-
-    @Shadow
-    public void begin(BlockRenderPass pass) {
-        throw new AssertionError();
-    }
-
-    @Inject(method = "<init>", at = @At("RETURN"), remap = false, require = 0)
+    @Inject(method = "<init>", at = @At("RETURN"), remap = false, require = 1)
     private void iris$onInit(ChunkVertexType vertexType, CallbackInfo ci) {
         irisChunkProgramOverrides = new IrisChunkProgramOverrides();
     }
 
     @Redirect(method = "createShader", at = @At(value = "INVOKE", target = "Lme/jellysquid/mods/sodium/client/gl/shader/ShaderLoader;loadShader(Lme/jellysquid/mods/sodium/client/gl/device/RenderDevice;Lme/jellysquid/mods/sodium/client/gl/shader/ShaderType;Lnet/minecraft/util/ResourceLocation;Ljava/util/List;)Lme/jellysquid/mods/sodium/client/gl/shader/GlShader;", ordinal = 0),
-            require = 0)
+            require = 1)
     private GlShader iris$redirectOriginalShader(RenderDevice device, ShaderType type, ResourceLocation name, List<String> constants) {
         if (this.vertexType == IrisModelVertexFormats.MODEL_VERTEX_XHFP) {
             String shader = getShaderSource(getShaderPath(name));
@@ -124,7 +115,7 @@ public class MixinChunkRenderShaderBackend implements ChunkRenderBackendExt {
         }
     }
 
-    @Inject(method = "createShaders", at = @At("HEAD"), remap = false, require = 0)
+    @Inject(method = "createShaders", at = @At("HEAD"), remap = false, require = 1)
     private void iris$onCreateShaders(RenderDevice device, CallbackInfo ci) {
         this.device = device;
         WorldRenderingPipeline worldRenderingPipeline = Iris.getPipelineManager().getPipelineNullable();
@@ -137,12 +128,6 @@ public class MixinChunkRenderShaderBackend implements ChunkRenderBackendExt {
         irisChunkProgramOverrides.createShaders(sodiumTerrainPipeline, device);
     }
 
-    @Override
-    public void iris$begin(BlockRenderPass pass) {
-        iris$beginSodiumTerrain(pass);
-        begin(pass);
-    }
-
     // Relictium's ChunkRenderShaderBackend.begin(BlockRenderPass) never invokes the no-arg begin(),
     // so the upstream @Redirect on "ChunkRenderBackend;begin()V" has no candidates on the terrain path.
     // Hook the 1-arg begin directly so beginSodiumTerrainRendering() actually runs.
@@ -153,9 +138,6 @@ public class MixinChunkRenderShaderBackend implements ChunkRenderBackendExt {
     }
 
     @Unique
-    private static int chunkOverrideLogCount = 0;
-
-    @Unique
     private void iris$beginSodiumTerrain(BlockRenderPass pass) {
         if (ShadowRenderingState.areShadowsCurrentlyBeingRendered()) {
             GlStateManager.disableCull();
@@ -163,37 +145,32 @@ public class MixinChunkRenderShaderBackend implements ChunkRenderBackendExt {
 
         this.override = irisChunkProgramOverrides.getProgramOverride(device, pass);
 
-        if (chunkOverrideLogCount < 20) {
-            Iris.logger.info("[CHUNK OVERRIDE #{}] pass={} override={} activeProgram={}",
-                    chunkOverrideLogCount, pass.toString(), override, activeProgram);
-            chunkOverrideLogCount++;
+        // TEMPORARY DEBUG: verify the override program exists and is bound for the terrain draw.
+        if (irisDebugCount < 30) {
+            Iris.logger.info("[TERRAIN PROG] pass={} override={} handle={}", pass, this.override,
+                    this.override == null ? -1 : this.override.handle());
+            irisDebugCount++;
         }
+
+        // Relictium's begin(pass) binds and sets up the active program even when a pipeline is
+        // active (render-logic parity with upstream Sodium), so swap activeProgram to the
+        // override program here and let the backend bind it — mirroring upstream Oculus's
+        // iris$applyOverride pattern. The swap is null-safe: without an override, activeProgram
+        // is cleared and the backend skips the bind (a pack without a terrain shader cannot
+        // render chunk terrain anyway).
+        this.activeProgram = this.override;
 
         Iris.getPipelineManager().getPipeline().ifPresent(WorldRenderingPipeline::beginSodiumTerrainRendering);
     }
 
-    @Inject(method = "begin",
-            at = @At(value = "FIELD",
-                    target = "me/jellysquid/mods/sodium/client/render/chunk/shader/ChunkRenderShaderBackend.activeProgram" +
-                            ": Lme/jellysquid/mods/sodium/client/render/chunk/shader/ChunkProgram;",
-                    args = "opcode=PUTFIELD",
-                    remap = false,
-                    shift = At.Shift.AFTER),
-            require = 0)
-    private void iris$applyOverride(CallbackInfo ci) {
-        if (override != null) {
-            this.activeProgram = override;
-        }
-    }
-
-    @Inject(method = "end", at = @At("RETURN"), require = 0)
+    @Inject(method = "end", at = @At("RETURN"), require = 1)
     private void iris$onEnd(CallbackInfo ci) {
         ProgramUniforms.clearActiveUniforms();
         ProgramSamplers.clearActiveSamplers();
         Iris.getPipelineManager().getPipeline().ifPresent(WorldRenderingPipeline::endSodiumTerrainRendering);
     }
 
-    @Inject(method = "delete", at = @At("HEAD"), remap = false, require = 0)
+    @Inject(method = "delete", at = @At("HEAD"), remap = false, require = 1)
     private void iris$onDelete(CallbackInfo ci) {
         irisChunkProgramOverrides.deleteShaders();
     }

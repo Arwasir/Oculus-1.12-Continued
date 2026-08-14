@@ -29,13 +29,13 @@ import net.coderbot.iris.gui.option.IrisVideoSettings;
 import net.coderbot.iris.layer.GbufferPrograms;
 import net.coderbot.iris.mixin.GlStateManagerAccessor;
 import net.minecraft.client.renderer.LevelRenderer;
+import net.minecraft.client.renderer.OpenGlHelper;
 import net.coderbot.iris.pipeline.transform.PatchShaderType;
 import net.coderbot.iris.pipeline.transform.TransformPatcher;
 import net.coderbot.iris.postprocess.BufferFlipper;
 import net.coderbot.iris.postprocess.CenterDepthSampler;
 import net.coderbot.iris.postprocess.CompositeRenderer;
 import net.coderbot.iris.postprocess.FinalPassRenderer;
-import net.coderbot.iris.rendertarget.Blaze3dRenderTargetExt;
 import net.coderbot.iris.rendertarget.NativeImageBackedSingleColorTexture;
 import net.coderbot.iris.rendertarget.RenderTargets;
 import net.coderbot.iris.samplers.IrisImages;
@@ -59,17 +59,22 @@ import net.minecraft.client.renderer.ActiveRenderInfo;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.texture.AbstractTexture;
 import org.jetbrains.annotations.Nullable;
+import org.lwjgl.BufferUtils;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL13;
 import org.lwjgl.opengl.GL15;
+import org.lwjgl.opengl.GL20;
 import org.lwjgl.opengl.GL30;
 
 import me.jellysquid.mods.sodium.client.gl.device.RenderDevice;
 import me.jellysquid.mods.sodium.client.gl.shader.IShaderPipeline;
+import me.jellysquid.mods.sodium.client.gl.shader.ShaderPipelineManager;
 import me.jellysquid.mods.sodium.client.model.vertex.type.ChunkVertexType;
 import me.jellysquid.mods.sodium.client.render.chunk.passes.BlockRenderPass;
 import net.coderbot.iris.compat.sodium.impl.vertex_format.IrisModelVertexFormats;
 
+import java.nio.ByteBuffer;
+import java.nio.IntBuffer;
 import java.util.*;
 import java.util.function.IntFunction;
 import java.util.function.Supplier;
@@ -156,19 +161,12 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
 
         Framebuffer mainTarget = Minecraft.getMinecraft().getFramebuffer();
 
-        int depthTextureId = mainTarget.depthBuffer;
-        int internalFormat = TextureInfoCache.INSTANCE.getInfo(depthTextureId).getInternalFormat();
-        DepthBufferFormat depthBufferFormat = DepthBufferFormat.fromGlEnumOrDefault(internalFormat);
+        // NB: In 1.12.2, Minecraft's depth buffer is a renderbuffer, not a texture. It cannot be
+        // attached to our framebuffers or sampled by shaders, so we own our own depth texture
+        // (see RenderTargets.mainDepth) and use the default depth format.
+        DepthBufferFormat depthBufferFormat = DepthBufferFormat.DEPTH;
 
-        int depthBufferVersion = 0;
-        int colorBufferVersion = 0;
-        if (mainTarget instanceof Blaze3dRenderTargetExt) {
-            depthBufferVersion = ((Blaze3dRenderTargetExt) mainTarget).iris$getDepthBufferVersion();
-            colorBufferVersion = ((Blaze3dRenderTargetExt) mainTarget).iris$getColorBufferVersion();
-        }
-
-        this.renderTargets = new RenderTargets(mainTarget.framebufferWidth, mainTarget.framebufferHeight, depthTextureId,
-                depthBufferVersion,
+        this.renderTargets = new RenderTargets(mainTarget.framebufferWidth, mainTarget.framebufferHeight,
                 depthBufferFormat, programs.getPackDirectives().getRenderTargetDirectives().getRenderTargetSettings(), programs.getPackDirectives());
 
         this.sunPathRotation = programs.getPackDirectives().getSunPathRotation();
@@ -589,22 +587,13 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
         }
     }
 
-    private static int syncProgramCallCount = 0;
-    private static int matchDebugCallCount = 0;
-
     private void matchPass() {
         if (!isRenderingWorld || isRenderingFullScreenPass || isPostChain || !isMainBound) {
             return;
         }
 
         if (sodiumTerrainRendering) {
-            Pass matched = table.match(getCondition(getPhase()), new InputAvailability(true, true, false));
-            if (matchDebugCallCount < 20) {
-                Iris.logger.info("[MATCH DEBUG #{}] sodium phase={} condition={} matched={}",
-                        matchDebugCallCount, phase, getCondition(getPhase()), matched);
-                matchDebugCallCount++;
-            }
-            beginPass(matched);
+            beginPass(table.match(getCondition(getPhase()), new InputAvailability(true, true, false)));
             return;
         }
 
@@ -849,17 +838,9 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
         }
 
         Framebuffer main = Minecraft.getMinecraft().getFramebuffer();
-        int depthTextureId = main.depthBuffer;
-        int internalFormat = TextureInfoCache.INSTANCE.getInfo(depthTextureId).getInternalFormat();
-        DepthBufferFormat depthBufferFormat = DepthBufferFormat.fromGlEnumOrDefault(internalFormat);
 
-        int depthVersion = 0;
-        if (main instanceof Blaze3dRenderTargetExt) {
-            depthVersion = ((Blaze3dRenderTargetExt) main).iris$getDepthBufferVersion();
-        }
-
-        boolean changed = renderTargets.resizeIfNeeded(depthVersion, depthTextureId, main.framebufferWidth,
-                main.framebufferHeight, depthBufferFormat, packDirectives);
+        boolean changed = renderTargets.resizeIfNeeded(main.framebufferWidth,
+                main.framebufferHeight, DepthBufferFormat.DEPTH, packDirectives);
 
         if (changed) {
             prepareRenderer.recalculateSizes();
@@ -899,6 +880,11 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
         for (ClearPass clearPass : passes) {
             clearPass.execute(fogColor);
         }
+
+        // Clear the depth buffer. We own the depth texture (Minecraft's depth buffer is a
+        // renderbuffer in 1.12.2, which can't be attached to our framebuffers or sampled by
+        // shaders), so the vanilla depth clear doesn't touch it.
+        renderTargets.clearDepth();
 
         // Reset framebuffer and viewport
         Minecraft.getMinecraft().getFramebuffer().bindFramebuffer(true);
@@ -963,6 +949,77 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
         renderTargets.copyPreHandDepth();
     }
 
+    // ==== TEMPORARY DEBUG: pipeline stage readback (remove after black-screen diagnosis) ====
+    // Counter is advanced once per frame in finalizeLevelRendering; readbacks fire every 300 frames.
+    private static int debugStageFrameCounter = 0;
+
+    private void debugReadback(String label, int textureId, int width, int height) {
+        debugReadbackAt(label, textureId, width, height, width / 2, height / 2);
+    }
+
+    private void debugReadbackAt(String label, int textureId, int width, int height, int x, int y) {
+        if (debugStageFrameCounter % 30 != 0) {
+            return;
+        }
+        // Save the current framebuffer bindings. The DSAUnsupported fallback used by this port
+        // binds GL_FRAMEBUFFER/GL_READ_FRAMEBUFFER without restoring, and GlFramebuffer.destroy()
+        // deletes the FBO while it is still bound. Both corrupt the pipeline's framebuffer state
+        // and produce a per-frame GL 1286 (Invalid framebuffer operation) flood, so we must
+        // restore the bindings before deleting the readback FBO.
+        int drawBinding = GlStateManager.glGetInteger(GL30.GL_DRAW_FRAMEBUFFER_BINDING);
+        int readBinding = GlStateManager.glGetInteger(GL30.GL_READ_FRAMEBUFFER_BINDING);
+        GlFramebuffer fb = null;
+        try {
+            fb = new GlFramebuffer();
+            fb.addColorAttachment(0, textureId);
+            fb.bindAsReadBuffer();
+            fb.readBuffer(0);
+            boolean complete = fb.isComplete();
+            float[] pixels = new float[4];
+            IrisRenderSystem.readPixels(x, y, 1, 1, GL11.GL_RGBA, GL11.GL_FLOAT, pixels);
+            int err = GlStateManager.glGetError();
+            Iris.logger.info("[READBACK] " + label + " at " + x + "," + y + " = " + pixels[0] + "," + pixels[1] + "," + pixels[2] + ","
+                    + pixels[3] + " complete=" + complete + " glErr=" + err);
+        } catch (Exception e) {
+            Iris.logger.error("[READBACK] " + label + " readback failed", e);
+        } finally {
+            // Restore the pipeline's framebuffer bindings BEFORE deleting the readback FBO so that
+            // glDeleteFramebuffers never runs while the FBO is bound.
+            OpenGlHelper.glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, drawBinding);
+            OpenGlHelper.glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, readBinding);
+            if (fb != null) {
+                fb.destroy();
+            }
+        }
+    }
+
+    private void debugDepthReadback(String label, int textureId, int width, int height) {
+        if (debugStageFrameCounter % 30 != 0) {
+            return;
+        }
+        int drawBinding = GlStateManager.glGetInteger(GL30.GL_DRAW_FRAMEBUFFER_BINDING);
+        int readBinding = GlStateManager.glGetInteger(GL30.GL_READ_FRAMEBUFFER_BINDING);
+        GlFramebuffer fb = null;
+        try {
+            fb = new GlFramebuffer();
+            fb.addDepthAttachment(textureId);
+            fb.bindAsReadBuffer();
+            boolean complete = fb.isComplete();
+            float[] pixels = new float[4];
+            IrisRenderSystem.readPixels(width / 2, height / 2, 1, 1, GL11.GL_DEPTH_COMPONENT, GL11.GL_FLOAT, pixels);
+            int err = GlStateManager.glGetError();
+            Iris.logger.info("[READBACK] " + label + " center = " + pixels[0] + " complete=" + complete + " glErr=" + err);
+        } catch (Exception e) {
+            Iris.logger.error("[READBACK] " + label + " readback failed", e);
+        } finally {
+            OpenGlHelper.glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, drawBinding);
+            OpenGlHelper.glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, readBinding);
+            if (fb != null) {
+                fb.destroy();
+            }
+        }
+    }
+
     @Override
     public void beginTranslucents() {
         isBeforeTranslucent = false;
@@ -977,7 +1034,19 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
 
         isRenderingFullScreenPass = true;
 
+        if (debugStageFrameCounter % 300 == 0) {
+            Iris.logger.info("[READBACK] beginTranslucents called (deferredRenderer passes={}, frame={})",
+                    deferredRenderer == null ? -1 : deferredRenderer.getPassCount(), debugStageFrameCounter);
+        }
+
         deferredRenderer.renderAll();
+
+        if (debugStageFrameCounter % 300 == 0) {
+            debugReadback("after-deferred colortex0 MAIN", renderTargets.get(0).getMainTexture(),
+                    renderTargets.getCurrentWidth(), renderTargets.getCurrentHeight());
+            debugReadback("after-deferred colortex0 ALT", renderTargets.get(0).getAltTexture(),
+                    renderTargets.getCurrentWidth(), renderTargets.getCurrentHeight());
+        }
 
         GlStateManager.enableBlend();
         GlStateManager.enableAlpha();
@@ -1041,7 +1110,6 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
 
     @Override
     public void beginLevelRendering() {
-        Iris.logger.info("[IRIS DEBUG] beginLevelRendering called");
         isRenderingFullScreenPass = false;
         isRenderingWorld = true;
         isBeforeTranslucent = true;
@@ -1091,7 +1159,6 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
 
     @Override
     public void finalizeLevelRendering() {
-        Iris.logger.info("[IRIS DEBUG] finalizeLevelRendering called");
         checkWorld();
 
         if (!isRenderingWorld) {
@@ -1107,11 +1174,33 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
 
         isRenderingFullScreenPass = true;
 
+        debugStageFrameCounter++;
+
         centerDepthSampler.sampleCenterDepth();
 
         compositeRenderer.renderAll();
+
+        if (debugStageFrameCounter % 30 == 0) {
+            Iris.logger.info("[COMPOSITE] err = {}", GlStateManager.glGetError());
+        }
+
         finalPassRenderer.renderFinalPass();
+
+        if (debugStageFrameCounter % 30 == 0) {
+            Iris.logger.info("[FINAL] err = {}", GlStateManager.glGetError());
+        }
+
         colorSpaceConverter.process(Minecraft.getMinecraft().getFramebuffer().framebufferTexture);
+
+        if (debugStageFrameCounter % 300 == 0) {
+            debugReadback("after-composite colortex0 MAIN", renderTargets.get(0).getMainTexture(),
+                    renderTargets.getCurrentWidth(), renderTargets.getCurrentHeight());
+            debugReadback("after-composite colortex0 ALT", renderTargets.get(0).getAltTexture(),
+                    renderTargets.getCurrentWidth(), renderTargets.getCurrentHeight());
+            Framebuffer mainFb = Minecraft.getMinecraft().getFramebuffer();
+            debugReadback("after-final main framebuffer", mainFb.framebufferTexture,
+                    mainFb.framebufferWidth, mainFb.framebufferHeight);
+        }
 
         isRenderingFullScreenPass = false;
     }
@@ -1138,6 +1227,22 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
     @Override
     public void setPhase(WorldRenderingPhase phase) {
         this.phase = phase;
+
+        // TEMPORARY DEBUG: read colortex0 right after the sky phase (the game sets
+        // TERRAIN_SOLID at the HEAD of renderBlockLayer(SOLID), i.e. after the sky pass
+        // and before the first terrain pass). Distinguishes "sky never wrote the gbuffer"
+        // from "terrain overwrote/never wrote it".
+        if (phase == WorldRenderingPhase.TERRAIN_SOLID && debugStageFrameCounter % 30 == 0) {
+            debugReadback("after-sky colortex0 MAIN", renderTargets.get(0).getMainTexture(),
+                    renderTargets.getCurrentWidth(), renderTargets.getCurrentHeight());
+            debugReadback("after-sky colortex0 ALT", renderTargets.get(0).getAltTexture(),
+                    renderTargets.getCurrentWidth(), renderTargets.getCurrentHeight());
+            debugReadbackAt("after-sky colortex0 MAIN ground", renderTargets.get(0).getMainTexture(),
+                    renderTargets.getCurrentWidth(), renderTargets.getCurrentHeight(),
+                    renderTargets.getCurrentWidth() / 2, renderTargets.getCurrentHeight() * 3 / 4);
+            debugDepthReadback("after-sky depthtex0", renderTargets.getDepthTexture(),
+                    renderTargets.getCurrentWidth(), renderTargets.getCurrentHeight());
+        }
 
         GbufferPrograms.runPhaseChangeNotifier();
     }
@@ -1167,6 +1272,53 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
         sodiumTerrainRendering = false;
         current = null;
         syncProgram();
+
+        // TEMPORARY DEBUG: read colortex0 immediately after the terrain pass, before the
+        // deferred passes overwrite it. Distinguishes "terrain wrote black" from
+        // "composite turned good terrain data black".
+        if (debugStageFrameCounter % 30 == 0) {
+            int drawFb = GlStateManager.glGetInteger(GL30.GL_DRAW_FRAMEBUFFER_BINDING);
+            int fbStatus = OpenGlHelper.glCheckFramebufferStatus(GL30.GL_DRAW_FRAMEBUFFER);
+            int err = GlStateManager.glGetError();
+            int curProg = GlStateManager.glGetInteger(GL20.GL_CURRENT_PROGRAM);
+            int drawBuf0 = GlStateManager.glGetInteger(GL20.GL_DRAW_BUFFER0);
+            Framebuffer main = Minecraft.getMinecraft().getFramebuffer();
+            int depthTex = renderTargets.getDepthTexture();
+            int depthFmt = TextureInfoCache.INSTANCE.getInfo(depthTex).getInternalFormat();
+            int mainColorFmt = TextureInfoCache.INSTANCE.getInfo(main.framebufferTexture).getInternalFormat();
+            // Check A: which texture is actually attached to the terrain FBO's color attachment 0?
+            int attachedTex = GL30.glGetFramebufferAttachmentParameter(GL30.GL_DRAW_FRAMEBUFFER,
+                    GL30.GL_COLOR_ATTACHMENT0, GL30.GL_FRAMEBUFFER_ATTACHMENT_OBJECT_NAME);
+            // Check B: viewport vs gbuffer size, and the color write mask.
+            // LWJGL 2 quirk: glGetInteger(GL_VIEWPORT) requires a 16-element buffer,
+            // and all LWJGL 2 buffer args must be DIRECT buffers.
+            IntBuffer viewport = BufferUtils.createIntBuffer(16);
+            GL11.glGetInteger(GL11.GL_VIEWPORT, viewport);
+            ByteBuffer colorMask = BufferUtils.createByteBuffer(16);
+            GL11.glGetBoolean(GL11.GL_COLOR_WRITEMASK, colorMask);
+            Iris.logger.info("[TERRAIN FB] drawFb=" + drawFb + " status=0x" + Integer.toHexString(fbStatus)
+                    + " attachedTex=" + attachedTex
+                    + " colortex0Main=" + renderTargets.get(0).getMainTexture()
+                    + " colortex0Alt=" + renderTargets.get(0).getAltTexture()
+                    + " depthTex=" + depthTex + " depthFmt=0x" + Integer.toHexString(depthFmt)
+                    + " mainDepth=" + main.depthBuffer + " mainColor=" + main.framebufferTexture
+                    + " mainColorFmt=0x" + Integer.toHexString(mainColorFmt)
+                    + " curProg=" + curProg + " drawBuf0=0x" + Integer.toHexString(drawBuf0)
+                    + " viewport=" + viewport.get(0) + "," + viewport.get(1) + "," + viewport.get(2) + "," + viewport.get(3)
+                    + " gbufSize=" + renderTargets.getCurrentWidth() + "x" + renderTargets.getCurrentHeight()
+                    + " colorMask=" + (colorMask.get(0) != 0) + "," + (colorMask.get(1) != 0) + ","
+                    + (colorMask.get(2) != 0) + "," + (colorMask.get(3) != 0)
+                    + " err=" + err);
+            debugReadback("after-terrain colortex0 MAIN", renderTargets.get(0).getMainTexture(),
+                    renderTargets.getCurrentWidth(), renderTargets.getCurrentHeight());
+            debugReadback("after-terrain colortex0 ALT", renderTargets.get(0).getAltTexture(),
+                    renderTargets.getCurrentWidth(), renderTargets.getCurrentHeight());
+            debugReadbackAt("after-terrain colortex0 MAIN ground", renderTargets.get(0).getMainTexture(),
+                    renderTargets.getCurrentWidth(), renderTargets.getCurrentHeight(),
+                    renderTargets.getCurrentWidth() / 2, renderTargets.getCurrentHeight() * 3 / 4);
+            debugDepthReadback("after-terrain depthtex0", renderTargets.getDepthTexture(),
+                    renderTargets.getCurrentWidth(), renderTargets.getCurrentHeight());
+        }
     }
 
     @Override
@@ -1245,7 +1397,16 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
 
     @Override
     public void delete() {
-        destroy();
+        // Relictium's ChunkRenderShaderBackend.delete() calls this when the chunk render backend is
+        // torn down (renderGlobal.setWorldAndLoadRenderers during a shaderpack toggle / world reload).
+        // The pipeline is still registered and active at that point; destroying it here would leave
+        // every clear-pass framebuffer destroyed while the next frame still renders with this
+        // pipeline ("Tried to use a destroyed GlResource" in prepareRenderTargets,
+        // crash-2026-08-06_14.37.08). Only destroy when we are no longer the active pipeline; real
+        // teardown happens in PipelineManager.destroyPipeline().
+        if (ShaderPipelineManager.getActivePipeline() != this) {
+            destroy();
+        }
     }
 
     @Override
@@ -1298,11 +1459,11 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
                 GlStateManager.viewport(0, 0, main.framebufferWidth, main.framebufferHeight);
             }
 
-            // NB: In 1.16.5 the sodium override program is bound by Sodium's own begin() when
-            // sodiumTerrainRendering is true, so Pass.use() skips program.use(). Relictium's
-            // begin(BlockRenderPass) never binds the override program on the active-pipeline path,
-            // so skipping here would leave NO program bound for the multidraw. Always bind.
-            if (program != null) {
+            // The sodium override program is bound by the chunk render backend
+            // (MixinChunkRenderShaderBackend.iris$beginSodiumTerrain) when sodiumTerrainRendering
+            // is true; binding the gbuffer program here would overwrite it with a program whose
+            // fixed-function attribute locations do not match the XHFP chunk vertex format.
+            if (!sodiumTerrainRendering && program != null) {
                 program.use();
             }
 

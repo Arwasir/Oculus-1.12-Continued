@@ -18,13 +18,19 @@ import java.util.function.Supplier;
 public class IrisSamplers {
     public static final int ALBEDO_TEXTURE_UNIT = 0;
     public static final int OVERLAY_TEXTURE_UNIT = 1;
-    public static final int LIGHTMAP_TEXTURE_UNIT = 2;
+    // 1.12.2 port fix: upstream Iris 1.16 binds the lightmap to GL_TEXTURE2 (LIGHTMAP_TEXTURE_UNIT = 2),
+    // but vanilla 1.12.2 binds it to OpenGlHelper.lightmapTexUnit = GL_TEXTURE1 (33985, see
+    // OpenGlHelper.init). Every program samples the "lightmap" sampler from this unit, so it must
+    // match where the vanilla renderer actually puts the texture. The overlay/glint in 1.12.2 also
+    // shares unit 1 (RenderItem.renderEffect swaps the texture on lightmapTexUnit), so sharing the
+    // unit between OVERLAY and LIGHTMAP is correct for this version.
+    public static final int LIGHTMAP_TEXTURE_UNIT = 1;
 
-    public static final ImmutableSet<Integer> WORLD_RESERVED_TEXTURE_UNITS = ImmutableSet.of(0, 1, 2);
+    public static final ImmutableSet<Integer> WORLD_RESERVED_TEXTURE_UNITS = ImmutableSet.of(0, 1);
 
     // TODO: In composite programs, there shouldn't be any reserved textures.
     // We need a way to restore these texture bindings.
-    public static final ImmutableSet<Integer> COMPOSITE_RESERVED_TEXTURE_UNITS = ImmutableSet.of(1, 2);
+    public static final ImmutableSet<Integer> COMPOSITE_RESERVED_TEXTURE_UNITS = ImmutableSet.of(1);
 
     private IrisSamplers() {
         // no construction allowed

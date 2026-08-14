@@ -7,6 +7,11 @@ import net.coderbot.iris.gl.IrisRenderSystem;
 import net.coderbot.iris.gl.program.ProgramImages;
 import net.coderbot.iris.gl.program.ProgramSamplers;
 import net.coderbot.iris.gl.program.ProgramUniforms;
+import net.coderbot.iris.mixin.LightTextureAccessor;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.GlStateManager;
+import net.minecraft.client.renderer.OpenGlHelper;
+import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.util.ResourceLocation;
 import org.jetbrains.annotations.Nullable;
 import org.lwjgl.BufferUtils;
@@ -63,6 +68,19 @@ public class IrisChunkProgram extends ChunkProgram {
 
         uniformMatrix(uModelViewMatrix, modelViewMatrix);
         uniformMatrix(uNormalMatrix, normalMatrix);
+
+        // Mirror the reference SodiumShader.bindTextures(): bind the atlas and lightmap
+        // ourselves on every draw instead of relying on vanilla's unit 0/1 state, so the
+        // terrain pass samples the correct textures even if a mod rebinds them mid-frame.
+        // 1.12.2 GlStateManager tracks texture state per active unit, so these binds are
+        // idempotent and vanilla's later unit-0 binds are unaffected.
+        // GlStateManager.setActiveTexture(OpenGlHelper.lightmapTexUnit);
+        // DynamicTexture lightmap = ((LightTextureAccessor) Minecraft.getMinecraft().entityRenderer).getLightmapTexture();
+        // if (lightmap != null) {
+        //     GlStateManager.bindTexture(lightmap.getGlTextureId());
+        // }
+        // GlStateManager.setActiveTexture(OpenGlHelper.defaultTexUnit);
+        // GlStateManager.bindTexture(Minecraft.getMinecraft().getTextureMapBlocks().getGlTextureId());
     }
 
     @Override

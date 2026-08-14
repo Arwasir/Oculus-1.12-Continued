@@ -50,10 +50,31 @@ public class MixinLevelRenderer {
         SystemTimeUniforms.COUNTER.beginFrame();
         SystemTimeUniforms.TIMER.beginFrame(finishTimeNano);
 
+        // Capture the gbuffer matrices BEFORE beginLevelRendering: the horizon box is drawn inside
+        // beginLevelRendering (HorizonRenderer.renderHorizon -> VertexBuffer.drawArrays ->
+        // GlStateManager.glDrawArrays), which triggers iris$beforeDrawArrays -> syncProgram ->
+        // Pass.use -> uniform update. Without a capture here, CapturedRenderingState holds null
+        // matrices on the first frame and MatrixUniforms$Inverted NPEs (crash 02:31, 08.10).
+        // setupCameraTransform (renderWorldPass:1329) has already run, so the GL stack holds the
+        // camera transform; the projection is the sky-extended one (far*2.0, renderWorldPass:1347),
+        // which is exactly what the sky draws use. iris$beginClouds and iris$renderTerrainShadows
+        // re-capture after the projection restore (far*SQRT_2) for the clouds and the terrain.
+        iris$captureMatrices();
+
         Program.unbind();
 
         Iris.getPipelineManager().preparePipeline(Iris.getCurrentDimension());
         Iris.getPipelineManager().getPipeline().ifPresent(pipeline -> pipeline.beginLevelRendering());
+    }
+
+    @Unique
+    private static void iris$captureMatrices() {
+        MODELVIEW_BUFFER.clear();
+        PROJECTION_BUFFER.clear();
+        GlStateManager.getFloat(GL11.GL_MODELVIEW_MATRIX, MODELVIEW_BUFFER);
+        GlStateManager.getFloat(GL11.GL_PROJECTION_MATRIX, PROJECTION_BUFFER);
+        CapturedRenderingState.INSTANCE.setGbufferModelView(Matrix4f.fromFloatBuffer(MODELVIEW_BUFFER));
+        CapturedRenderingState.INSTANCE.setGbufferProjection(Matrix4f.fromFloatBuffer(PROJECTION_BUFFER));
     }
 
     @Inject(method = "renderWorld", at = @At("RETURN"), require = 0)
@@ -70,20 +91,15 @@ public class MixinLevelRenderer {
                     target = "Lnet/minecraft/client/renderer/RenderGlobal;setupTerrain(Lnet/minecraft/entity/Entity;DLnet/minecraft/client/renderer/culling/ICamera;IZ)V"),
             require = 0)
     private void iris$renderTerrainShadows(int pass, float partialTicks, long finishTimeNano, CallbackInfo ci) {
-        // 1.12.2 port: capture the gbuffer model-view and projection matrices from the fixed-function
+        // 1.12.2 port: re-capture the gbuffer model-view and projection matrices from the fixed-function
         // GL matrix stack. In 1.16 these are captured by MixinLevelRenderer (matrices.last().pose())
         // and MixinGameRenderer (projectionMatrix); 1.12.2 has no MatrixStack, so the matrices live on
         // the GL stack, set up by EntityRenderer.setupCameraTransform (renderWorldPass:1329) and the
         // post-sky projection restore (renderWorldPass:1350-1352, far = farPlaneDistance * sqrt(2)).
-        // This injection runs at the setupTerrain call — after that restore and before the first
-        // pipeline program use (renderBlockLayer at 1381). Without this, CapturedRenderingState held
-        // null matrices and the first Pass.use() NPE'd in MatrixUniforms$Inverted (crash 16:20).
-        MODELVIEW_BUFFER.clear();
-        PROJECTION_BUFFER.clear();
-        GlStateManager.getFloat(GL11.GL_MODELVIEW_MATRIX, MODELVIEW_BUFFER);
-        GlStateManager.getFloat(GL11.GL_PROJECTION_MATRIX, PROJECTION_BUFFER);
-        CapturedRenderingState.INSTANCE.setGbufferModelView(Matrix4f.fromFloatBuffer(MODELVIEW_BUFFER));
-        CapturedRenderingState.INSTANCE.setGbufferProjection(Matrix4f.fromFloatBuffer(PROJECTION_BUFFER));
+        // The primary capture now happens in iris$beginLevelRender (before the horizon/sky draws, with
+        // the sky-extended projection far*2.0); this hook re-captures with the restored projection so
+        // gbufferProjection matches the terrain pass (renderBlockLayer at 1381).
+        iris$captureMatrices();
 
         // Shadow pass NOT IMPLEMENTED in the 1.12.2 port:
         // - ShadowRenderer.renderShadows expects a LevelRenderer; the port's net.minecraft.client.renderer.LevelRenderer
@@ -121,6 +137,10 @@ public class MixinLevelRenderer {
                     target = "Lnet/minecraft/client/renderer/RenderGlobal;renderClouds(FIDDD)V"),
             require = 0)
     private void iris$beginClouds(RenderGlobal renderGlobalIn, float partialTicks, int pass, double x, double y, double z, CallbackInfo ci) {
+        // The sky pass extends the projection far plane (renderWorldPass:1347, far*2.0) and restores
+        // it (renderWorldPass:1352, far*SQRT_2) before the clouds; re-capture so gbufferProjection
+        // matches the projection the clouds are actually drawn with.
+        iris$captureMatrices();
         Iris.getPipelineManager().getPipeline().ifPresent(pipeline ->
                 pipeline.setPhase(WorldRenderingPhase.CLOUDS));
     }

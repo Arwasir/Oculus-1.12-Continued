@@ -38,6 +38,12 @@ public class StandardMacros {
         ArrayList<StringPair> standardDefines = new ArrayList<>();
 
         define(standardDefines, "MC_VERSION", getMcVersion());
+        define(standardDefines, "IS_IRIS");
+        // Numeric iris version, encoded as major*10000 + minor*100 + patch (1.2.7 -> 10207).
+        // Modern packs (Complementary r5.x, ...) gate code paths on IRIS_VERSION; keep this below
+        // 10800 so they take the old-Iris branches: `#if IRIS_VERSION >= 10800` selects Iris-1.8+
+        // behaviour (e.g. the cameraPositionFract uniform), which this 1.12.2 port does not provide.
+        define(standardDefines, "IRIS_VERSION", "10207");
         define(standardDefines, "MC_GL_VERSION", getGlVersion(GL11.GL_VERSION));
         define(standardDefines, "MC_GLSL_VERSION", getGlVersion(GL20.GL_SHADING_LANGUAGE_VERSION));
         define(standardDefines, getOsString());

@@ -67,7 +67,7 @@ dependencies {
 	}
 
 	implementation 'org.jetbrains:annotations:20.1.0'
-	implementation files("libs/relictium-mc1.12.2-1.2.0-dev.jar")
+	implementation files("libs/relictium-1.2.0-dev.jar")
 	implementation shadow(project(path: ":glsl-relocated", configuration: "bundledJar")) {
 		transitive = false
 	}

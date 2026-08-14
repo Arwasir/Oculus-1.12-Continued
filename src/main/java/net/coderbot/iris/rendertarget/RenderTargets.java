@@ -24,7 +24,7 @@ public class RenderTargets {
     private final GlFramebuffer noTranslucentsDestFb;
     private final GlFramebuffer noHandDestFb;
     private final List<GlFramebuffer> ownedFramebuffers;
-    private int currentDepthTexture;
+    private final DepthTexture mainDepth;
     private DepthBufferFormat currentDepthFormat;
     private DepthCopyStrategy copyStrategy;
     private int cachedWidth;
@@ -33,9 +33,7 @@ public class RenderTargets {
     private boolean translucentDepthDirty;
     private boolean handDepthDirty;
 
-    private int cachedDepthBufferVersion;
-
-    public RenderTargets(int width, int height, int depthTexture, int depthBufferVersion, DepthBufferFormat depthFormat, Map<Integer, PackRenderTargetDirectives.RenderTargetSettings> renderTargets, PackDirectives packDirectives) {
+    public RenderTargets(int width, int height, DepthBufferFormat depthFormat, Map<Integer, PackRenderTargetDirectives.RenderTargetSettings> renderTargets, PackDirectives packDirectives) {
         targets = new RenderTarget[renderTargets.size()];
 
         renderTargets.forEach((index, settings) -> {
@@ -46,19 +44,21 @@ public class RenderTargets {
                     .setPixelFormat(settings.getInternalFormat().getPixelFormat()).build();
         });
 
-        this.currentDepthTexture = depthTexture;
         this.currentDepthFormat = depthFormat;
         this.copyStrategy = DepthCopyStrategy.fastest(currentDepthFormat.isCombinedStencil());
 
         this.cachedWidth = width;
         this.cachedHeight = height;
-        this.cachedDepthBufferVersion = depthBufferVersion;
 
         this.ownedFramebuffers = new ArrayList<>();
 
         // NB: Make sure all buffers are cleared so that they don't contain undefined
         // data. Otherwise very weird things can happen.
         fullClearRequired = true;
+
+        // NB: Minecraft's depth buffer is a renderbuffer in 1.12.2, which cannot be attached to
+        // our framebuffers or sampled by shaders. We own our own depth texture instead.
+        this.mainDepth = new DepthTexture(width, height, currentDepthFormat);
 
         this.depthSourceFb = createFramebufferWritingToMain(new int[]{0});
 
@@ -86,6 +86,7 @@ public class RenderTargets {
 
         noTranslucents.destroy();
         noHand.destroy();
+        mainDepth.destroy();
     }
 
     public int getRenderTargetCount() {
@@ -97,7 +98,7 @@ public class RenderTargets {
     }
 
     public int getDepthTexture() {
-        return currentDepthTexture;
+        return mainDepth.getTextureId();
     }
 
     public DepthTexture getDepthTextureNoTranslucents() {
@@ -108,14 +109,7 @@ public class RenderTargets {
         return noHand;
     }
 
-    public boolean resizeIfNeeded(int newDepthBufferVersion, int newDepthTextureId, int newWidth, int newHeight, DepthBufferFormat newDepthFormat, PackDirectives packDirectives) {
-        boolean recreateDepth = false;
-        if (cachedDepthBufferVersion != newDepthBufferVersion) {
-            recreateDepth = true;
-            currentDepthTexture = newDepthTextureId;
-            cachedDepthBufferVersion = newDepthBufferVersion;
-        }
-
+    public boolean resizeIfNeeded(int newWidth, int newHeight, DepthBufferFormat newDepthFormat, PackDirectives packDirectives) {
         boolean sizeChanged = newWidth != cachedWidth || newHeight != cachedHeight;
         boolean depthFormatChanged = newDepthFormat != currentDepthFormat;
 
@@ -125,29 +119,10 @@ public class RenderTargets {
             copyStrategy = DepthCopyStrategy.fastest(currentDepthFormat.isCombinedStencil());
         }
 
-        if (recreateDepth) {
-            // Re-attach the depth textures with the new depth texture ID, since Minecraft re-creates
-            // the depth texture when resizing its render targets.
-            //
-            // I'm not sure if our framebuffers holding on to the old depth texture between frames
-            // could be a concern, in the case of resizing and similar. I think it should work
-            // based on what I've seen of the spec, though - it seems like deleting a texture
-            // automatically detaches it from its framebuffers.
-            for (GlFramebuffer framebuffer : ownedFramebuffers) {
-                if (framebuffer == noHandDestFb || framebuffer == noTranslucentsDestFb) {
-                    // NB: Do not change the depth attachment of these framebuffers
-                    // as it is intentionally different
-                    continue;
-                }
-
-                if (framebuffer.hasDepthAttachment()) {
-                    framebuffer.addDepthAttachment(newDepthTextureId);
-                }
-            }
-        }
-
         if (depthFormatChanged || sizeChanged) {
-            // Reallocate depth buffers
+            // Reallocate depth buffers. We own the main depth texture, so it never needs to be
+            // re-attached to our framebuffers - only resized.
+            mainDepth.resize(newWidth, newHeight, newDepthFormat);
             noTranslucents.resize(newWidth, newHeight, newDepthFormat);
             noHand.resize(newWidth, newHeight, newDepthFormat);
             this.translucentDepthDirty = true;
@@ -200,6 +175,11 @@ public class RenderTargets {
         fullClearRequired = false;
     }
 
+    public void clearDepth() {
+        depthSourceFb.bind();
+        GlStateManager.clear(GL11.GL_DEPTH_BUFFER_BIT);
+    }
+
     public GlFramebuffer createFramebufferWritingToMain(int[] drawBuffers) {
         return createFullFramebuffer(false, drawBuffers);
     }
@@ -234,7 +214,7 @@ public class RenderTargets {
         GlFramebuffer framebuffer = new GlFramebuffer();
         ownedFramebuffers.add(framebuffer);
 
-        framebuffer.addDepthAttachment(currentDepthTexture);
+        framebuffer.addDepthAttachment(mainDepth.getTextureId());
 
         // NB: Before OpenGL 3.0, all framebuffers are required to have a color
         // attachment no matter what.
@@ -253,7 +233,7 @@ public class RenderTargets {
 
         GlFramebuffer framebuffer = createColorFramebuffer(stageWritesToMain, drawBuffers);
 
-        framebuffer.addDepthAttachment(currentDepthTexture);
+        framebuffer.addDepthAttachment(mainDepth.getTextureId());
 
         return framebuffer;
     }
@@ -275,7 +255,7 @@ public class RenderTargets {
     public GlFramebuffer createColorFramebufferWithDepth(ImmutableSet<Integer> stageWritesToMain, int[] drawBuffers) {
         GlFramebuffer framebuffer = createColorFramebuffer(stageWritesToMain, drawBuffers);
 
-        framebuffer.addDepthAttachment(currentDepthTexture);
+        framebuffer.addDepthAttachment(mainDepth.getTextureId());
 
         return framebuffer;
     }

@@ -24,7 +24,6 @@
     "pbr_animation.MixinTextureAtlasSprite",
     "separate_ao.MixinBlockRenderer",
     "separate_ao.MixinFluidRenderer",
-    "shader_overrides.MixinChunkRenderManager",
     "shader_overrides.MixinChunkRenderShaderBackend",
     "shader_overrides.MixinShaderType",
     "shader_overrides.ShaderTypeAccessor",

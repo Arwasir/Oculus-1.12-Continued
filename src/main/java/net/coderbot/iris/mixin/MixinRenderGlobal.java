@@ -28,6 +28,16 @@ public class MixinRenderGlobal {
                 phase = WorldRenderingPhase.TERRAIN_CUTOUT;
                 break;
             case TRANSLUCENT:
+                // 1.2.7 calls beginHand() + beginTranslucents() at the "translucent" profiler
+                // constant, i.e. right before the translucent terrain layer. The port had no
+                // equivalent hook: the deferred pass (deferredRenderer.renderAll -> deferred1.glsl
+                // for Complementary) never ran, so deferred lighting buffers stayed cleared
+                // (black screen), and copyPreTranslucentDepth()/copyPreHandDepth() never populated
+                // depthtex1/depthtex2 (Sildur's volumetric clouds and reflections broken).
+                Iris.getPipelineManager().getPipeline().ifPresent(pipeline -> {
+                    pipeline.beginHand();
+                    pipeline.beginTranslucents();
+                });
                 phase = WorldRenderingPhase.TERRAIN_TRANSLUCENT;
                 break;
             default:
