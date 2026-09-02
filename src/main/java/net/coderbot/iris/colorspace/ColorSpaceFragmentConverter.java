@@ -90,4 +90,18 @@ public class ColorSpaceFragmentConverter implements ColorSpaceConverter {
         framebuffer.bindAsReadBuffer();
         IrisRenderSystem.copyTexSubImage2D(targetImage, GL11.GL_TEXTURE_2D, 0, 0, 0, 0, 0, width, height);
     }
+
+    @Override
+    public void destroy() {
+        if (program != null) {
+            program.destroy();
+        }
+        if (framebuffer != null) {
+            framebuffer.destroy();
+        }
+        if (swapTexture != 0) {
+            GlStateManager.deleteTexture(swapTexture);
+            swapTexture = 0;
+        }
+    }
 }

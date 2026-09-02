@@ -92,7 +92,7 @@ public final class GLDebug {
             GL43.glDebugMessageCallback(proc);
             if ((GL11.glGetInteger(33310) & 2) == 0) {
                 Iris.logger.warn("[GL] Warning: A non-debug context may not produce any debug output.");
-                GL11.glEnable(37600);
+                GL11.glEnable(GL43.GL_DEBUG_OUTPUT);
                 return 2;
             }
             return 1;
@@ -114,7 +114,7 @@ public final class GLDebug {
             KHRDebug.glDebugMessageCallback(proc);
             if (caps.OpenGL30 && (GL11.glGetInteger(33310) & 2) == 0) {
                 Iris.logger.warn("[GL] Warning: A non-debug context may not produce any debug output.");
-                GL11.glEnable(37600);
+                GL11.glEnable(GL43.GL_DEBUG_OUTPUT);
                 return 2;
             }
             return 1;
@@ -165,7 +165,7 @@ public final class GLDebug {
         } else if (caps.GL_KHR_debug) {
             KHRDebug.glDebugMessageCallback(null);
             if (caps.OpenGL30 && (GL11.glGetInteger(33310) & 2) == 0) {
-                GL11.glDisable(37600);
+                GL11.glDisable(GL43.GL_DEBUG_OUTPUT);
             }
             return 1;
         } else if (caps.GL_ARB_debug_output) {

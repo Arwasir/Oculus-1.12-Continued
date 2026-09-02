@@ -91,14 +91,6 @@ public class IrisChunkProgram extends ChunkProgram {
         net.coderbot.iris.vendored.joml.Matrix4f camTranslate = new net.coderbot.iris.vendored.joml.Matrix4f();
         camTranslate.setTranslation(camX, camY, camZ);
         modelViewMatrix.mul(camTranslate);
-        // TEMPORARY PROBE [IRISMV]: confirm gbufferModelView is the camera matrix, not per-chunk.
-        {
-            java.nio.FloatBuffer liveMV = java.nio.ByteBuffer.allocateDirect(64).order(java.nio.ByteOrder.nativeOrder()).asFloatBuffer();
-            org.lwjgl.opengl.GL11.glGetFloat(org.lwjgl.opengl.GL11.GL_MODELVIEW_MATRIX, liveMV);
-            net.coderbot.iris.Probe.log("IRISMV",
-                "gbufT=(" + tb.get(12) + "," + tb.get(13) + "," + tb.get(14) + ")" +
-                " liveT=(" + liveMV.get(12) + "," + liveMV.get(13) + "," + liveMV.get(14) + ")");
-        }
         net.coderbot.iris.vendored.joml.Matrix4f normalMatrix =
                 new net.coderbot.iris.vendored.joml.Matrix4f(modelViewMatrix);
         normalMatrix.invert();

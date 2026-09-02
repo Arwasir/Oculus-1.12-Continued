@@ -26,6 +26,7 @@ import net.coderbot.iris.shadows.frustum.advanced.AdvancedShadowCullingFrustum;
 import net.coderbot.iris.shadows.frustum.fallback.BoxCullingFrustum;
 import net.coderbot.iris.shadows.frustum.fallback.NonCullingFrustum;
 import net.coderbot.iris.uniforms.CameraUniforms;
+import net.coderbot.iris.gl.program.Program;
 import net.coderbot.iris.uniforms.CapturedRenderingState;
 import net.coderbot.iris.uniforms.CelestialUniforms;
 import net.coderbot.iris.vendored.joml.Vector3d;
@@ -90,6 +91,11 @@ public class ShadowRenderer {
     private boolean packHasVoxelization;
     private FrustumHolder terrainFrustumHolder;
     private FrustumHolder entityFrustumHolder;
+
+    // Callback set by the pipeline to bind the shadow entity program before entity rendering.
+    // The pipeline calls beginPass(shadowPass) which binds both the shadow FBO (already bound)
+    // and the shadow program. After entity rendering, beginPass(null) unbinds the program.
+    private Runnable shadowEntityProgramBinder;
     private String debugStringTerrain = "(unavailable)";
     private int renderedShadowEntities = 0;
     private int renderedShadowBlockEntities = 0;
@@ -189,6 +195,14 @@ public class ShadowRenderer {
 
     public void setUsesImages(boolean usesImages) {
         this.packHasVoxelization = packHasVoxelization || usesImages;
+    }
+
+    /**
+     * Set the callback that binds the shadow entity program before entity rendering.
+     * Called by DeferredWorldRenderingPipeline.renderShadows() to wire up the shadow pass.
+     */
+    public void setShadowEntityProgramBinder(Runnable binder) {
+        this.shadowEntityProgramBinder = binder;
     }
 
     private void configureSamplingSettings(PackShadowDirectives shadowDirectives) {
@@ -440,13 +454,6 @@ public class ShadowRenderer {
         targets.getDepthSourceFb().bind();
         GlStateManager.viewport(0, 0, resolution, resolution);
 
-        // TEMPORARY [SHADOWBIND] probe (direct println, bypasses Probe rate-limit): prove the shadow
-        // FBO is actually bound off-screen and not the default framebuffer (id 0 = screen).
-        // If boundFb != depthSourceFb.id, the bind did not take; if depthSourceFb.id == 0, the FBO is the screen.
-        int boundFb = GL11.glGetInteger(GL30.GL_DRAW_FRAMEBUFFER_BINDING);
-        System.out.println("[SHADOWBIND] after-bind depthSourceFb.id=" + targets.getDepthSourceFb().getId()
-                + " boundFb=" + boundFb + " prevFb=" + prevFb + " res=" + resolution);
-
         // Publish the shadow matrices for downstream consumers (uniforms, mixins).
         ACTIVE = true;
         ShadowRenderer.PROJECTION = Matrix4f.fromFloatBuffer(FloatBuffer.wrap(shadowProj));
@@ -499,11 +506,26 @@ public class ShadowRenderer {
 
             // Non-culling camera: render every entity/TE near the player into the shadow map;
             // the ortho shadow projection clips anything outside the shadow range.
+            //
+            // Bind the shadow entity program (shadow.vsh/fsh) BEFORE entity rendering.
+            // Without this, matchPass() returns early (isRenderingShadow=true) and no
+            // program is bound → entities render with fixed-function → no shadow depth output.
+            // The binder calls beginPass(shadowPass) which binds the shadow FBO (already bound,
+            // no-op) and the shadow program. After rendering, beginPass(null) unbinds the
+            // program while the shadow FBO stays bound.
+            if (shadowEntityProgramBinder != null) {
+                shadowEntityProgramBinder.run();
+            }
+
             RenderHelper.enableStandardItemLighting();
             try {
                 rg.renderEntities(cameraEntity, NON_CULLING_CAMERA, tickDelta);
             } finally {
                 RenderHelper.disableStandardItemLighting();
+                // Unbind the shadow program after entity rendering.
+                // The pipeline will call beginPass(null) to fully clean up after renderShadows().
+                // Here we only need to restore the GL state that entity rendering may have changed.
+                net.coderbot.iris.gl.program.Program.unbind();
             }
 
             // Reset filtering flags (good hygiene; areShadowsCurrentlyBeingRendered() is
@@ -523,19 +545,6 @@ public class ShadowRenderer {
         // the main-pass entity positions.
         net.coderbot.iris.vendored.joml.Vector3d camPos = CameraUniforms.getUnshiftedCameraPosition();
         rm.setRenderPosition(camPos.x, camPos.y, camPos.z);
-
-        // TEMPORARY [SHADOW] probe: confirm entities wrote depth into the shadow map.
-        // Bind the shadow FBO and read back a small block of depth at the center.
-        targets.getDepthSourceFb().bind();
-        java.nio.IntBuffer depthProbe = BufferUtils.createIntBuffer(4);
-        GL11.glReadPixels(resolution / 2 - 1, resolution / 2 - 1, 2, 2, GL11.GL_DEPTH_COMPONENT, GL11.GL_UNSIGNED_INT, depthProbe);
-        long minD = 0xFFFFFFFFL;
-        for (int i = 0; i < 4; i++) {
-            minD = Math.min(minD, depthProbe.get(i) & 0xFFFFFFFFL);
-        }
-        System.out.println("[SHADOWDEPTH] after-render depth center min=" + (minD / (double) 0xFFFFFFFFL)
-                + " (1.0 = empty/cleared) entities=" + renderedEntities + " blockEntities=" + renderedBlockEntities
-                + " glErr=" + GL11.glGetError());
 
         // Restore GL state.
         GlStateManager.matrixMode(GL11.GL_MODELVIEW);

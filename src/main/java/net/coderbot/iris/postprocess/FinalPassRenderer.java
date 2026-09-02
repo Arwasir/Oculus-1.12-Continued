@@ -365,6 +365,23 @@ public class FinalPassRenderer {
         if (finalPass != null) {
             finalPass.destroy();
         }
+
+        // Free framebuffers that are NOT owned by RenderTargets
+        if (baseline != null) {
+            baseline.destroy();
+        }
+        if (colorHolder != null) {
+            colorHolder.destroy();
+        }
+
+        // Free swap-pass FBOs
+        if (swapPasses != null) {
+            for (SwapPass swap : swapPasses) {
+                if (swap.from != null) {
+                    swap.from.destroy();
+                }
+            }
+        }
     }
 
     private static final class Pass {
@@ -374,7 +391,16 @@ public class FinalPassRenderer {
         ImmutableSet<Integer> mipmappedBuffers;
 
         private void destroy() {
-            this.program.destroy();
+            if (this.program != null) {
+                this.program.destroy();
+            }
+            if (this.computes != null) {
+                for (ComputeProgram compute : this.computes) {
+                    if (compute != null) {
+                        compute.destroy();
+                    }
+                }
+            }
         }
     }
 

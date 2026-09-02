@@ -441,3 +441,141 @@ Key observations:
 `compiled only` → deployed 2026-09-01 20:03 (bak-20260901-2003 → active).
 НЕ проверено в клиенте.  Ожидаем: entities should no longer appear as tilted
 ghosts on screen.  Shadow depth may still be incomplete (missing program binding).
+
+## 2026-09-02 — Shadow entity program binding (#7 fix)
+
+### Находка
+
+During the shadow pass, `matchPass()` returns early (`isRenderingShadow=true`
+guard at line 602) — no gbuffer pass is selected, so `Pass.use()` never binds
+a GL program.  Entities render with fixed-function pipeline → no depth output
+→ shadow depth stays at cleared value (1.0).  This is the root cause of
+"mob shadow = atlas texture" (atlas on unit 0 sampled as color) and missing
+entity shadows on ground.
+
+The fork (modern Iris) handles this via the layer system: entities are wrapped
+in shadow-compatible `RenderType`s that auto-route to the shadow program.
+In 1.12.2 there is no layer system, so we bind the shadow program explicitly.
+
+### Fix
+
+1. **`ShadowRenderer`**: added `Runnable shadowEntityProgramBinder` field + setter.
+   Before `rg.renderEntities()`, calls the binder (which runs
+   `beginPass(table.match(SHADOW, availability))`).  This binds:
+   - Shadow FBO (already bound → no-op)
+   - Shadow program (`shadow.vsh/fsh`) via `Pass.use()`
+   - Alpha test restore + blend mode OFF
+   After entity rendering, `Program.unbind()` in finally block.
+
+2. **`DeferredWorldRenderingPipeline.renderShadows()`**: sets the binder to a
+   lambda: `() -> beginPass(table.match(RenderCondition.SHADOW,
+   new InputAvailability(true, true, true)))`.  After `renderShadows()` returns,
+   `beginPass(null)` fully cleans up (restores alpha/blend, unbinds program).
+
+3. **Import added**: `net.coderbot.iris.gl.program.Program` in ShadowRenderer.
+
+### Fork comparison
+
+| Aspect | Fork (modern Iris) | Our fix |
+|--------|-------------------|---------|
+| Shadow program binding | Layer system wraps entities in shadow RenderType | Explicit `beginPass(shadowPass)` before entity loop |
+| Shadow FBO | Already bound before entity loop | Same |
+| Entity filtering | Frustum culling before loop | Cancel-at-draw in mixin |
+| Block entity filtering | Frustum-based in ShadowRenderer | Cancel-at-draw in TileEntityRendererDispatcher mixin |
+
+### Kill-condition
+
+`[SHADOWDEPTH]` center min drops below 1.0 when entities are near camera.
+Entity shadow pixels visible on ground.
+
+### Risk
+
+If the shadow program outputs color (not just depth), entities may appear as
+solid color in the shadow map.  Complementary's `shadow.vsh/fsh` typically
+writes `gl_FragColor` → may need alpha-to-coverage or depth-only output.
+
+### Статус
+
+`compiled only` → deployed 2026-09-02 19:07 (bak-20260902-1907 → active).
+НЕ проверено в клиенте.
+
+## 2026-09-02 — GL resource leaks in pipeline reload (#5 fix)
+
+### Находка
+
+Game crashes after ~6 shader reloads (F3+R) without Java exception — native crash
+from accumulated GL resource exhaustion. Root cause: pipeline `destroy()` does not
+free all GL resources owned by sub-renderers. Each reload creates new resources
+without destroying old ones.
+
+### Leaks found and fixed
+
+| # | Component | What leaked | Severity |
+|---|-----------|------------|----------|
+| 1 | `CompositeRenderer.Pass.destroy()` | `framebuffer` (GlFramebuffer) per composite pass | HIGH — 6+ FBOs/reload |
+| 2 | `FinalPassRenderer.destroy()` | `baseline`, `colorHolder` (GlFramebuffers), `swapPasses[].from`, `finalPass.computes[]` | HIGH |
+| 3 | `ShadowRenderTargets.destroy()` | `mainDepth` (GL texture), `depthSourceFb`, `noTranslucentsDestFb` (GL FBOs) | HIGH |
+| 4 | `DeferredWorldRenderingPipeline.destroy()` | `colorSpaceConverter` — program + FBO + texture never freed | MEDIUM |
+
+### Fix
+
+1. **`CompositeRenderer.Pass.destroy()`** — added `framebuffer.destroy()` call.
+2. **`CompositeRenderer.ComputeOnlyPass.destroy()`** — added `framebuffer.destroy()` call.
+3. **`FinalPassRenderer.destroy()`** — added `baseline.destroy()`, `colorHolder.destroy()`,
+   `swapPasses[].from.destroy()`, and `finalPass.computes[].destroy()`.
+4. **`ShadowRenderTargets.destroy()`** — added `mainDepth.destroy()`, `depthSourceFb.destroy()`,
+   `noTranslucentsDestFb.destroy()`.
+5. **`ColorSpaceConverter`** — added `default destroy()` method to interface.
+   `ColorSpaceFragmentConverter.destroy()` frees program + framebuffer + swapTexture.
+   `ColorSpaceComputeConverter.destroy()` frees program.
+6. **`DeferredWorldRenderingPipeline.destroy()`** — added `colorSpaceConverter.destroy()` call.
+
+### Design note
+
+`destroy()` methods do NOT null fields after freeing — only call the GL resource's
+`destroy()`. This avoids NPE if `process()` is called after `destroy()` due to
+race conditions. `GlResource.destroy()` has an idempotent `isValid` guard.
+
+### Kill-condition
+
+20+ shader reloads (F3+R) produce no crash, no OOM, no native error.
+
+### Статус
+
+`compiled only` → deployed 2026-09-02 19:36 (bak-20260902-1936 → active).
+НЕ проверено в клиенте.
+
+## 2026-09-02 — GL_INVALID_ENUM (1282) partial fix + GLDebug constant fix
+
+### Находка
+
+Pervasive GL error 1282 (GL_INVALID_ENUM) on every terrain/shadow/translucent pass.
+Two confirmed sources:
+
+1. **GLDebug.java:95,117,168** — `glEnable(37600)` uses wrong constant.
+   `GL_DEBUG_OUTPUT` = `0x9240` = 37440, not `0x92E0` = 37600.
+   Generates one GL_INVALID_ENUM per init.
+
+2. **IrisRenderSystem.enableBufferBlend/disableBufferBlend/blendFuncSeparatei** —
+   calls `GL30.glEnablei(GL11.GL_BLEND, buffer)` without checking
+   `supportsBufferBlending()`. If the driver doesn't support
+   `GL_ARB_draw_buffers_blend` or GL 4.0+, this generates GL_INVALID_ENUM
+   every frame when Complementary's bufferBlendOverrides are active.
+
+### Fix
+
+1. **GLDebug.java** — replaced `37600` with `GL43.GL_DEBUG_OUTPUT` (37440) in all 3 locations.
+2. **IrisRenderSystem** — added `if (supportsBufferBlending())` guard to
+   `enableBufferBlend()`, `disableBufferBlend()`, and `blendFuncSeparatei()`.
+
+### Remaining per-frame 1282
+
+The error still appears after these fixes. Likely from the terrain draw call itself
+(`glMultiDrawArraysIndirect` in Relictium) or from another GL state setup. The
+error is NOT from GlStateManager calls (all use valid enums). Further investigation
+needed.
+
+### Статус
+
+`compiled only` → deployed 2026-09-02 20:05 (bak-20260902-2005 → active).
+НЕ проверено в клиенте.

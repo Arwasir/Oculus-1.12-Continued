@@ -65,7 +65,6 @@ public class MixinLevelRenderer {
 
         Iris.getPipelineManager().preparePipeline(Iris.getCurrentDimension());
         Iris.getPipelineManager().getPipeline().ifPresent(pipeline -> {
-            net.coderbot.iris.Probe.log("IrisRWP", "renderWorldPass -> beginLevelRendering, pipeline=" + pipeline.getClass().getSimpleName());
             pipeline.beginLevelRendering();
         });
     }

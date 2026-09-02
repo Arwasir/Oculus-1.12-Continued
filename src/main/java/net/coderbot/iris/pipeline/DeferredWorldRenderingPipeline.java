@@ -612,7 +612,6 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
     }
 
     public void beginPass(Pass pass) {
-        int fboBefore = org.lwjgl.opengl.GL11.glGetInteger(org.lwjgl.opengl.GL30.GL_FRAMEBUFFER_BINDING);
         if (current == pass) {
             return;
         }
@@ -629,13 +628,8 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
 
         if (pass != null) {
             pass.use();
-            int fboAfter = org.lwjgl.opengl.GL11.glGetInteger(org.lwjgl.opengl.GL30.GL_FRAMEBUFFER_BINDING);
-            int prog = org.lwjgl.opengl.GL11.glGetInteger(org.lwjgl.opengl.GL20.GL_CURRENT_PROGRAM);
-            net.coderbot.iris.Probe.log("IrisPass", "pass=" + pass.getClass().getSimpleName() + " fboBefore=" + fboBefore + " fboAfter=" + fboAfter + " prog=" + prog);
         } else {
             Program.unbind();
-            int prog = org.lwjgl.opengl.GL11.glGetInteger(org.lwjgl.opengl.GL20.GL_CURRENT_PROGRAM);
-            net.coderbot.iris.Probe.log("IrisPass", "pass=null fboBefore=" + fboBefore + " prog=" + prog);
         }
     }
 
@@ -817,6 +811,10 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
         // Destroy custom textures and the static samplers (normals, specular, and noise)
         customTextureManager.destroy();
         whitePixel.deleteGlTexture();
+
+        // Destroy the color space converter (program + FBO + texture).
+        // Without this, GL resources leak across shader reloads → crash after ~6 reloads.
+        colorSpaceConverter.destroy();
     }
 
     private void prepareRenderTargets() {
@@ -1105,10 +1103,10 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
         }
     }
 
-    // TEMPORARY DEBUG: localize the pervasive GL 1282 (GL_INVALID_OPERATION). glGetError consumes the
-    // first pending error, so the FIRST phase whose start-check reports non-zero is the phase AFTER the
-    // one that generated it. Combined with phase order this pins the source.
+    // TEMPORARY DEBUG: localize GL errors. Rate-limited to every 300 frames to avoid
+    // GPU pipeline stalls (glGetError is a sync point).
     private void debugGlError(String tag) {
+        if (debugStageFrameCounter % 300 != 0) return;
         int e = GlStateManager.glGetError();
         if (e != 0) {
             Iris.logger.info("[GLERR] " + tag + " = " + e);
@@ -1172,6 +1170,14 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
         if (shadowRenderer != null) {
             isRenderingShadow = true;
 
+            // Wire up the shadow entity program binder. ShadowRenderer calls this before
+            // rg.renderEntities() to bind the shadow program (shadow.vsh/fsh) so entities
+            // render with the correct shader into the shadow FBO. Without this, matchPass()
+            // returns early (isRenderingShadow guard) and no program is bound.
+            shadowRenderer.setShadowEntityProgramBinder(() -> {
+                beginPass(table.match(RenderCondition.SHADOW, new InputAvailability(true, true, true)));
+            });
+
             shadowRenderer.renderShadows(playerCamera);
 
             // needed to remove blend mode overrides and similar
@@ -1206,8 +1212,6 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
 
     @Override
     public void beginLevelRendering() {
-        debugGlError("beginLevelRendering");
-        net.coderbot.iris.Probe.log("IrisBegin", "beginLevelRendering entered, fbo=" + org.lwjgl.opengl.GL11.glGetInteger(org.lwjgl.opengl.GL30.GL_FRAMEBUFFER_BINDING));
         isRenderingFullScreenPass = false;
         isRenderingWorld = true;
         isBeforeTranslucent = true;
@@ -1258,14 +1262,6 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
     @Override
     public void finalizeLevelRendering() {
         debugGlError("finalizeLevelRendering");
-        net.coderbot.iris.Probe.log("IrisEnd", "finalizeLevelRendering entered, fbo=" + org.lwjgl.opengl.GL11.glGetInteger(org.lwjgl.opengl.GL30.GL_FRAMEBUFFER_BINDING));
-        {
-            int gw = renderTargets.getCurrentWidth();
-            int gh = renderTargets.getCurrentHeight();
-            java.nio.ByteBuffer gpx = java.nio.ByteBuffer.allocateDirect(4);
-            org.lwjgl.opengl.GL11.glReadPixels(gw / 2, gh / 2, 1, 1, org.lwjgl.opengl.GL11.GL_RGBA, org.lwjgl.opengl.GL11.GL_UNSIGNED_BYTE, gpx);
-            net.coderbot.iris.Probe.log("IrisGbufPix", "gbuffer center rgba=" + (gpx.get(0) & 0xFF) + "," + (gpx.get(1) & 0xFF) + "," + (gpx.get(2) & 0xFF) + "," + (gpx.get(3) & 0xFF));
-        }
         checkWorld();
 
         if (!isRenderingWorld) {
@@ -1309,14 +1305,6 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
                     mainFb.framebufferWidth, mainFb.framebufferHeight);
         }
 
-        net.coderbot.iris.Probe.log("IrisEnd2", "finalizeLevelRendering exit, fbo=" + org.lwjgl.opengl.GL11.glGetInteger(org.lwjgl.opengl.GL30.GL_FRAMEBUFFER_BINDING));
-        {
-            net.minecraft.client.shader.Framebuffer mf = Minecraft.getMinecraft().getFramebuffer();
-            mf.bindFramebuffer(true);
-            java.nio.ByteBuffer mpx = java.nio.ByteBuffer.allocateDirect(4);
-            org.lwjgl.opengl.GL11.glReadPixels(mf.framebufferWidth / 2, mf.framebufferHeight / 2, 1, 1, org.lwjgl.opengl.GL11.GL_RGBA, org.lwjgl.opengl.GL11.GL_UNSIGNED_BYTE, mpx);
-            net.coderbot.iris.Probe.log("IrisMainPix", "main center rgba=" + (mpx.get(0) & 0xFF) + "," + (mpx.get(1) & 0xFF) + "," + (mpx.get(2) & 0xFF) + "," + (mpx.get(3) & 0xFF));
-        }
         isRenderingFullScreenPass = false;
     }
 
@@ -1531,8 +1519,6 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
 
     @Override
     public void end(BlockRenderPass pass) {
-        // Called by Relictium's ChunkRenderShaderBackend.end() instead of Sodium's default shader teardown.
-        net.coderbot.iris.Probe.log("IrisEndPass", "progBeforeUnbind=" + org.lwjgl.opengl.GL11.glGetInteger(org.lwjgl.opengl.GL20.GL_CURRENT_PROGRAM) + " current=" + (current != null));
         if (current != null) {
             current.stopUsing();
             current = null;

@@ -96,6 +96,12 @@ public class ShadowRenderTargets {
         }
 
         noTranslucents.destroy();
+
+        // These are owned by ShadowRenderTargets but were not previously cleaned up,
+        // causing GL resource leaks across shader reloads (FBO + texture per reload).
+        mainDepth.destroy();
+        depthSourceFb.destroy();
+        noTranslucentsDestFb.destroy();
     }
 
     public int getRenderTargetCount() {

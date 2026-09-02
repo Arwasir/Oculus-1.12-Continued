@@ -363,6 +363,9 @@ public class CompositeRenderer {
 
         protected void destroy() {
             this.program.destroy();
+            if (this.framebuffer != null) {
+                this.framebuffer.destroy();
+            }
             for (ComputeProgram compute : this.computes) {
                 if (compute != null) {
                     compute.destroy();
@@ -374,6 +377,9 @@ public class CompositeRenderer {
     private class ComputeOnlyPass extends Pass {
         @Override
         protected void destroy() {
+            if (this.framebuffer != null) {
+                this.framebuffer.destroy();
+            }
             for (ComputeProgram compute : this.computes) {
                 if (compute != null) {
                     compute.destroy();
