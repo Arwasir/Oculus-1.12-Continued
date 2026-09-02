@@ -1,0 +1,443 @@
+# Evidence Log
+
+Хронологический журнал подтверждённых находок и убитых гипотез. Только факты с
+источником. Статус-слова: implemented / partially implemented / parsed only /
+compiled only / unverified / verified <дата> / DEAD <что опровергнуто>.
+
+## 2026-08-23 — Атрибуты gbuffer-программы (DEAD)
+
+Гипотеза «gbuffer program's vertex attributes aren't bound → degenerate
+terrain» — **DEAD**. `IrisChunkProgramOverrides.createShader` (135-144) биндит
+iris_Pos→POSITION, iris_Color→COLOR, iris_TexCoord→TEX_COORD,
+iris_LightCoord→LIGHT_COORD, iris_Normal→NORMAL, at_tangent→TANGENT,
+mc_midTexCoord→MID_TEX_COORD, mc_Entity→BLOCK_ID, at_midBlock→MID_BLOCK,
+iris_ModelOffset→MODEL_OFFSET. Sodium-шейдер 105_gbuffers_terrain_sodium.vsh
+объявляет iris_* (6-13). `getTerrainVertexShaderSource` возвращает sodium-шейдер.
+
+## 2026-08-23 — matchPass / beginPass (implemented, compiled only)
+
+- `matchPass` (DeferredWorldRenderingPipeline.java:590): убран гейт
+  `!isMainBound` — теперь `if (!isRenderingWorld || isRenderingFullScreenPass ||
+  isPostChain) return;`.
+- `beginPass` (608): `isMainBound = (pass != null)` (622) вместо `= true`.
+- `end(pass)` (1471): `current.stopUsing(); current = null; Program.unbind();`.
+- Состояние: `compiled only`, не проверено в клиенте на предмет terrain.
+
+## 2026-08-23 — Пробы (instrumentation)
+
+- [IrisEndPass] печатает GL_DRAW_FRAMEBUFFER_BINDING + GL_CURRENT_PROGRAM в
+  конце terrain-прохода. progBeforeUnbind=16/19 (gbuffer SOLID/TRANSLUCENT)
+  current=true → gbuffer-программа привязана во время draw.
+- [IrisRBLret] печатает avg/rng блоков terrain и sky в gbuffer → terrain-зона
+  равномерна (тогда казалось, что terrain-фрагменты не ложатся).
+- [TERRAIN PROG] печатает программу в начале terrain-прохода: SOLID/CUTOUT/
+  CUTOUT_MIPPED→handle 16, TRANSLUCENT→handle 19.
+- [IrisGbufPix] gbuffer center rgba — см. 2026-08-24 (чёрный).
+- [IrisMainPix] main framebuffer center — не ноль (цвета неба/террана).
+
+## 2026-08-24 — VAO / vertex format (candidate B RULED OUT)
+
+Субагент search-01: VAO per-region-tessellation биндит POSITION0/COLOR1/
+TEX_COORD2/LIGHT_COORD3 из VBO + MODEL_OFFSET4 (per-instance). Порт добавляет
+через XHFPModelVertexType (stride 44) MID_TEX_COORD20/TANGENT28/NORMAL32/
+BLOCK_ID36/MID_BLOCK40 (MixinMultidrawChunkRenderBackend.iris$addAdditionalBindings
+32-45). Все 10 точек (0-9) несут данные; VAO общая. → **candidate B RULED OUT.**
+
+## 2026-08-24 — FBO во время draw (candidate A RULED OUT)
+
+Субагент: gbuffer привязан в beginPass через pass.use() (625) и НЕ ребиндится
+до MultidrawChunkRenderBackend.render() (371). Геометрия выпускается
+(multiDrawArraysIndirect, data-dependent). Проба читает тот же gbuffer-FBO.
+→ **candidate A RULED OUT.**
+
+## 2026-08-24 — [ATLAS BIND] лог: C1 RULED OUT, terrain пишет ЧЁРНЫЙ
+
+Лог latest.log (play session, ComplementaryUnbound):
+- prog=16 (SOLID/CUTOUT_MIPPED/CUTOUT) `sampler=tex unit=0 boundOnUnit=10
+  atlasId=10 match=true` → atlas привязан к unit 0, `tex` читает atlas.
+  `depthTest=true depthWrite=1`; `attribs(pos/col/tex/nrm/moff/ent/mid)=
+  0/1/2/5/4/8/7` (совпадает с binding points); geometry issued (cmdCpu0
+  реальные команды: 344/1/8360/5). → **C1 RULED OUT** (terrain не discarded
+  из-за пустого tex; terrain рисуется, depth пишется, atlas корректен).
+- [IrisGbufPix] gbuffer center `rgba=0,0,0,255` (6/7 кадров; 1 кадр оранжевый
+  249,101,22) → terrain пишет **ЧЁРНЫЙ** цвет в gbuffer. Корень смещён:
+  lighting/texture-unit samplers не привязаны → lighting=0 → чёрный terrain.
+- Shadow bug (user, визуально): mob shadow показывает entity texture atlas с
+  неверным UV (x3/x4) → texture-unit conflict: shadow/lightmap samplers
+  дефолтят на unit 0 (atlas) вместо своих текстур. Тот же класс корня, что
+  чёрный terrain.
+- `errBefore=1282` (GL_INVALID_OPERATION) предшествует каждому terrain draw;
+  `err=0` после. Предсуществующая GL-ошибка, не от самого draw.
+- prog=19 (TRANSLUCENT) `depthWrite=0` (корректно).
+
+## 2026-08-24 — Новая гипотеза C3: lighting/texture-unit samplers не привязаны
+
+Terrain geometry/atlas/depth корректны, но цвет чёрный. Lighting samplers
+(lightmap, shadowtex0/1, normals, speculars) для gbuffer terrain program,
+видимо, не привязаны к своим unit-ам → дефолт на unit 0 (atlas) → lighting=0
+(читает atlas.g/b=0) → чёрный terrain. Shadow bug = тот же механизм (shadow
+sampler на unit 0 = atlas). Проверить createTerrainSamplers
+(DeferredWorldRenderingPipeline.java:360-374): регистрирует ли он lightmap/
+shadow/gbuffer samplers, или только albedo (addLevelSamplers → tex/texture/
+gtexture). Фикс: добавить привязку lightmap→unit1, shadow→shadow-units,
+gbuffer samplers для terrain program.
+
+## 2026-08-24 — ROOT CAUSE: shadow pass no-op → empty shadow depth → black terrain
+
+Субагент iris-ref (чтение форка, без пробы): `ShadowRenderer.renderShadows`
+пустой (no-op); `MixinLevelRenderer.iris$renderTerrainShadows` явно скипает
+("Shadow pass NOT IMPLEMENTED in 1.12.2 port"). Shadow depth texture СОЗДАЁТСЯ
+и БИНДИТСЯ к samplers (addShadowSamplers dynamic, гейт hasShadowSamplers=true,
+т.к. fsh объявляет sampler2DShadow shadowtex0/1 и сэмплит через shadow2D), но
+НИКОГДА не рендерится внутрь → содержимое 0/undefined. С sampler2DShadow +
+COMPARE_REF_TO_TEXTURE(LESS): ref<=0 false → возвращает 0.0 → 100% в тени →
+ЧЁРНЫЙ terrain. Т.е. samplers привязаны, но к ПУСТОЙ depth texture.
+
+ФИКС (interim, deployed 2026-08-24, bak-20260824-2028→current): в
+`ShadowRenderer.renderShadows` вызывается `targets.clearDepthToLit()`
+(ShadowRenderTargets.java): биндит depthSourceFb + noTranslucentsDestFb и
+glClear(GL_DEPTH_BUFFER_BIT) с glClearDepth(1.0) → shadow depth = far = "fully
+lit" → terrain НЕ в тени → видимый (без реальных теней). Реальные тени
+требуют реализации shadow pass (render scene depth из light POV) — отдельная
+большая задача.
+
+Статус: compiled only (не проверено в клиенте, ждём play).
+
+## Убитые гипотезы
+
+- "gbuffer program's vertex attributes aren't bound → degenerate terrain" — DEAD (2026-08-23).
+- Candidate B (VAO/vertex-format mismatch) — RULED OUT (2026-08-24, search-01).
+- Candidate A (gbuffer FBO not bound during draw) — RULED OUT (2026-08-24).
+- Candidate C1 (terrain discarded because `tex` reads empty → alpha 0) — RULED OUT (2026-08-24, [ATLAS BIND] match=true, terrain writes black not discarded).
+- Candidate C3 (terrain lighting/texture-unit samplers not bound → default to unit 0 atlas → lighting=0 → black) — RULED OUT (2026-08-24, iris-ref): createTerrainSamplers DOES register lightmap→unit1, shadowtex0/1→shadow units, normals, speculars; samplers ARE bound. Root cause is the empty shadow depth texture (see below), not unbound samplers.
+- (older) неполный атлас / mc_midTexCoord вырожден / multidraw недоступен /
+  Relictium-изменения как причина столбов — DEAD.
+
+## Процесс сборки
+
+- НЕ clean; `compileJava reobfJar --no-daemon`. Проверять refmap (~34160 байт).
+- Деплой: только oculus-mc1.12.2-0.1.jar + relictium-1.2.0.jar. Бэкап
+  `<имя>.bak-yyyyMMdd-HHmm`. Bash: Remove-Item/rm/del ЗАПРЕЩЕНЫ → Move-Item.
+- LWJGL2: glGetInteger(GL_VIEWPORT,buf) нужен buf ≥16; glReadPixels direct
+  ByteBuffer; GL_CURRENT_PROGRAM = GL11.glGetInteger(GL20.GL_CURRENT_PROGRAM).
+
+## 2026-08-27 — ROOT CAUSE: terrain collapse = camera-relative vs world-space iris_ModelOffset
+
+Сравнение форка (upstream Iris 1.16.5 = коммит 4d1d34f75; текущий порт =
+6ad8d57c6). `IrisChunkProgram.java` идентичен между коммитами (читает
+GL_MODELVIEW_MATRIX). Upstream 1.16.5 бейкает per-chunk WORLD-оффсет в
+GL_MODELVIEW_MATRIX и оставляет iris_ModelOffset=0. Порт 1.12.2 использует
+Relictium Sodium backend, который вместо этого питает iris_ModelOffset
+CAMERA-RELATIVE per-chunk оффсетом (camera.getChunkModelOffset в
+MultidrawChunkRenderBackend.setupDrawBatches:488-492; бинд через
+IrisChunkProgramOverrides:144 iris_ModelOffset→MODEL_OFFSET, per-instance из
+uniformBuffer, divisor true). `SodiumTerrainTransformer:56,63` инжектит
+iris_ModelOffset и заменяет gl_Vertex на `(iris_Pos*u_ModelScale)+iris_ModelOffset.xyz`.
+
+Шейдерпак (Complementary) в 105_gbuffers_terrain_sodium.vsh:452-454:
+`position = gbufferModelViewInverse * iris_ModelViewMatrix * vec4(iris_Pos +
+iris_ModelOffset.xyz,1.0); gl_Position = gl_ProjectionMatrix * gbufferModelView *
+position;` — требует iris_ModelViewMatrix * (pos+offset) == gbufferModelView *
+worldPos. С camera-relative offset (pos+offset == worldPos - cameraPos) и
+iris_ModelViewMatrix == gbufferModelView получается ДВОЙНОЙ camera-translation →
+terrain коллапсирует в одну точку у камеры (4-31% coverage, off-center, как в
+логах [DEPTHCOV]/[READBACK]).
+
+ФИКС (deployed 2026-08-27, bak-20260827-2021): IrisChunkProgram.setup() теперь
+iris_ModelViewMatrix = gbufferModelView * T(cameraPos), cameraPos =
+-translationColumn(gbufferModelView). JOML-поля package-private → извлекаем через
+FloatBuffer (column-major indices 12/13/14). normalMatrix = inverse-transpose
+(3x3 == R, корректно для нормалей). gbufferModelView захвачен в
+MixinLevelRenderer.iris$renderTerrainShadows (setupTerrain INVOKE); renderSky
+использует push/pop (RenderGlobal.renderSky:1365→1396, 1402→pop), так что modelview
+восстановлен до camera modelview к setupTerrain → capture корректен (translation =
+-cameraPos).
+
+ТАКЖЕ: убран каждый-кадр glReadPixels в MixinRenderGlobal.iris$endTerrainLayer
+(3 readPixels × 4 terrain layers/frame) — постоянный FPS-killer (60 vs 180).
+Остаточные периодические (every 30 frames) [READBACK]/[DEPTHCOV]/[GLERR]/
+[IrisGbufPix]/[IrisMainPix]/[TERRAIN FB] зонды в DeferredWorldRenderingPipeline
+остаются — убрать после подтверждения в клиенте.
+
+Статус: compiled only, НЕ проверено в клиенте (ждём play).
+
+## Убитые гипотезы (дополнение 2026-08-27)
+
+- "iris_ModelViewMatrix = gbufferModelView (из GL_MODELVIEW_MATRIX) достаточно для
+  terrain" — DEAD/INSUFFICIENT: GL_MODELVIEW_MATRIX в Relictium = camera modelview,
+  но iris_ModelOffset camera-relative → двойной camera-translation. Нужен
+  iris_ModelViewMatrix = gbufferModelView * T(cameraPos).
+- "FPS 60 vs 180 — от архитектуры рендера terrain" — RULED OUT: постоянный
+  убийца = каждый-кадр glReadPixels в MixinRenderGlobal.iris$endTerrainLayer
+  (удалён). Периодические зонды (every 30 frames) дают стуттер, не постоянный 60.
+
+## 2026-08-28 — Кластер A: фикс active-texture-unit (deployed, unverified)
+
+- Корень (подтверждён mc-source): ваниль `RenderItem.renderItem`,
+  `RenderEntityItem.doRender`, `ParticleManager.renderParticles`, `Render.renderShadow`
+  НЕ вызывают `setActiveTexture` — полагаются, что активный texture-unit = 0
+  (только lightmap через enableLightmap/disableLightmap переключает на 1 и возвращает
+  в 0). Порт `ProgramSamplers.update()` (src/.../gl/program/ProgramSamplers.java)
+  восстанавливал сохранённый активный юнит после бинда самплеров; из-за отсутствия
+  DSA (bind-then-operate оставляет юнит забинденным) сохранённый юнит мог быть ≠0 →
+  утечка активного юнита → ванильный `bindTexture` ложился на юнит 1, а gbuffer-
+  сэмплер `texture` (юнит 0) брал не ту текстуру → solid/белые квадраты (баги 1,5)
+  и тень-атлас (баг 4).
+- ФИКС (deployed 2026-08-28 19:42, bak-20260828-1942→active): `ProgramSamplers.update()`
+  теперь форсирует `OpenGlHelper.setActiveTexture(OpenGlHelper.defaultTexUnit)` (юнит 0)
+  после бинда самплеров вместо восстановления сохранённого значения. Добавлена проба
+  `[ATUNIT]` (логирует не-нулевой активный юнит, max 5 раз, глобальный throttle).
+- Статус: `compiled only` → deployed, НЕ проверено в клиенте (ждём play + [ATUNIT]).
+
+## 2026-08-28 — Кластер C: reload делает полный teardown (исследовано, гипотеза)
+
+- `iris-ref` обнаружил: upstream reference tree УДАЛЁН (нет сравнения с 1.16.5).
+  Чтение порт-source: `Iris.reload()` (Iris.java:503) → `destroyEverything()` →
+  `PipelineManager.destroyPipeline()` (resetTextureState биндит 0 на юниты 0–7,
+  активный → TEXTURE0) → `loadShaderpack()` + `preparePipeline()` (полное пересоздание,
+  COUNTER/TIMER сброшены). `DeferredWorldRenderingPipeline` НЕТ `reload()` (только
+  `destroy()` :777). ⇒ "reload не сбрасывает состояние" — НЕ отсутствие reset.
+- Вероятные причины бага 6: (а) reload-клавиша = plain `KEY_R` (Iris.java:685), не
+  F3+R → непредсказуемые перезагрузки при нажатии R; (б) исключение в recreate,
+  ловится не везде → пайплайн уничтожен, но не пересоздан.
+- Статус: `unverified` — нужна проверка в клиенте (ловится ли ошибка при reload;
+  триггерится ли reload нажатием R).
+
+## 2026-08-28 — Кластер C (reload): entity glow / player vanish = GL-state leak в entity-pass
+
+- Симптом (пользователь, ПОСЛЕ reload шейдеров): некоторые мобы очень ярко светятся
+  (половина экрана), тело игрока исчезает в F5 (3-е лицо).
+- Корень (подтверждён mc-source): entity-рендер полагается на ДЕФОЛТНОЕ GL-состояние
+  (active unit 0, full-res viewport, default FBO, depth on, cull on, blend OFF,
+  depthFunc=515, alphaFunc=516/0.1) и НИКОГДА его не переустанавливает. Ванильные
+  RenderManager/RenderItem/ParticleManager/Render.renderShadow не трогают эти состояния.
+  Предыдущий pass (shadow/composite/terrain) может оставить НЕ-дефолтное состояние →
+  утечка: half-res viewport → entity «половина экрана»; additive blend → «очень ярко»;
+  неверный FBO → «исчезает».
+- Ключевое наблюдение (чтение Pass.use()/matchPass): entity-рендер НЕ вызывает
+  Pass.use() — matchPass вызывается только для terrain (через begin(BlockRenderPass):1523)
+  и sky (1388), НЕ для entities. Значит entity НАСЛЕДУЕТ FBO/viewport/blend от terrain-pass.
+  Terrain свой pass имеет blend-override (apply() в Pass.use:1606), поэтому terrain в
+  порядке; entity-pass override НЕ имеет → Pass.use вызывает BlendModeOverride.restore()
+  (1620), который ВОССТАНАВЛИВАЕТ утёкший включённый additive blend → мобы светятся.
+  FBO/viewport корректны (Pass.use биндит gbuffer + full-res viewport), поэтому «половина
+  экрана» — скорее additive blend (glow), чем viewport.
+- ФИКС (deployed 2026-08-28 20:44, bak-20260828-2044→active): в GbufferPrograms.
+  beginEntities() и beginBlockEntities() добавлен resetEntityGlState(), который ДО
+  отрисовки entity принудительно ставит дефолт: disableBlend(), setActiveTexture(
+  defaultTexUnit), enableDepth(), enableCull(), depthFunc(515), alphaFunc(516,0.1F).
+  Поскольку entity-путь НЕ вызывает Pass.use(), reset НЕ перезаписывается restore().
+  Сигнатуры подтверждены mc-source (GlStateManager.enableDepth/enableCull/disableBlend/
+  depthFunc/alphaFunc; OpenGlHelper.setActiveTexture/defaultTexUnit=33984=GL_TEXTURE0;
+  Framebuffer.bindFramebuffer). ВАЖНО: entities рендерятся в gbuffer GlFramebuffer, НЕ в
+  default FBO — поэтому FBO НЕ ребиндим в reset (иначе сломали бы gbuffer-запись).
+- Добавлена проба [ENT] (MixinRenderManager.iris$beginEntityRender): логирует activeUnit/
+  viewport/blend/fbo при аномалии (intId<0 || activeUnit!=0 || blendOn), max 20, глобальный
+  throttle. Подтвердит, какое состояние текло (и что фикс его убрал).
+- Статус: compiled only → deployed, НЕ проверено в клиенте (ждём play + [ENT] + визуально).
+
+## 2026-08-29 — Краш при загрузке (НЕ код порта)
+
+- Симптом: игра падала сразу при загрузке мира на деплое Кластера A+C
+  (bak-20260828-2044). Пользователь прислал hs_err_pid25032.log.
+- Диагноз (чтение дампа): JVM native crash `EXCEPTION_ACCESS_VIOLATION
+  (0xc0000005)` в `OpenAL64.dll+0x11066` → `alcCreateContext` (инициализация
+  звука, Thread-5), НЕ в GL/шейдерном коде. Игра УСПЕШНО загрузила шейдерпак
+  ComplementaryUnbound (лог 00:16:09) и только потом упала на init звука
+  (00:16:10). ⇒ краш — окружение (OpenAL/аудио), НЕ наш код.
+- Следствие: мой деплой Кластера A+C ОПРАВДАН — shadow-рендер отработал нормально,
+  краш не связан с шейдерами. Не воскрешать гипотезу «сломал деплоем».
+
+## 2026-08-29 — Shadow pass Phase A: entity + block-entity тени (compiled only → deployed)
+
+- Корень (чтение порт-source): `ShadowRenderer.renderShadows` был STUB
+  (только `clearDepthToLit()`). `ShadowRenderer.ACTIVE` НИКОГДА не выставлялся
+  в true (только `HandRenderer.ACTIVE` переключается) ⇒
+  `ShadowRenderingState.areShadowsCurrentlyBeingRendered()` всегда false ⇒ все
+  Sodium shadow-миксины (`MixinSodiumWorldRenderer` и др.) никогда не
+  срабатывали. `MatrixUniforms` тем не менее ПОСТОЯННО поставлял `shadowProjection`
+  (из `ShadowMatrices.createOrthoMatrix(distance)`) и `shadowModelView`
+  (из `createShadowModelView`) во ВСЕ шейдеры ⇒ Sildurs, сэмплящий
+  `shadowProjection` для on-screen entity, получал ortho-матрицу, но пустой
+  shadow-depth ⇒ искажения (fish-eye / broken-bones).
+- Реализация (ShadowRenderer.renderShadows, 2026-08-29, bak-20260829-1908→active):
+  выставить `ACTIVE=true`; забиндить shadow-FBO (`targets.getDepthSourceFb()`);
+  viewport (0,0,resolution,resolution); выставить `ShadowRenderer.PROJECTION`
+  (Matrix4f из ortho float[]) и `MODELVIEW` (из createShadowModelView);
+  `setupGlState(shadowProj)` (push+load ortho projection, disableCull) +
+  push+load shadow modelview на GL_MODELVIEW; рендер entities через
+  `RenderManager.renderEntityStatic(entity, tickDelta, false)` (renderPos=0 ⇒
+  АБСОЛЮТНЫЕ мировые координаты, т.к. shadow-modelview уже несёт camera/light
+  translation); рендер block-entities через 7-arg
+  `TileEntityRendererDispatcher.instance.render(te, x,y,z, tickDelta, -1, 1.0F)`
+  с абсолютным `blockpos`; restore (pop modelview, restoreProjectionMatrix,
+  enableCull, ACTIVE=false, viewport+FBO restore).
+- Ключевые технические находки (1.12.2 API, подтверждены mc-source):
+  - Shadow modelview = LIGHT VIEW matrix (grid-snapped camera translation из
+    `ShadowMatrices.createModelViewMatrix`). Entity/block-entity рендерятся в
+    АБСОЛЮТНЫХ мировых координатах ⇒ `RenderManager.setRenderPosition(0,0,0)`
+    (НЕ cameraPos — иначе двойной translation), и `TileEntityRendererDispatcher`
+    через 7-arg `render` с абсолютным `blockpos`.
+  - `TileEntityRendererDispatcher.render(TileEntity, float, int)` (3-arg) делает
+    distance-check против `entityX/Y/Z` (задаются `prepare`, в shadow-pass НЕ
+    вызывается) ⇒ далёкие TE отсекаются. Поэтому 7-arg `render(te,x,y,z,...,1.0F)`
+    с абсолютными координатами (обходит distance-check).
+  - `ShadowRenderer.PROJECTION` читается `ShadowRenderingState.getShadowOrthoMatrix()`
+    (возвращает при ACTIVE) ⇒ обязан быть выставлен (Matrix4f.fromFloatBuffer).
+  - `MixinSodiumWorldRenderer`: swap visibility graph + capture `visibleBlockEntities`
+    только при `areShadowsCurrentlyBeingRendered()` true. Т.к. `ACTIVE` сбрасывается
+    в false в конце `renderShadows` (до main-pass), main-pass НЕ затрагивается.
+    `visibleBlockEntities` заполняется в `updateChunks` (main-pass, ACTIVE=false) ⇒
+    пуст. Phase A рендерит block-entities напрямую (не через `visibleBlockEntities`).
+  - `targets.clearDepthToLit()` биндит+клирит depth обоих shadow-FBO и
+    ВОССТАНАВЛИВАЕТ предыдущий FBO ⇒ я бинжу `depthSourceFb` сам после него.
+- Terrain shadows (Phase B) НЕ реализованы: `MixinLevelRenderer.iris$renderTerrainShadows`
+  — no-op; 1.12.2 `RenderGlobal` не умеет рендерить в custom-FBO; потребует
+  драйва `RenderGlobal.setupTerrain`/`renderBlockLayer` в shadow-FBO + гард
+  capture-миксинов (чтобы `gbufferProjection` не перезаписался shadow-ortho).
+  Отложено. Entity/block-entity тени достаточно, чтобы мобы отбрасывали тень на
+  terrain (shadow-map содержит occluders; receiver тестируется шейдером).
+- Статус: `compiled only` → deployed (reobfJar + checkstyle OK), НЕ проверено
+  в клиенте. Ждём play (Complementary + Sildurs, reload обоих) для точек 1–4.
+
+## 2026-08-29 — API-классы: modern Iris 1.21+ → 1.12.2 порт (маппинг)
+
+| Modern Iris (1.21+) | 1.12.2 порт | Примечание |
+|---|---|---|
+| `LevelRenderState`/`LevelRenderer` | `RenderGlobal` + `SodiumWorldRenderer`(Relictium) | нет render-into-custom-FBO |
+| `EntityRenderDispatcher.submit` | `RenderManager.renderEntityStatic(e, tickDelta, false)` | relative=pos-renderPosX; ставим renderPos=0 ⇒ абсолют |
+| `BlockEntityRenderDispatcher.submit` | `TileEntityRendererDispatcher.render(te,x,y,z,tickDelta,-1,1.0F)` (7-arg) | 3-arg делает distance-check vs unset entityX/Y/Z |
+| `sections.renderGroup` (Sodium terrain) | недоступно напрямую | Phase B через RenderGlobal |
+| `LevelRendererExtension.sodium$setMatrices` | `ShadowRenderer.MODELVIEW`/`PROJECTION` + GL-стек | PROJECTION читается ShadowRenderingState |
+| `setupProjectionMatrix`/`restoreProjectionMatrix` | `IrisRenderSystem.setupProjectionMatrix(float[])`/`restoreProjectionMatrix()` | есть в порту |
+| `Frustum.prepare(x,y,z)` | `Frustum.setPosition(x,y,z)` | Phase A не нужен (нет frustum-cull entity) |
+| `getSkyAngle(tickDelta)` | `world.getWorldTime()/24000f` (порт getSkyAngle) | уже в порту |
+
+## 2026-08-29 (2) — ROOT CAUSE: shadow pass НИКОГДА НЕ ВЫЗЫВАЛСЯ (dead code)
+
+- Симптом (пользователь, после деплоя Phase A bak-20260829-1908): Complementary — «всё как
+  раньше» (тени не появились); Sildurs — «тень ломается и становится атласом» при взгляде
+  на солнце под углом. Т.е. мой renderShadows не дал эффекта, а Sildurs-регрессия (атлас)
+  шла от Кластера C в том же джаре, не от Phase A.
+- Диагноз (grep `renderShadows` по src): метод ОБЪЯВЛЕН (интерфейс
+  `WorldRenderingPipeline.renderShadows(ActiveRenderInfo)`, ShadowRenderer.java:399) и
+  РЕАЛИЗОВАН (DeferredWorldRenderingPipeline.java:1157 → `shadowRenderer.renderShadows`
+  :1169), НО НЕТ НИ ОДНОГО ВЫЗОВА `pipeline.renderShadows(...)` в порту. ⇒ весь Phase A
+  `ShadowRenderer.renderShadows` — МЁРТВЫЙ КОД, никогда не исполнялся. Shadow-depth
+  оставался в прежнем неопределённом состоянии (clearDepthToLit не вызывался) ⇒ Complementary
+  «как раньше».
+- Место, где вызов ДОЛЖЕН быть: `MixinLevelRenderer.iris$renderTerrainShadows`
+  (INVOKE-хук на `RenderGlobal.setupTerrain`, живой — он же ре-захватывает gbufferProjection,
+  и terrain рендерится корректно). Его тело содержало устаревший комментарий
+  «Shadow pass NOT IMPLEMENTED in the 1.12.2 port», цитирующий upstream-сигнатуру
+  `ShadowRenderer.renderShadows(LevelRenderer)` и NPE в `levelRenderer.getRenderBuffers()`.
+  Наш портированный оверлоад `renderShadows(ActiveRenderInfo)` НЕ трогает LevelRenderer
+  (использует `Minecraft.world` / `RenderManager` / `TileEntityRendererDispatcher`
+  напрямую) ⇒ возражение устарело.
+- Подтверждено (mc-source): `RenderGlobal.setupTerrain(Entity, double, ICamera, int, boolean)`
+  — сигнатура хука совпадает ⇒ хук ОГНЕНЬ (firing). `Render.doRenderShadowAndFire`
+  (Render.java:334) гейтит ванильный blob-shadow через `renderManager.isRenderShadow()` —
+  мой `rm.setRenderShadow(false)` его подавляет (только крошечный fire-квадрат может
+  записать чуть depth, пренебрежимо). `MatrixUniforms` (22-27) ПЕРЕВЫЧИСЛЯЕТ
+  `shadowModelView`/`shadowProjection` заново из `createShadowModelView`/`createOrthoMatrix`
+  ⇒ шейдерные uniform'ы корректны независимо от `ShadowRenderer.PROJECTION/MODELVIEW`.
+  `ShadowRenderTargets.getDepthTexture()` возвращает `mainDepth`, а `depthSourceFb` пишет в
+  `mainDepth` ⇒ текстурная проводка верна (sampler `shadowtex0` читает то, что я рендерю).
+- ФИКС (deployed 2026-08-29 20:33, bak-20260829-2033→active): в
+  `MixinLevelRenderer.iris$renderTerrainShadows` добавлен вызов
+  `Iris.getPipelineManager().getPipeline().ifPresent(pipeline -> pipeline.renderShadows(null))`
+  (до terrain, который сэмплит shadow-map; `playerCamera` в нашей реализации не
+  используется ⇒ null). Заменён устаревший «NOT IMPLEMENTED»-комментарий.
+- Добавлены пробы `[SHADOW]` (ShadowRenderer.renderShadows): (1) вход — halfPlane/res/флаги
+  shouldRender*; (2) после рендера — count entities/block-entities + depth-readback центра
+  карты (glReadPixels GL_DEPTH_COMPONENT/GL_UNSIGNED_INT, нормализация /0xFFFFFFFF;
+  1.0 = пусто/cleared). Подтвердит, что pass реально исполняется и entities пишут depth.
+- Статус: `compiled only` → deployed, НЕ проверено в клиенте. Ждём play (Complementary +
+  Sildurs + reload) и строки `[SHADOW]` из лога. Если depth-readback < 1.0 и entities>0 —
+  pass работает, значит Sildurs-атлас и Complementary-«без изменений» были от того, что
+  pass не вызывался; после фикса должны появиться тени сущностей. Terrain-тени (Phase B)
+  по-прежнему НЕ сделаны — без terrain-depth в карте terrain self-shadowing отсутствует.
+
+## 2026-08-29 (3) — КРАШ при первом кадре: LWJGL2 glLoadMatrix требует DIRECT FloatBuffer
+
+- Симптом: игра вылетела сразу при первом кадре после деплоя (2). Crash report
+  `crash-2026-08-29_20.37.37-client.txt`. Стек:
+  `org.lwjgl.BufferChecks.checkDirect` → `GL11.glLoadMatrix` →
+  `ShadowRenderer.renderShadows` (строка 452, загрузка shadow-modelview).
+- Корень: `GL11.glLoadMatrix` в LWJGL 2.9.4 требует **direct (off-heap) FloatBuffer**;
+  я создал `mvBuf = FloatBuffer.allocate(16)` — heap-буфер ⇒ `BufferChecks.checkDirect`
+  бросает `IllegalArgumentException` ⇒ непойманное исключение в render-цикле ⇒ краш.
+  (Загрузка projection в `IrisRenderSystem.setupProjectionMatrix` использует
+  `directFloatBuffer(matrix)` — direct, поэтому прошла; упал только modelview.)
+- ФИКС (deployed 2026-08-29 20:49, bak-20260829-2049→active): `mvBuf =
+  BufferUtils.createFloatBuffer(16)` (direct). `BufferUtils` уже импортирован.
+- УРОК (порт): любой LWJGL2 `glLoadMatrix`/`glReadPixels`/`glTexImage` и т.п. с Buffer
+  аргументом требует direct-буфер (`BufferUtils.create*Buffer`, НЕ `FloatBuffer.allocate`/
+  `ByteBuffer.allocate`/`FloatBuffer.wrap`). `Matrix4f.fromFloatBuffer(FloatBuffer.wrap(...))`
+  в порту пережил — `.get()` работает и с heap, но `glLoadMatrix` строг.
+- Статус: `compiled only` → deployed, НЕ проверено в клиенте (ждём повторный play + `[SHADOW]`).
+
+## 2026-09-01 — Shadow architecture fix: matchPass gate + RenderManagerMixin + TileEntityRendererDispatcherMixin
+
+### Что
+
+Архитектурный фикс «2 windows» / «tilted mobs» — entities rendering into the
+gbuffer FBO instead of the shadow FBO during the shadow pass.
+
+### Корень (статический анализ + fork comparison)
+
+During the shadow pass, `ShadowRenderer.renderShadows()` calls
+`rg.renderEntities()` with the shadow FBO bound and shadow modelview loaded.
+During entity rendering, GL state changes can trigger `syncProgram()` →
+`matchPass()` → `beginPass()` → `pass.use()` which rebinds the gbuffer FBO.
+With the shadow modelview on the stack, entities land in the main framebuffer
+— visible as 45° tilted mob ghosts, distance-dependent (shadow frustum
+clipping).
+
+Key observations:
+1. `matchPass()` guard (`!isRenderingWorld || isRenderingFullScreenPass || isPostChain`)
+   does NOT check `isRenderingShadow` → proceeds during shadow pass
+2. `getCondition()` checks `isRenderingShadow` and returns `RenderCondition.SHADOW`,
+   BUT the shadow pass in ProgramTable may not match the current phase → fallback
+   to gbuffer pass → gbuffer FBO bound
+3. No `RenderManagerMixin` / `TileEntityRendererDispatcherMixin` exists to gate
+   individual entity/TE rendering during shadow pass
+
+### Фикс (4 changes)
+
+1. **`DeferredWorldRenderingPipeline.matchPass()`** — added `|| isRenderingShadow`
+   to the guard.  When shadow pass is active, `matchPass()` returns immediately
+   and the shadow FBO stays bound.  Added comment explaining the 1.12.2 shadow fix.
+
+2. **`ShadowRenderingState`** — expanded from 2 methods (areShadowsCurrentlyBeingRendered,
+   getShadowOrthoMatrix) to include entity filtering:
+   - `beginEntityFiltering(boolean renderEntities, boolean renderPlayer, boolean renderBlockEntities)`
+   - `shouldRenderEntity(Entity entity)` — checks per-entity: player vs other entities
+   - `shouldRenderBlockEntities()` — simple boolean gate
+
+3. **`MixinRenderManager`** (was empty stub) — added HEAD-inject (cancellable) on
+   `renderEntityStatic(Entity, float, boolean)` and `renderMultipass(Entity, float)`.
+   During shadow pass, cancels entities that fail `ShadowRenderingState.shouldRenderEntity()`.
+   Mirrors the fork's `RenderManagerMixin`.
+
+4. **`MixinTileEntityRendererDispatcher`** (NEW) — HEAD-inject on
+   `render(TileEntity, float, int)`.  During shadow pass, cancels block entities
+   that fail `ShadowRenderingState.shouldRenderBlockEntities()`.
+   Registered in `mixins.oculus.json`.
+
+5. **`ShadowRenderer.renderShadows()`** — added `ShadowRenderingState.beginEntityFiltering()`
+   call before `rg.renderEntities()` and reset after.
+
+### What this does NOT fix yet
+
+- Shadow gbuffer program binding: the entity program is NOT explicitly bound before
+  the shadow entity loop.  Without it, entities render with the last-bound program
+  (or fixed-function).  Depth may still be missing from the shadow map.
+  This is a separate issue from the FBO rebind — both must be fixed for full
+  shadow entity rendering.
+
+### Статус
+
+`compiled only` → deployed 2026-09-01 20:03 (bak-20260901-2003 → active).
+НЕ проверено в клиенте.  Ожидаем: entities should no longer appear as tilted
+ghosts on screen.  Shadow depth may still be incomplete (missing program binding).

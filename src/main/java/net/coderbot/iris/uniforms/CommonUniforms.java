@@ -173,7 +173,7 @@ public final class CommonUniforms {
         }
     }
 
-    private static Vector3d getSkyColor() {
+    public static Vector3d getSkyColor() {
         if (client.world == null || client.getRenderViewEntity() == null) {
             return ZERO_VECTOR_3d;
         }

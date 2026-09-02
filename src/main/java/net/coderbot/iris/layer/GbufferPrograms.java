@@ -5,6 +5,8 @@ import net.coderbot.iris.gbuffer_overrides.matching.SpecialCondition;
 import net.coderbot.iris.gl.state.StateUpdateNotifiers;
 import net.coderbot.iris.pipeline.WorldRenderingPhase;
 import net.coderbot.iris.pipeline.WorldRenderingPipeline;
+import net.minecraft.client.renderer.GlStateManager;
+import net.minecraft.client.renderer.OpenGlHelper;
 
 public class GbufferPrograms {
     private static boolean entities;
@@ -27,6 +29,13 @@ public class GbufferPrograms {
         checkReentrancy();
         setPhase(WorldRenderingPhase.ENTITIES);
         entities = true;
+        // Entities assume default GL state (mc-source): blend OFF, active unit 0, depth on,
+        // cull on, standard depth/alpha funcs. A prior pass (shadow/composite/terrain) can leak
+        // an enabled additive blend (makes mobs glow) or a non-zero active unit (misbinds the
+        // atlas). Entity renderers never re-assert these. The entity path does NOT call
+        // Pass.use() (which would otherwise re-apply a leaked blend via restore()), so a reset
+        // placed here survives into the entity draw. Observed after shader reload (Cluster C).
+        resetEntityGlState();
     }
 
     public static void endEntities() {
@@ -57,6 +66,21 @@ public class GbufferPrograms {
         checkReentrancy();
         setPhase(WorldRenderingPhase.BLOCK_ENTITIES);
         blockEntities = true;
+        // Same GL-state reset as beginEntities(): block entities also assume default state and
+        // never re-assert it. See beginEntities() for the rationale.
+        resetEntityGlState();
+    }
+
+    // Reset GL state that entity / block-entity rendering assumes is at a default but a prior
+    // pass may have left non-default. Entity renderers never re-assert these (mc-source). A
+    // leaked additive blend makes entities glow; a non-zero active unit misbinds the atlas.
+    private static void resetEntityGlState() {
+        GlStateManager.disableBlend();
+        OpenGlHelper.setActiveTexture(OpenGlHelper.defaultTexUnit);
+        GlStateManager.enableDepth();
+        GlStateManager.enableCull();
+        GlStateManager.depthFunc(515);
+        GlStateManager.alphaFunc(516, 0.1F);
     }
 
     public static void endBlockEntities() {

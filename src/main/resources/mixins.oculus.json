@@ -13,6 +13,7 @@
     "MixinClientLanguage",
     "MixinDebugScreenOverlay",
     "MixinRenderManager",
+    "MixinTileEntityRendererDispatcher",
     "MixinFogRenderer",
     "MixinGlStateManager",
     "MixinGlStateManager_AmdCrashFix",

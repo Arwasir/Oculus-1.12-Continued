@@ -30,7 +30,8 @@ public abstract class MixinMultidrawChunkRenderBackend extends ChunkRenderShader
                     remap = false,
                     ordinal = 0))
     private GlVertexAttributeBinding[] iris$addAdditionalBindings(GlVertexAttributeBinding[] base) {
-        return BlockRenderingSettings.INSTANCE.shouldUseExtendedVertexFormat() ? ArrayUtils.addAll(base,
+        boolean ext = BlockRenderingSettings.INSTANCE.shouldUseExtendedVertexFormat();
+        return ext ? ArrayUtils.addAll(base,
                 new GlVertexAttributeBinding(IrisChunkShaderBindingPoints.NORMAL,
                         vertexFormat.getAttribute(IrisChunkMeshAttributes.NORMAL)),
                 new GlVertexAttributeBinding(IrisChunkShaderBindingPoints.TANGENT,

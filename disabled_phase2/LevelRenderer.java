@@ -32,7 +32,7 @@ public class LevelRenderer {
     public void renderEntity(Entity entity, double cameraX, double cameraY, double cameraZ, float tickDelta, PoseStack poseStack, MultiBufferSource bufferSource) {
     }
 
-    public void renderLevel(PoseStack poseStack, float partialTicks, long nanoTime, boolean renderBlockOutline, ActiveRenderInfo camera, GameRenderer gameRenderer, LightTexture lightTexture, Matrix4f projectionMatrix) {
+    public void renderLevel(PoseStack poseStack, float partialTicks, long nanoTime, boolean renderBlockOutline, ActiveRenderInfo camera, EntityRenderer gameRenderer, LightTexture lightTexture, Matrix4f projectionMatrix) {
     }
 
     public WorldClient getLevel() {

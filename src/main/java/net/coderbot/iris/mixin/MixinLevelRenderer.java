@@ -64,7 +64,10 @@ public class MixinLevelRenderer {
         Program.unbind();
 
         Iris.getPipelineManager().preparePipeline(Iris.getCurrentDimension());
-        Iris.getPipelineManager().getPipeline().ifPresent(pipeline -> pipeline.beginLevelRendering());
+        Iris.getPipelineManager().getPipeline().ifPresent(pipeline -> {
+            net.coderbot.iris.Probe.log("IrisRWP", "renderWorldPass -> beginLevelRendering, pipeline=" + pipeline.getClass().getSimpleName());
+            pipeline.beginLevelRendering();
+        });
     }
 
     @Unique
@@ -74,6 +77,13 @@ public class MixinLevelRenderer {
         GlStateManager.getFloat(GL11.GL_MODELVIEW_MATRIX, MODELVIEW_BUFFER);
         GlStateManager.getFloat(GL11.GL_PROJECTION_MATRIX, PROJECTION_BUFFER);
         CapturedRenderingState.INSTANCE.setGbufferModelView(Matrix4f.fromFloatBuffer(MODELVIEW_BUFFER));
+        CapturedRenderingState.INSTANCE.setGbufferProjection(Matrix4f.fromFloatBuffer(PROJECTION_BUFFER));
+    }
+
+    @Unique
+    private static void iris$captureProjectionOnly() {
+        PROJECTION_BUFFER.clear();
+        GlStateManager.getFloat(GL11.GL_PROJECTION_MATRIX, PROJECTION_BUFFER);
         CapturedRenderingState.INSTANCE.setGbufferProjection(Matrix4f.fromFloatBuffer(PROJECTION_BUFFER));
     }
 
@@ -99,19 +109,24 @@ public class MixinLevelRenderer {
         // The primary capture now happens in iris$beginLevelRender (before the horizon/sky draws, with
         // the sky-extended projection far*2.0); this hook re-captures with the restored projection so
         // gbufferProjection matches the terrain pass (renderBlockLayer at 1381).
-        iris$captureMatrices();
+        // 1.12.2 port fix: re-capture ONLY the projection here. The model-view matrix must
+        // stay the camera transform captured in iris$beginLevelRender (right after
+        // setupCameraTransform). Re-capturing the model-view at setupTerrain would pick up the
+        // sky matrix (renderSky does not restore GL_MODELVIEW) or the per-chunk matrix that
+        // Relictium installs during chunk drawing, which makes gbufferModelView the per-chunk
+        // matrix instead of the camera matrix and double-translates terrain onto the camera.
+        // gbufferProjection must still be refreshed because the sky pass extends the far plane
+        // (far*2.0) and it is restored (far*SQRT_2) before terrain.
+        iris$captureProjectionOnly();
 
-        // Shadow pass NOT IMPLEMENTED in the 1.12.2 port:
-        // - ShadowRenderer.renderShadows expects a LevelRenderer; the port's net.minecraft.client.renderer.LevelRenderer
-        //   stub only holds renderBuffers/frameId/clouds fields. getEntityRenderDispatcher() returns null, so
-        //   dispatcher.shouldRender() in renderEntities/renderPlayerEntity NPEs when the pack requests entity shadows.
-        // - levelRenderer.renderChunkLayer(...) and renderEntity(...) are no-ops: there is no sodium shadow terrain
-        //   path in this port, so the shadow atlas would stay empty even if the call were made.
-        // - Passing null here crashed at ShadowRenderer.java:467 (levelRenderer.getRenderBuffers()).
-        // The vanilla pipeline (sky/terrain/entities/composite) does not depend on the shadow pass; shadow
-        // uniforms simply keep their defaults. Re-enable once a real shadow terrain path exists.
-        // (This hook used to be dead in the port because it targeted renderWorld; it is alive now that it targets
-        // renderWorldPass — the crash #14 that surfaced on 08.04 was the first execution of this code path.)
+        // 1.12.2 shadow pass (Phase A): render entities + block entities into the shadow depth
+        // map from the light's point of view, BEFORE the main terrain pass samples it. The upstream
+        // ShadowRenderer.renderShadows(LevelRenderer) signature does not exist in this port; our
+        // ported overload takes ActiveRenderInfo and drives RenderManager / TileEntityRendererDispatcher
+        // directly, so the old "LevelRenderer stub NPE" objection no longer applies. Terrain shadows
+        // (Phase B) are still unimplemented — without terrain depth in the map, only entity/block-entity
+        // shadows will appear, and packs that rely on terrain self-shadowing may show limited effect.
+        Iris.getPipelineManager().getPipeline().ifPresent(pipeline -> pipeline.renderShadows(null));
     }
 
     @Inject(method = "renderWorldPass",

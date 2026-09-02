@@ -201,7 +201,12 @@ public class IrisRenderSystem {
 
     public static void readPixels(int x, int y, int width, int height, int format, int type, float[] pixels) {
         //// RenderSystem.assertThread(RenderSystem::isOnRenderThreadOrInit);
-        GL11.glReadPixels(x, y, width, height, format, type, directFloatBuffer(pixels));
+        // NB: directFloatBuffer() copies the array into a fresh direct buffer, so glReadPixels would
+        // write into that buffer and the caller's array would never be updated. Copy the result back.
+        FloatBuffer buf = directFloatBuffer(pixels);
+        GL11.glReadPixels(x, y, width, height, format, type, buf);
+        buf.rewind();
+        buf.get(pixels);
     }
 
     public static void bufferData(int target, float[] data, int usage) {

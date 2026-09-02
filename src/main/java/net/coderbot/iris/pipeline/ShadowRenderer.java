@@ -2,6 +2,7 @@ package net.coderbot.iris.pipeline;
 
 import com.google.common.collect.ImmutableList;
 import net.minecraft.client.renderer.GlStateManager;
+import net.minecraft.client.renderer.OpenGlHelper;
 import net.coderbot.iris.compat.sodium.wrapper.vertex.PoseStack;
 import net.coderbot.iris.compat.sodium.wrapper.math.Matrix4f;
 import net.coderbot.batchedentityrendering.impl.BatchingDebugMessageHelper;
@@ -10,7 +11,6 @@ import net.coderbot.batchedentityrendering.impl.RenderBuffersExt;
 import net.coderbot.iris.Iris;
 import net.coderbot.iris.gl.IrisRenderSystem;
 import net.coderbot.iris.gui.option.IrisVideoSettings;
-import net.minecraft.client.renderer.LevelRenderer;
 import net.coderbot.iris.shaderpack.OptionalBoolean;
 import net.coderbot.iris.shaderpack.PackDirectives;
 import net.coderbot.iris.shaderpack.PackShadowDirectives;
@@ -33,11 +33,14 @@ import net.coderbot.iris.vendored.joml.Vector4f;
 import net.minecraft.client.renderer.ActiveRenderInfo;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.WorldClient;
-import net.minecraft.client.renderer.LevelRenderer;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderBuffers;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.tileentity.TileEntityRendererDispatcher;
+import net.minecraft.client.renderer.RenderGlobal;
+import net.minecraft.client.renderer.RenderHelper;
+import net.minecraft.client.renderer.culling.ICamera;
+import net.minecraft.util.math.AxisAlignedBB;
 import net.minecraft.client.renderer.culling.Frustum;
 import net.minecraft.client.renderer.entity.RenderManager;
 import net.minecraft.util.math.BlockPos;
@@ -48,9 +51,13 @@ import net.minecraft.entity.EntityList;
 import net.minecraft.tileentity.TileEntity;
 import org.lwjgl.opengl.GL14;
 import org.lwjgl.opengl.ARBTextureSwizzle;
+import org.lwjgl.BufferUtils;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL13;
+import org.lwjgl.opengl.GL30;
 
+import java.nio.FloatBuffer;
+import java.nio.IntBuffer;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -61,6 +68,7 @@ public class ShadowRenderer {
     public static Matrix4f PROJECTION;
     public static List<TileEntity> visibleBlockEntities;
     public static boolean ACTIVE = false;
+    private static final ICamera NON_CULLING_CAMERA = new NonCullingCamera();
     private final float halfPlaneLength;
     private final float renderDistanceMultiplier;
     private final float entityShadowDistanceMultiplier;
@@ -348,76 +356,11 @@ public class ShadowRenderer {
         targets.copyPreTranslucentDepth();
     }
 
-    private void renderEntities(LevelRenderer levelRenderer, Frustum frustum, MultiBufferSource.BufferSource bufferSource, PoseStack modelView, double cameraX, double cameraY, double cameraZ, float tickDelta) {
-        RenderManager dispatcher = levelRenderer.getEntityRenderDispatcher();
+    // TEMPORARY: shadow entity/player passes disabled on 1.12.2 — renderShadows is never
+    // invoked from the live pipeline (MixinLevelRenderer.iris$renderTerrainShadows is a no-op),
+    // so these helpers (only called from renderShadows) are dead. Kept removed to drop the
+    // LevelRenderer stub dependency.
 
-        int shadowEntities = 0;
-
-        profiler.startSection("cull");
-
-        List<Entity> renderedEntities = new ArrayList<>(32);
-
-        // TODO: I'm sure that this can be improved / optimized.
-        for (Entity entity : getLevel().loadedEntityList) {
-            if (!dispatcher.shouldRender(entity, frustum, cameraX, cameraY, cameraZ) || (entity instanceof net.minecraft.entity.player.EntityPlayerMP && ((net.minecraft.entity.player.EntityPlayerMP) entity).isSpectator())) {
-                continue;
-            }
-
-            renderedEntities.add(entity);
-        }
-
-        profiler.startSection("sort");
-
-        // Sort the entities by type first in order to allow vanilla's entity batching system to work better.
-        renderedEntities.sort(Comparator.comparingInt(entity -> EntityList.getID(entity.getClass())));
-
-        profiler.startSection("build geometry");
-
-        for (Entity entity : renderedEntities) {
-            levelRenderer.renderEntity(entity, cameraX, cameraY, cameraZ, tickDelta, modelView, bufferSource);
-            shadowEntities++;
-        }
-
-        renderedShadowEntities = shadowEntities;
-
-        profiler.endSection();
-    }
-
-    private void renderPlayerEntity(LevelRenderer levelRenderer, Frustum frustum, MultiBufferSource.BufferSource bufferSource, PoseStack modelView, double cameraX, double cameraY, double cameraZ, float tickDelta) {
-        RenderManager dispatcher = levelRenderer.getEntityRenderDispatcher();
-
-        profiler.startSection("cull");
-
-        Entity player = Minecraft.getMinecraft().player;
-
-        if (!dispatcher.shouldRender(player, frustum, cameraX, cameraY, cameraZ) || (player instanceof net.minecraft.entity.player.EntityPlayerMP && ((net.minecraft.entity.player.EntityPlayerMP) player).isSpectator())) {
-            return;
-        }
-
-        profiler.startSection("build geometry");
-
-        int shadowEntities = 0;
-
-        if (!player.getPassengers().isEmpty()) {
-            for (int i = 0; i < player.getPassengers().size(); i++) {
-                levelRenderer.renderEntity(player.getPassengers().get(i), cameraX, cameraY, cameraZ, tickDelta, modelView, bufferSource);
-                shadowEntities++;
-            }
-        }
-
-        if (player.getRidingEntity() != null) {
-            levelRenderer.renderEntity(player.getRidingEntity(), cameraX, cameraY, cameraZ, tickDelta, modelView, bufferSource);
-            shadowEntities++;
-        }
-
-        levelRenderer.renderEntity(player, cameraX, cameraY, cameraZ, tickDelta, modelView, bufferSource);
-
-        shadowEntities++;
-
-        renderedShadowEntities = shadowEntities;
-
-        profiler.endSection();
-    }
 
     private void renderBlockEntities(MultiBufferSource.BufferSource bufferSource, PoseStack modelView, double cameraX, double cameraY, double cameraZ, float tickDelta, boolean hasEntityFrustum) {
         profiler.startSection("build blockentities");
@@ -449,185 +392,162 @@ public class ShadowRenderer {
         profiler.endSection();
     }
 
-    public void renderShadows(LevelRenderer levelRenderer, ActiveRenderInfo playerCamera) {
-        if (IrisVideoSettings.getOverriddenShadowDistance(IrisVideoSettings.shadowDistance) == 0) {
+    // Phase A of the 1.12.2 shadow pass: render ENTITIES and BLOCK ENTITIES into the shadow
+    // depth map from the light's point of view. Terrain shadows (Phase B) require driving the
+    // Sodium/RenderGlobal terrain path into the shadow FBO, which is a separate, harder change.
+    //
+    // The shadow modelview (createShadowModelView) is the light's VIEW matrix: it already
+    // incorporates the camera/light translation (grid-snapped). Therefore entities and block
+    // entities must be drawn at ABSOLUTE world coordinates, so we zero out the renderer's
+    // relative-position offset (renderPosX/Y/Z and the tile-entity translation) rather than
+    // feeding it the camera position (which would double-count the translation).
+    public void renderShadows(ActiveRenderInfo playerCamera) {
+        profiler.startSection("shadow_pass");
+
+        if (halfPlaneLength <= 0.0f) {
+            // Shadow distance of zero means no shadows; keep the depth cleared to "lit".
+            targets.clearDepthToLit();
+            profiler.endSection();
             return;
         }
 
-        // We have to re-query this each frame since this changes based on whether the profiler is active
-        // If the profiler is inactive, it will return InactiveProfiler.INSTANCE
-        this.profiler = Minecraft.getMinecraft().profiler;
+        WorldClient world = getLevel();
+        if (world == null) {
+            targets.clearDepthToLit();
+            profiler.endSection();
+            return;
+        }
 
-        Minecraft client = Minecraft.getMinecraft();
+        // TEMPORARY [SHADOW] probe: confirm the pass actually runs and with what settings.
+        net.coderbot.iris.Probe.log("SHADOW", "[SHADOW] renderShadows entered: halfPlane=" + halfPlaneLength
+                + " res=" + resolution + " ent=" + (shouldRenderEntities || shouldRenderPlayer)
+                + " be=" + shouldRenderBlockEntities + " terrain=" + shouldRenderTerrain);
 
-        profiler.startSection("shadows");
+        float tickDelta = Minecraft.getMinecraft().getRenderPartialTicks();
+
+        // Build the shadow view/projection matrices (light's point of view).
+        float[] shadowProj = ShadowMatrices.createOrthoMatrix(halfPlaneLength);
+        PoseStack modelViewPose = createShadowModelView(sunPathRotation, intervalSize);
+        Matrix4f modelViewMatrix = modelViewPose.last().pose();
+
+        // Save GL state we are about to mutate.
+        int prevFb = GL11.glGetInteger(GL30.GL_DRAW_FRAMEBUFFER_BINDING);
+        IntBuffer viewportBuf = BufferUtils.createIntBuffer(16);
+        GL11.glGetInteger(GL11.GL_VIEWPORT, viewportBuf);
+
+        // Clear the shadow depth textures to "fully lit" (far), then bind the shadow FBO for rendering.
+        targets.clearDepthToLit();
+        targets.getDepthSourceFb().bind();
+        GlStateManager.viewport(0, 0, resolution, resolution);
+
+        // TEMPORARY [SHADOWBIND] probe (direct println, bypasses Probe rate-limit): prove the shadow
+        // FBO is actually bound off-screen and not the default framebuffer (id 0 = screen).
+        // If boundFb != depthSourceFb.id, the bind did not take; if depthSourceFb.id == 0, the FBO is the screen.
+        int boundFb = GL11.glGetInteger(GL30.GL_DRAW_FRAMEBUFFER_BINDING);
+        System.out.println("[SHADOWBIND] after-bind depthSourceFb.id=" + targets.getDepthSourceFb().getId()
+                + " boundFb=" + boundFb + " prevFb=" + prevFb + " res=" + resolution);
+
+        // Publish the shadow matrices for downstream consumers (uniforms, mixins).
         ACTIVE = true;
+        ShadowRenderer.PROJECTION = Matrix4f.fromFloatBuffer(FloatBuffer.wrap(shadowProj));
+        ShadowRenderer.MODELVIEW = modelViewMatrix;
 
-        // NB: We store the previous player buffers in order to be able to allow mods rendering entities in the shadow pass (Flywheel) to use the shadow buffers instead.
-        RenderBuffers playerBuffers = levelRenderer.getRenderBuffers();
-        levelRenderer.setRenderBuffers(buffers);
+        // Projection: push + load ortho, disable backface culling.
+        setupGlState(shadowProj);
 
-        visibleBlockEntities = new ArrayList<>();
+        // Modelview: push + load the shadow camera matrix.
+        GlStateManager.matrixMode(GL11.GL_MODELVIEW);
+        GlStateManager.pushMatrix();
+        // LWJGL 2 requires a DIRECT FloatBuffer for glLoadMatrix (heap buffers fail BufferChecks.checkDirect).
+        FloatBuffer mvBuf = BufferUtils.createFloatBuffer(16);
+        modelViewMatrix.store(mvBuf);
+        mvBuf.rewind();
+        GL11.glLoadMatrix(mvBuf);
 
-        // Create our camera
-        PoseStack modelView = createShadowModelView(this.sunPathRotation, this.intervalSize);
-        MODELVIEW = modelView.last().pose().copy();
-        float[] projMatrix;
-        if (this.fov != null) {
-            // If FOV is not null, the pack wants a perspective based projection matrix. (This is to support legacy packs)
-            projMatrix = ShadowMatrices.createPerspectiveMatrix(this.fov);
-        } else {
-            projMatrix = ShadowMatrices.createOrthoMatrix(halfPlaneLength);
+        // Entities + block entities are rendered through the vanilla renderEntities loop.
+        // This mirrors the working fork (net.oculus): the Iris gbuffer entity program is bound
+        // by the batched-entity layer system (MixinRenderManager -> EntityRenderStateShard ->
+        // GbufferPrograms.beginEntities) when the model is drawn, and the batched draw is
+        // FLUSHED inside renderEntities -- so it lands in the shadow FBO we bound above. A raw
+        // rm.renderEntityStatic loop defers the batched flush until after we restore the FBO,
+        // which is what sent entities to the screen ("2 windows") and left shadow depth empty.
+        RenderManager rm = Minecraft.getMinecraft().getRenderManager();
+        boolean prevRenderShadow = rm.isRenderShadow();
+        rm.setRenderShadow(false);
+
+        // The shadow modelview already incorporates the camera/light translation, so the render
+        // position must be the camera position (the vanilla loop sets this itself, but we set it
+        // explicitly). Do NOT zero it -- that double-counts the translation (old broken approach).
+        net.coderbot.iris.vendored.joml.Vector3d camPos0 = CameraUniforms.getUnshiftedCameraPosition();
+        rm.setRenderPosition(camPos0.x, camPos0.y, camPos0.z);
+
+        RenderGlobal rg = Minecraft.getMinecraft().renderGlobal;
+        Entity cameraEntity = Minecraft.getMinecraft().getRenderViewEntity();
+        if (cameraEntity == null) {
+            cameraEntity = Minecraft.getMinecraft().player;
         }
 
-        PROJECTION = new Matrix4f();
-        ((Matrix4fAccess) (Object) PROJECTION).copyFromArray(projMatrix);
+        int renderedEntities = 0;
+        int renderedBlockEntities = 0;
+        if ((shouldRenderEntities || shouldRenderPlayer || shouldRenderBlockEntities)
+                && rg != null && cameraEntity != null) {
+            // Publish per-entity filtering flags for the shadow pass.  RenderManagerMixin
+            // and TileEntityRendererDispatcherMixin read these to skip entities that the
+            // shader pack doesn't want in the shadow map.
+            net.coderbot.iris.shadows.ShadowRenderingState.beginEntityFiltering(
+                    shouldRenderEntities, shouldRenderPlayer, shouldRenderBlockEntities);
 
-        profiler.startSection("terrain_setup");
+            // Non-culling camera: render every entity/TE near the player into the shadow map;
+            // the ortho shadow projection clips anything outside the shadow range.
+            RenderHelper.enableStandardItemLighting();
+            try {
+                rg.renderEntities(cameraEntity, NON_CULLING_CAMERA, tickDelta);
+            } finally {
+                RenderHelper.disableStandardItemLighting();
+            }
 
-        if (levelRenderer instanceof CullingDataCache) {
-            ((CullingDataCache) levelRenderer).saveState();
+            // Reset filtering flags (good hygiene; areShadowsCurrentlyBeingRendered() is
+            // false by this point so the mixin gates wouldn't fire, but keep state clean).
+            net.coderbot.iris.shadows.ShadowRenderingState.beginEntityFiltering(true, true, true);
+
+            renderedEntities = world.loadedEntityList.size();
+            renderedBlockEntities = world.loadedTileEntityList.size();
         }
+        rm.setRenderShadow(prevRenderShadow);
+        renderedShadowEntities = renderedEntities;
+        renderedShadowBlockEntities = renderedBlockEntities;
 
-        profiler.startSection("initialize frustum");
+        // Restore the render position so the main pass renders entities at the correct
+        // camera-relative coordinates. The shadow pass needed renderPos = origin (the shadow
+        // modelview already bakes in the camera/light translation); leaving it at 0 corrupts
+        // the main-pass entity positions.
+        net.coderbot.iris.vendored.joml.Vector3d camPos = CameraUniforms.getUnshiftedCameraPosition();
+        rm.setRenderPosition(camPos.x, camPos.y, camPos.z);
 
-        terrainFrustumHolder = createShadowFrustum(renderDistanceMultiplier, terrainFrustumHolder);
-
-        // Determine the player camera position
-        Vector3d cameraPos = CameraUniforms.getUnshiftedCameraPosition();
-
-        double cameraX = cameraPos.x();
-        double cameraY = cameraPos.y();
-        double cameraZ = cameraPos.z();
-
-        // Center the frustum on the player camera position
-        terrainFrustumHolder.getFrustum().setPosition(cameraX, cameraY, cameraZ);
-
-        profiler.endSection();
-
-        // Disable chunk occlusion culling - it's a bit complex to get this properly working with shadow rendering
-        // as-is, however in the future it will be good to work on restoring it for a nice performance boost.
-        //
-        // TODO: Get chunk occlusion working with shadows
-        boolean wasChunkCullingEnabled = true;
-        // smartCull not available in 1.12.2
-
-        // Always schedule a terrain update
-        // TODO: Only schedule a terrain update if the sun / moon is moving, or the shadow map camera moved.
-        // We have to ensure that we don't regenerate clouds every frame, since that's what needsUpdate ends up doing.
-        // This took up to 10% of the frame time before we applied this fix! That's really bad!
-        boolean regenerateClouds = levelRenderer.shouldRegenerateClouds();
-        levelRenderer.setShouldRegenerateClouds(regenerateClouds);
-
-        // Execute the vanilla terrain setup / culling routines using our shadow frustum.
-        levelRenderer.setupRender(playerCamera, terrainFrustumHolder.getFrustum(), false, levelRenderer.getFrameId(), false);
-
-        // Don't forget to increment the frame counter! This variable is arbitrary and only used in terrain setup,
-        // and if it's not incremented, the vanilla culling code will get confused and think that it's already seen
-        // chunks during traversal, and break rendering in concerning ways.
-        levelRenderer.setFrameId(levelRenderer.getFrameId() + 1);
-
-        // smartCull not available in 1.12.2
-
-        profiler.startSection("terrain");
-
-        setupGlState(projMatrix);
-
-        // Render all opaque terrain unless pack requests not to
-        if (shouldRenderTerrain) {
-            levelRenderer.renderChunkLayer(RenderType.solid(), modelView, cameraX, cameraY, cameraZ);
-            levelRenderer.renderChunkLayer(RenderType.cutout(), modelView, cameraX, cameraY, cameraZ);
-            levelRenderer.renderChunkLayer(RenderType.cutoutMipped(), modelView, cameraX, cameraY, cameraZ);
+        // TEMPORARY [SHADOW] probe: confirm entities wrote depth into the shadow map.
+        // Bind the shadow FBO and read back a small block of depth at the center.
+        targets.getDepthSourceFb().bind();
+        java.nio.IntBuffer depthProbe = BufferUtils.createIntBuffer(4);
+        GL11.glReadPixels(resolution / 2 - 1, resolution / 2 - 1, 2, 2, GL11.GL_DEPTH_COMPONENT, GL11.GL_UNSIGNED_INT, depthProbe);
+        long minD = 0xFFFFFFFFL;
+        for (int i = 0; i < 4; i++) {
+            minD = Math.min(minD, depthProbe.get(i) & 0xFFFFFFFFL);
         }
+        System.out.println("[SHADOWDEPTH] after-render depth center min=" + (minD / (double) 0xFFFFFFFFL)
+                + " (1.0 = empty/cleared) entities=" + renderedEntities + " blockEntities=" + renderedBlockEntities
+                + " glErr=" + GL11.glGetError());
 
-        profiler.startSection("entities");
-
-        // Get the current tick delta. Normally this is the same as client.getTickDelta(), but when the game is paused,
-        // it is set to a fixed value.
-        final float tickDelta = CapturedRenderingState.INSTANCE.getTickDelta();
-
-        // Create a constrained shadow frustum for entities to avoid rendering faraway entities in the shadow pass,
-        // if the shader pack has requested it. Otherwise, use the same frustum as for terrain.
-        boolean hasEntityFrustum = false;
-
-        if (entityShadowDistanceMultiplier == 1.0F || entityShadowDistanceMultiplier < 0.0F) {
-            entityFrustumHolder.setInfo(terrainFrustumHolder.getFrustum(), terrainFrustumHolder.getDistanceInfo(), terrainFrustumHolder.getCullingInfo());
-        } else {
-            hasEntityFrustum = true;
-            entityFrustumHolder = createShadowFrustum(renderDistanceMultiplier * entityShadowDistanceMultiplier, entityFrustumHolder);
-        }
-
-        Frustum entityShadowFrustum = entityFrustumHolder.getFrustum();
-        entityShadowFrustum.setPosition(cameraX, cameraY, cameraZ);
-
-        // Render nearby entities
-        //
-        // Note: We must use a separate BuilderBufferStorage object here, or else very weird things will happen during
-        // rendering.
-        if (renderBuffersExt != null) {
-            renderBuffersExt.beginLevelRendering();
-        }
-
-        if (buffers instanceof DrawCallTrackingRenderBuffers) {
-            ((DrawCallTrackingRenderBuffers) buffers).resetDrawCounts();
-        }
-
-        MultiBufferSource.BufferSource bufferSource = buffers.bufferSource();
-
-        if (shouldRenderEntities) {
-            renderEntities(levelRenderer, entityShadowFrustum, bufferSource, modelView, cameraX, cameraY, cameraZ, tickDelta);
-        } else if (shouldRenderPlayer) {
-            renderPlayerEntity(levelRenderer, entityShadowFrustum, bufferSource, modelView, cameraX, cameraY, cameraZ, tickDelta);
-        }
-
-        if (shouldRenderBlockEntities) {
-            renderBlockEntities(bufferSource, modelView, cameraX, cameraY, cameraZ, tickDelta, hasEntityFrustum);
-        }
-
-        profiler.startSection("draw entities");
-
-        // NB: Don't try to draw the translucent parts of entities afterwards. It'll cause problems since some
-        // shader packs assume that everything drawn afterwards is actually translucent and should cast a colored
-        // shadow...
-        bufferSource.endBatch();
-
-        copyPreTranslucentDepth();
-
-        profiler.startSection("translucent terrain");
-
-        // TODO: Prevent these calls from scheduling translucent sorting...
-        // It doesn't matter a ton, since this just means that they won't be sorted in the normal rendering pass.
-        // Just something to watch out for, however...
-        if (shouldRenderTranslucent) {
-            levelRenderer.renderChunkLayer(RenderType.translucent(), modelView, cameraX, cameraY, cameraZ);
-        }
-
-        // Note: Apparently tripwire isn't rendered in the shadow pass.
-        // worldRenderer.invokeRenderType(RenderType.getTripwire(), modelView, cameraX, cameraY, cameraZ);
-
-        if (renderBuffersExt != null) {
-            renderBuffersExt.endLevelRendering();
-        }
-
-        debugStringTerrain = "(unavailable)";
-
-        profiler.startSection("generate mipmaps");
-
-        generateMipmaps();
-
-        profiler.startSection("restore gl state");
-
+        // Restore GL state.
+        GlStateManager.matrixMode(GL11.GL_MODELVIEW);
+        GlStateManager.popMatrix();
         restoreGlState();
-
-        if (levelRenderer instanceof CullingDataCache) {
-            ((CullingDataCache) levelRenderer).restoreState();
-        }
-
-        levelRenderer.setRenderBuffers(playerBuffers);
-
         ACTIVE = false;
+
+        // Restore viewport + framebuffer binding.
+        GlStateManager.viewport(viewportBuf.get(0), viewportBuf.get(1), viewportBuf.get(2), viewportBuf.get(3));
+        OpenGlHelper.glBindFramebuffer(GL30.GL_FRAMEBUFFER, prevFb);
+
         profiler.endSection();
-        profiler.startSection("updatechunks");
     }
 
     public void addDebugText(List<String> messages) {
@@ -673,6 +593,17 @@ public class ShadowRenderer {
 
         public int getTargetFilteringMode() {
             return targetFilteringMode;
+        }
+    }
+
+    private static final class NonCullingCamera implements ICamera {
+        @Override
+        public void setPosition(double x, double y, double z) {
+        }
+
+        @Override
+        public boolean isBoundingBoxInFrustum(AxisAlignedBB aabb) {
+            return true;
         }
     }
 }

@@ -29,6 +29,7 @@ public class MixinGui {
 
     @Inject(method = "render", at = @At("HEAD"), cancellable = true)
     public void iris$handleHudHidingScreens(PoseStack poseStack, float tickDelta, CallbackInfo ci) {
+        net.coderbot.iris.Probe.log("IrisGUI", "gui render HEAD, fbo=" + org.lwjgl.opengl.GL11.glGetInteger(org.lwjgl.opengl.GL30.GL_FRAMEBUFFER_BINDING));
         GuiScreen screen = this.minecraft.currentScreen;
 
         if (screen instanceof HudHideable) {
