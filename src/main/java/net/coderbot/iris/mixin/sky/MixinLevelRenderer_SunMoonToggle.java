@@ -11,16 +11,17 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.Slice;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
  * Allows pipelines to disable the sun, moon, or both.
  * <p>
- * 1.12.2 port: targets RenderGlobal.renderSky(float, int), clears the Tessellator buffer
- * before sun/moon draw calls so the empty buffer skips the draw.
- * Note: SUN_TEXTURES and MOON_PHASES_TEXTURES are the field names in 1.12.2
- * (not SUN_LOCATION/MOON_LOCATION as in 1.16+).
+ * 1.12.2 port: targets RenderGlobal.renderSky(float, int).
+ * There are exactly 3 tessellator.draw() calls in renderSky:
+ *   ordinal 0 = sunrise/sunset fan
+ *   ordinal 1 = sun quad  (after SUN_TEXTURES)
+ *   ordinal 2 = moon quad (after MOON_PHASES_TEXTURES)
+ * We inject before ordinal 1 (sun) and ordinal 2 (moon).
  */
 @Mixin(RenderGlobal.class)
 public class MixinLevelRenderer_SunMoonToggle {
@@ -34,13 +35,8 @@ public class MixinLevelRenderer_SunMoonToggle {
 
     @Inject(method = "renderSky",
             at = @At(value = "INVOKE",
-                    target = "Lnet/minecraft/client/renderer/Tessellator;draw()V"),
-            slice = @Slice(
-                    from = @At(value = "FIELD",
-                            target = "Lnet/minecraft/client/renderer/RenderGlobal;SUN_TEXTURES:Lnet/minecraft/util/ResourceLocation;"),
-                    to = @At(value = "FIELD",
-                            target = "Lnet/minecraft/client/renderer/RenderGlobal;MOON_PHASES_TEXTURES:Lnet/minecraft/util/ResourceLocation;")),
-            allow = 1)
+                    target = "Lnet/minecraft/client/renderer/Tessellator;draw()V",
+                    ordinal = 1))
     private void iris$beforeDrawSun(CallbackInfo ci) {
         if (!Iris.getPipelineManager().getPipeline().map(WorldRenderingPipeline::shouldRenderSun).orElse(true)) {
             iris$emptyBuilder();
@@ -49,11 +45,8 @@ public class MixinLevelRenderer_SunMoonToggle {
 
     @Inject(method = "renderSky",
             at = @At(value = "INVOKE",
-                    target = "Lnet/minecraft/client/renderer/Tessellator;draw()V"),
-            slice = @Slice(
-                    from = @At(value = "FIELD",
-                            target = "Lnet/minecraft/client/renderer/RenderGlobal;MOON_PHASES_TEXTURES:Lnet/minecraft/util/ResourceLocation;")),
-            allow = 1)
+                    target = "Lnet/minecraft/client/renderer/Tessellator;draw()V",
+                    ordinal = 2))
     private void iris$beforeDrawMoon(CallbackInfo ci) {
         if (!Iris.getPipelineManager().getPipeline().map(WorldRenderingPipeline::shouldRenderMoon).orElse(true)) {
             iris$emptyBuilder();
