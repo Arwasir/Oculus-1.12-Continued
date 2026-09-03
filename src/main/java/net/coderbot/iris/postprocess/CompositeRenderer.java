@@ -6,6 +6,8 @@ import com.google.common.collect.ImmutableSet;
 import net.minecraft.client.renderer.GlStateManager;
 import it.unimi.dsi.fastutil.objects.Object2ObjectMap;
 import net.coderbot.iris.gl.IrisRenderSystem;
+import net.coderbot.iris.gl.blending.BlendModeOverride;
+import net.coderbot.iris.gl.blending.BlendModeStorage;
 import net.coderbot.iris.gl.framebuffer.GlFramebuffer;
 import net.coderbot.iris.gl.program.*;
 import net.coderbot.iris.gl.sampler.SamplerLimits;
@@ -222,6 +224,13 @@ public class CompositeRenderer {
                 }
             }
 
+            // Per-pass state setup (matches upstream Iris): restore the saved blend state,
+            // then disable blend. Without this, stale blend state from a previous composite
+            // pass or from the terrain pass carries into the next composite pass, causing
+            // GL_INVALID_OPERATION (1282) on every frame.
+            BlendModeStorage.restoreBlend();
+            GlStateManager.disableBlend();
+
             float scaledWidth = renderPass.viewWidth * renderPass.viewportScale;
             float scaledHeight = renderPass.viewHeight * renderPass.viewportScale;
             GlStateManager.viewport(0, 0, (int) scaledWidth, (int) scaledHeight);
@@ -230,6 +239,9 @@ public class CompositeRenderer {
             renderPass.program.use();
 
             FullScreenQuadRenderer.INSTANCE.renderQuad();
+
+            // Per-pass state teardown: restore blend state after each draw.
+            BlendModeOverride.restore();
         }
 
         FullScreenQuadRenderer.end();

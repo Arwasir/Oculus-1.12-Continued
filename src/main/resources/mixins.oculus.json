@@ -40,6 +40,7 @@
     "sky.MixinClientLevelData_DisableVoidPlane",
     "sky.MixinOptions_CloudsOverride",
     "sky.MixinLevelRenderer_SunMoonToggle",
+    "MixinTweakFarPlane",
     "statelisteners.BooleanStateAccessor",
     "statelisteners.MixinGlStateManager",
     "texture.AnimationMetadataSectionAccessor",

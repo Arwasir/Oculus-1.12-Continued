@@ -815,6 +815,19 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
         // Destroy the color space converter (program + FBO + texture).
         // Without this, GL resources leak across shader reloads → crash after ~6 reloads.
         colorSpaceConverter.destroy();
+
+        // Reset GL state to prevent stale handles from persisting after pipeline teardown.
+        // Without this, the deleted program handles remain bound (GL_CURRENT_PROGRAM) and
+        // deleted textures remain on texture units → GL_INVALID_OPERATION cascade on first
+        // frame of the new pipeline, causing bloom corruption, entity texture bleeding, etc.
+        net.coderbot.iris.gl.program.Program.unbind();
+        for (int i = 0; i < 16; i++) {
+            org.lwjgl.opengl.GL13.glActiveTexture(org.lwjgl.opengl.GL13.GL_TEXTURE0 + i);
+            org.lwjgl.opengl.GL11.glBindTexture(org.lwjgl.opengl.GL11.GL_TEXTURE_2D, 0);
+        }
+        org.lwjgl.opengl.GL13.glActiveTexture(org.lwjgl.opengl.GL13.GL_TEXTURE0);
+        org.lwjgl.opengl.GL11.glDisable(GL11.GL_BLEND);
+        org.lwjgl.opengl.GL11.glDisable(GL11.GL_ALPHA_TEST);
     }
 
     private void prepareRenderTargets() {
