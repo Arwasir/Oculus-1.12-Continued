@@ -791,3 +791,41 @@ upstream `SHADER_STORAGE`-бита, FBO/drawBuffers mismatch (`[TERRAIN FB]` ч�
 `compiled only` → deployed 2026-09-05 01:02 (bak-20260905-0102, commit 63c320f9f).
 НЕ проверено в клиенте. Ждём: `[CHUNKLOC]` locations по SOLID vs TRANSLUCENT (+ всё
 прежнее: after-terrain ридбэки, `[COMPPASS]` sweep, `[SHADOWCFG]`).
+
+## 2026-09-05 — CHUNKLOC verdict: locations valid everywhere, split sharpens
+
+### Находка (источник: log-probe сессии 01:03–01:06, 3 пака: Reimagined/Sildur/BSL)
+
+- `[CHUNKLOC]`: terrain mvLoc 11/12 (Compl) · 4/5 (Sildur) · 9/10 (BSL), water valid
+  везде; shadow `-1/-1` везде (ожидаемо: Phase B не реализован, entities идут своим
+  путём). Location-theory: `DEAD`.
+- After-terrain: SOLID чёрный + depth пуст на ВСЕХ паках; TRANSLUCENT пишет цвет и
+  depth на всех (вода видна: Sildur `0.0,0.5,1.0,0.4`). Non-black SOLID-сэмплы
+  (Compl `0.16–0.21`, BSL `0.046`) — это небо под террейном (глубина всё равно 0),
+  не terrain. Ветка "composite портит данные": `DEAD` повторно.
+- `[COMPOSITE]` чист на Compl/Sildur, `1282` только на BSL; `[COMPPASS]` sweep честно
+  показывает только `0:1281` steady (+`0:1282` вокруг релоадов). Ошибка композита —
+  pack-specific, отдельная от terrain.
+- Grey-текстуры на BSL тоже → downstream пустой depth (outline/selectroot по depth),
+  не баг пака. Ревизит после terrain.
+- LWJGL2-заметка (вопрос пользователя): `glGetInteger/glIsEnabled/glGetBoolean` живут
+  ТОЛЬКО в `GL11` (GL 1.1 entry points); `GL20/GL30`-классы содержат лишь функции,
+  введённые в этих версиях. Смешанный стиль `GL11.glGetInteger(GL20.X)` — требование
+  2.9.4, не привычка.
+
+## 2026-09-05 — [SOLIDSTATE] + [SKYMOON] slice (bak-20260905-0112, commit 0e9e5242f)
+
+### Что сделано (`compiled only`, `unverified` в клиенте)
+
+1. `IrisChunkProgram.setup`: TEMPORARY `[SOLIDSTATE]` (имя программы + depthTest/func/
+   mask, cull, frontFace, scissor, blend, alphaTest; троттлинг ~3s — 8 sync-поинтов).
+   Kill: сплит состояния SOLID vs TRANSLUCENT = корень; идентичность = discard/
+   attribute/VBO-подозреваемые дальше.
+2. SunMoonToggle: `[SKYMOON]` отдельный тег (общее 5s-окно давало солнцу выигрывать
+   каждый общий кадр). Заодно отвечает, применяется ли вообще ordinal-2 redirect.
+
+### Статус
+
+`compiled only` → deployed 2026-09-05 01:12 (bak-20260905-0112 → active).
+НЕ проверено в клиенте. Ждём: `[SOLIDSTATE]` по SOLID vs TRANSLUCENT, `[SKYMOON]`,
+after-terrain ридбэки.

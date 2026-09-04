@@ -22,6 +22,9 @@ public class IrisChunkProgram extends ChunkProgram {
     private final int uNormalMatrix;
     // TEMPORARY [SOLIDSTATE] probe throttle. Listed in docs/agent-handoff.md cleanup.
     private static int solidStateCounter = 0;
+    // Change-detection: log every distinct per-program state (guarantees each program
+    // appears at least once since the name prefixes the key), then stay silent.
+    private static String lastSolidStateKey = "";
     private final ResourceLocation programName;
 
     @Nullable
@@ -58,8 +61,9 @@ public class IrisChunkProgram extends ChunkProgram {
         // program at bind time. Kills the depth/cull/scissor/alpha fork either way: SOLID
         // draws execute but rasterize nothing while TRANSLUCENT works with (allegedly) the
         // same matrices — any state difference here IS the root; identical state points at
-        // discard/attribute/VBO suspects instead. Heavily throttled: 8 glGetInteger/booleans
-        // are sync points (perf lesson 2026-09-02), so this runs ~every 3s total, not per pass.
+        // discard/attribute/VBO suspects instead. Heavily throttled: glGet* calls are sync
+        // points (perf lesson 2026-09-02), so reads run ~every 3s; change-detection logging
+        // guarantees every program is still captured at least once.
         if ((solidStateCounter++ % 180) == 0) {
             boolean depthTest = org.lwjgl.opengl.GL11.glIsEnabled(org.lwjgl.opengl.GL11.GL_DEPTH_TEST);
             int depthFunc = org.lwjgl.opengl.GL11.glGetInteger(org.lwjgl.opengl.GL11.GL_DEPTH_FUNC);
@@ -69,10 +73,19 @@ public class IrisChunkProgram extends ChunkProgram {
             boolean scissor = org.lwjgl.opengl.GL11.glIsEnabled(org.lwjgl.opengl.GL11.GL_SCISSOR_TEST);
             boolean blend = org.lwjgl.opengl.GL11.glIsEnabled(org.lwjgl.opengl.GL11.GL_BLEND);
             boolean alphaTest = org.lwjgl.opengl.GL11.glIsEnabled(org.lwjgl.opengl.GL11.GL_ALPHA_TEST);
-            net.coderbot.iris.Probe.log("SOLIDSTATE", "prog=" + programName + " depthTest=" + depthTest
-                    + " depthFunc=" + depthFunc + " depthMask=" + depthMask + " cull=" + cull
-                    + " frontFace=" + frontFace + " scissor=" + scissor + " blend=" + blend
-                    + " alphaTest=" + alphaTest);
+            int alphaFunc = org.lwjgl.opengl.GL11.glGetInteger(org.lwjgl.opengl.GL11.GL_ALPHA_TEST_FUNC);
+            java.nio.FloatBuffer alphaRefBuf = org.lwjgl.BufferUtils.createFloatBuffer(1);
+            org.lwjgl.opengl.GL11.glGetFloat(org.lwjgl.opengl.GL11.GL_ALPHA_TEST_REF, alphaRefBuf);
+            float alphaRef = alphaRefBuf.get(0);
+            String key = programName + "|" + depthTest + depthFunc + depthMask + cull + frontFace
+                    + scissor + blend + alphaTest + alphaFunc + alphaRef;
+            if (!key.equals(lastSolidStateKey)) {
+                lastSolidStateKey = key;
+                net.coderbot.iris.Probe.log("SOLIDSTATE", "prog=" + programName + " depthTest=" + depthTest
+                        + " depthFunc=" + depthFunc + " depthMask=" + depthMask + " cull=" + cull
+                        + " frontFace=" + frontFace + " scissor=" + scissor + " blend=" + blend
+                        + " alphaTest=" + alphaTest + " alphaFunc=" + alphaFunc + " alphaRef=" + alphaRef);
+            }
         }
 
         if (irisProgramUniforms != null) {
