@@ -763,3 +763,31 @@ upstream `SHADER_STORAGE`-бита, FBO/drawBuffers mismatch (`[TERRAIN FB]` ч�
 
 `compiled only` → deployed 2026-09-05 00:34 (bak-20260905-0034, commit 43ea4e42a).
 НЕ проверено в клиенте.
+
+## 2026-09-05 — sky-clobber theory killed by mc-source, CHUNKLOC probe shipped
+
+### Находка
+
+1. **Sky-rotated-leftover theory: `DEAD` (mc-source).** `RenderGlobal.renderSky` —
+   4× push/pop, симметрично, ноль `matrixMode`-вызовов; после возврата GL_MODELVIEW
+   остаётся camera transform от `setupCameraTransform`. Перезахват в `beginClouds`
+   безопасен (захватывает камеру). Комментарий в `MixinLevelRenderer` зафиксировал
+   kill — не воскрешать без новых доказательств. Порядок ванили подтверждён:
+   setupCameraTransform(1329) → renderSky(1349) → renderCloudsCheck(1361) →
+   setupTerrain(1369) → SOLID(1381) → entities(1400) → TRANSLUCENT(1460).
+2. **Vanilla call order объясняет, почему transclucent "работает", а solid — нет, —
+   НЕ объясняет** (обе через `IrisChunkProgram`, одна матрица). Сплит остаётся открыт.
+3. **`[CHUNKLOC]` probe (commit 63c320f9f):** one-shot лог locations
+   `iris_ModelViewMatrix`/`iris_NormalMatrix` в ctor `IrisChunkProgram` (тот самый путь,
+   что кормит `uniformMatrix`). Kill: `-1` на SOLID + valid на TRANSLUCENT объяснило бы
+   сплит точно. (Фон: варнинги `No uniform exists` испускает Relictium-бэкенд по legacy
+   `u_*`-именам, не наш код.)
+4. **Grey billboards + grey entities при наведении (новый симптом 0034):** вероятнее
+   всего downstream пустой depth (outline/selectroot Complementary по depth дают мусор
+   на пустом буфере) — revisit после terrain, не отдельный срез.
+
+### Статус
+
+`compiled only` → deployed 2026-09-05 01:02 (bak-20260905-0102, commit 63c320f9f).
+НЕ проверено в клиенте. Ждём: `[CHUNKLOC]` locations по SOLID vs TRANSLUCENT (+ всё
+прежнее: after-terrain ридбэки, `[COMPPASS]` sweep, `[SHADOWCFG]`).

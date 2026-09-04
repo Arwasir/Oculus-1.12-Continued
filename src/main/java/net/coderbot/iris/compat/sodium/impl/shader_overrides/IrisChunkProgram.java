@@ -20,6 +20,9 @@ public class IrisChunkProgram extends ChunkProgram {
     // Uniform variable binding indexes
     private final int uModelViewMatrix;
     private final int uNormalMatrix;
+    // TEMPORARY [SOLIDSTATE] probe throttle. Listed in docs/agent-handoff.md cleanup.
+    private static int solidStateCounter = 0;
+    private final ResourceLocation programName;
 
     @Nullable
     private final ProgramUniforms irisProgramUniforms;
@@ -34,6 +37,7 @@ public class IrisChunkProgram extends ChunkProgram {
                             @Nullable ProgramUniforms irisProgramUniforms, @Nullable ProgramSamplers irisProgramSamplers,
                             @Nullable ProgramImages irisProgramImages) {
         super(owner, name, handle, ChunkShaderFogComponent.None::new);
+        this.programName = name;
         this.uModelViewMatrix = this.getUniformLocation("iris_ModelViewMatrix");
         this.uNormalMatrix = this.getUniformLocation("iris_NormalMatrix");
         // One-shot uniform-location probe (no throttle needed: runs once per program
@@ -49,6 +53,27 @@ public class IrisChunkProgram extends ChunkProgram {
 
     public void setup(float modelScale, float textureScale) {
         super.setup(modelScale, textureScale);
+
+        // TEMPORARY [SOLIDSTATE] probe: captures the GL state seen by each sodium-override
+        // program at bind time. Kills the depth/cull/scissor/alpha fork either way: SOLID
+        // draws execute but rasterize nothing while TRANSLUCENT works with (allegedly) the
+        // same matrices — any state difference here IS the root; identical state points at
+        // discard/attribute/VBO suspects instead. Heavily throttled: 8 glGetInteger/booleans
+        // are sync points (perf lesson 2026-09-02), so this runs ~every 3s total, not per pass.
+        if ((solidStateCounter++ % 180) == 0) {
+            boolean depthTest = org.lwjgl.opengl.GL11.glIsEnabled(org.lwjgl.opengl.GL11.GL_DEPTH_TEST);
+            int depthFunc = org.lwjgl.opengl.GL11.glGetInteger(org.lwjgl.opengl.GL11.GL_DEPTH_FUNC);
+            boolean depthMask = org.lwjgl.opengl.GL11.glGetBoolean(org.lwjgl.opengl.GL11.GL_DEPTH_WRITEMASK);
+            boolean cull = org.lwjgl.opengl.GL11.glIsEnabled(org.lwjgl.opengl.GL11.GL_CULL_FACE);
+            int frontFace = org.lwjgl.opengl.GL11.glGetInteger(org.lwjgl.opengl.GL11.GL_FRONT_FACE);
+            boolean scissor = org.lwjgl.opengl.GL11.glIsEnabled(org.lwjgl.opengl.GL11.GL_SCISSOR_TEST);
+            boolean blend = org.lwjgl.opengl.GL11.glIsEnabled(org.lwjgl.opengl.GL11.GL_BLEND);
+            boolean alphaTest = org.lwjgl.opengl.GL11.glIsEnabled(org.lwjgl.opengl.GL11.GL_ALPHA_TEST);
+            net.coderbot.iris.Probe.log("SOLIDSTATE", "prog=" + programName + " depthTest=" + depthTest
+                    + " depthFunc=" + depthFunc + " depthMask=" + depthMask + " cull=" + cull
+                    + " frontFace=" + frontFace + " scissor=" + scissor + " blend=" + blend
+                    + " alphaTest=" + alphaTest);
+        }
 
         if (irisProgramUniforms != null) {
             irisProgramUniforms.update();

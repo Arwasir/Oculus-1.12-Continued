@@ -56,12 +56,13 @@ public class MixinLevelRenderer_SunMoonToggle {
                     ordinal = 1),
             require = 0)
     private void iris$redirectSunDraw(Tessellator tessellator) {
-        // TEMPORARY [SKYTEX] probe: kills the active-unit-leak theory for the
-        // solid sun squares either way (unit!=0 at bind = leak confirmed).
+        // TEMPORARY [SKYSUN] probe (own tag: sharing [SKYTEX] with the moon branch
+        // let the sun win every shared frame via the 5s window, masking the moon —
+        // instrument bug 2026-09-05). Kills the active-unit-leak theory either way.
         if ((iris$sunProbeCounter++ % 180) == 0) {
             int unit = GL11.glGetInteger(GL13.GL_ACTIVE_TEXTURE) - GL13.GL_TEXTURE0;
             int prog = GL11.glGetInteger(GL20.GL_CURRENT_PROGRAM);
-            Probe.log("SKYTEX", "sun unit=" + unit + " prog=" + prog);
+            Probe.log("SKYSUN", "sun unit=" + unit + " prog=" + prog);
         }
         if (!Iris.getPipelineManager().getPipeline().map(WorldRenderingPipeline::shouldRenderSun).orElse(true)) {
             return; // skip draw — buffer data is discarded by next begin() call
@@ -75,11 +76,13 @@ public class MixinLevelRenderer_SunMoonToggle {
                     ordinal = 2),
             require = 0)
     private void iris$redirectMoonDraw(Tessellator tessellator) {
-        // TEMPORARY [SKYTEX] probe: same kill-condition as the sun branch above.
+        // TEMPORARY [SKYMOON] probe: own tag (see sun branch comment). Also answers
+        // whether the ordinal-2 redirect applies at all (silence here + sun firing
+        // would mean require=0 silently skipped the moon target).
         if ((iris$moonProbeCounter++ % 180) == 0) {
             int unit = GL11.glGetInteger(GL13.GL_ACTIVE_TEXTURE) - GL13.GL_TEXTURE0;
             int prog = GL11.glGetInteger(GL20.GL_CURRENT_PROGRAM);
-            Probe.log("SKYTEX", "moon unit=" + unit + " prog=" + prog);
+            Probe.log("SKYMOON", "moon unit=" + unit + " prog=" + prog);
         }
         if (!Iris.getPipelineManager().getPipeline().map(WorldRenderingPipeline::shouldRenderMoon).orElse(true)) {
             return; // skip draw — buffer data is discarded by next begin() call
