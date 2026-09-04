@@ -1,11 +1,18 @@
 package net.coderbot.iris.mixin.sky;
 
 import net.coderbot.iris.Iris;
+import net.coderbot.iris.Probe;
 import net.coderbot.iris.pipeline.WorldRenderingPipeline;
+import net.minecraft.client.renderer.GlStateManager;
 import net.minecraft.client.renderer.RenderGlobal;
 import net.minecraft.client.renderer.Tessellator;
+import org.lwjgl.opengl.GL11;
+import org.lwjgl.opengl.GL13;
+import org.lwjgl.opengl.GL20;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
@@ -24,6 +31,19 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  */
 @Mixin(RenderGlobal.class)
 public class MixinLevelRenderer_SunMoonToggle {
+    // TEMPORARY probe throttle (~3s at 60fps). Listed in docs/agent-handoff.md
+    // cleanup. Avoids per-frame glGetInteger sync stalls (perf lesson 2026-09-02).
+    @Unique
+    private static int iris$skyProbeCounter = 0;
+
+    @Inject(method = "renderSky(FI)V", at = @At("HEAD"), require = 0)
+    private void iris$resetActiveUnit(float partialTicks, int pass, CallbackInfo ci) {
+        // Vanilla renderSky binds SUN/MOON textures assuming active unit 0
+        // (Cluster A root cause). The shadow/composite passes can leak another
+        // unit; without this the sun/moon quads sample the wrong texture and
+        // render as solid squares.
+        GlStateManager.setActiveTexture(GL13.GL_TEXTURE0);
+    }
 
     @Redirect(method = "renderSky(FI)V",
             at = @At(value = "INVOKE",
@@ -31,6 +51,13 @@ public class MixinLevelRenderer_SunMoonToggle {
                     ordinal = 1),
             require = 0)
     private void iris$redirectSunDraw(Tessellator tessellator) {
+        // TEMPORARY [SKYTEX] probe: kills the active-unit-leak theory for the
+        // solid sun squares either way (unit!=0 at bind = leak confirmed).
+        if ((iris$skyProbeCounter++ % 180) == 0) {
+            int unit = GL11.glGetInteger(GL13.GL_ACTIVE_TEXTURE) - GL13.GL_TEXTURE0;
+            int prog = GL11.glGetInteger(GL20.GL_CURRENT_PROGRAM);
+            Probe.log("SKYTEX", "sun unit=" + unit + " prog=" + prog);
+        }
         if (!Iris.getPipelineManager().getPipeline().map(WorldRenderingPipeline::shouldRenderSun).orElse(true)) {
             return; // skip draw — buffer data is discarded by next begin() call
         }
@@ -43,6 +70,12 @@ public class MixinLevelRenderer_SunMoonToggle {
                     ordinal = 2),
             require = 0)
     private void iris$redirectMoonDraw(Tessellator tessellator) {
+        // TEMPORARY [SKYTEX] probe: same kill-condition as the sun branch above.
+        if ((iris$skyProbeCounter++ % 180) == 0) {
+            int unit = GL11.glGetInteger(GL13.GL_ACTIVE_TEXTURE) - GL13.GL_TEXTURE0;
+            int prog = GL11.glGetInteger(GL20.GL_CURRENT_PROGRAM);
+            Probe.log("SKYTEX", "moon unit=" + unit + " prog=" + prog);
+        }
         if (!Iris.getPipelineManager().getPipeline().map(WorldRenderingPipeline::shouldRenderMoon).orElse(true)) {
             return; // skip draw — buffer data is discarded by next begin() call
         }

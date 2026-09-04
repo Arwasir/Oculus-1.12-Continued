@@ -3,6 +3,7 @@ package net.coderbot.iris.postprocess;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
 import com.google.common.collect.ImmutableSet;
+import net.coderbot.iris.Probe;
 import net.minecraft.client.renderer.GlStateManager;
 import it.unimi.dsi.fastutil.objects.Object2ObjectMap;
 import net.coderbot.iris.gl.IrisRenderSystem;
@@ -41,6 +42,10 @@ public class CompositeRenderer {
     private final CenterDepthSampler centerDepthSampler;
     private final Object2ObjectMap<String, IntSupplier> customTextureIds;
     private final ImmutableSet<Integer> flippedAtLeastOnceFinal;
+    // TEMPORARY [COMPPASS] probe throttle (sweep every ~1.5s). Listed in
+    // docs/agent-handoff.md cleanup. Guarded counter avoids per-frame glGetError
+    // sync stalls (perf lesson 2026-09-02).
+    private int compErrorProbeFrames = 0;
 
     public CompositeRenderer(PackDirectives packDirectives, ProgramSource[] sources, ComputeSource[][] computes, RenderTargets renderTargets,
                              IntSupplier noiseTexture, FrameUpdateNotifier updateNotifier,
@@ -196,6 +201,9 @@ public class CompositeRenderer {
 
         FullScreenQuadRenderer.INSTANCE.begin();
 
+        compErrorProbeFrames++;
+        int passIdx = 0;
+
         for (Pass renderPass : passes) {
             boolean ranCompute = false;
             for (ComputeProgram computeProgram : renderPass.computes) {
@@ -239,6 +247,20 @@ public class CompositeRenderer {
             renderPass.program.use();
 
             FullScreenQuadRenderer.INSTANCE.renderQuad();
+
+            // TEMPORARY [COMPPASS] probe: isolates which composite pass first
+            // generates 1282 (single shared tag, first failure per 5s window wins,
+            // which is the generator if later passes cascade). Kills the
+            // "unknown generator" question either way.
+            if ((compErrorProbeFrames % 90) == 0) {
+                int compErr = GL11.glGetError();
+                if (compErr != 0) {
+                    Probe.log("COMPPASS", "passIdx=" + passIdx + " prog="
+                            + (renderPass.program != null ? renderPass.program.getProgramId() : -1)
+                            + " err=" + compErr);
+                }
+            }
+            passIdx++;
 
             // Per-pass state teardown: restore blend state after each draw.
             BlendModeOverride.restore();

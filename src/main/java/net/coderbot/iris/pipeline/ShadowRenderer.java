@@ -51,6 +51,7 @@ import net.minecraft.entity.Entity;
 import net.minecraft.entity.EntityList;
 import net.minecraft.tileentity.TileEntity;
 import org.lwjgl.opengl.GL14;
+import org.lwjgl.opengl.GL20;
 import org.lwjgl.opengl.ARBTextureSwizzle;
 import org.lwjgl.BufferUtils;
 import org.lwjgl.opengl.GL11;
@@ -96,6 +97,10 @@ public class ShadowRenderer {
     // The pipeline calls beginPass(shadowPass) which binds both the shadow FBO (already bound)
     // and the shadow program. After entity rendering, beginPass(null) unbinds the program.
     private Runnable shadowEntityProgramBinder;
+    // TEMPORARY [SHADOWPROG] probe throttle (~3s at 60fps shadow passes). Listed in
+    // docs/agent-handoff.md cleanup. Kills the "Pass.program=null → fixed-function
+    // shadow entities" theory either way.
+    private int shadowProbeCounter = 0;
     private String debugStringTerrain = "(unavailable)";
     private int renderedShadowEntities = 0;
     private int renderedShadowBlockEntities = 0;
@@ -515,6 +520,19 @@ public class ShadowRenderer {
             // program while the shadow FBO stays bound.
             if (shadowEntityProgramBinder != null) {
                 shadowEntityProgramBinder.run();
+            }
+
+            // Restore vanilla's assumed default texture unit: entity renderers bind
+            // via renderEngine.bindTexture, which targets the CURRENT active unit
+            // (Cluster A root cause; setupGlState never restores it).
+            GlStateManager.setActiveTexture(GL13.GL_TEXTURE0);
+
+            // TEMPORARY [SHADOWPROG] probe (see field comment). Guarded counter avoids
+            // per-frame glGetInteger sync stalls (perf lesson 2026-09-02).
+            if ((shadowProbeCounter++ % 180) == 0) {
+                int shadowProg = GL11.glGetInteger(GL20.GL_CURRENT_PROGRAM);
+                int shadowUnit = GL11.glGetInteger(GL13.GL_ACTIVE_TEXTURE) - GL13.GL_TEXTURE0;
+                net.coderbot.iris.Probe.log("SHADOWPROG", "beforeEntities prog=" + shadowProg + " unit=" + shadowUnit);
             }
 
             RenderHelper.enableStandardItemLighting();

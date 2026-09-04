@@ -150,6 +150,14 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
         this.shouldRenderVignette = programs.getPackDirectives().vignette();
         this.shouldRenderSun = programs.getPackDirectives().shouldRenderSun();
         this.shouldRenderMoon = programs.getPackDirectives().shouldRenderMoon();
+        // One-shot pack config log (runs once per pipeline creation, no throttle needed).
+        // Closes the pack-config question in-log: toggle defaults, entity shadow flags.
+        Iris.logger.info("[PACKCFG] sun={} moon={} shadowEntities={} shadowPlayer={} shadowBlockEntities={} shadowDist={}",
+                shouldRenderSun, shouldRenderMoon,
+                programs.getPackDirectives().getShadowDirectives().shouldRenderEntities(),
+                programs.getPackDirectives().getShadowDirectives().shouldRenderPlayer(),
+                programs.getPackDirectives().getShadowDirectives().shouldRenderBlockEntities(),
+                programs.getPackDirectives().getShadowDirectives().getDistance());
         this.shouldWriteRainAndSnowToDepthBuffer = programs.getPackDirectives().rainDepth();
         this.shouldRenderParticlesBeforeDeferred = programs.getPackDirectives().areParticlesBeforeDeferred();
         this.allowConcurrentCompute = programs.getPackDirectives().getConcurrentCompute();
