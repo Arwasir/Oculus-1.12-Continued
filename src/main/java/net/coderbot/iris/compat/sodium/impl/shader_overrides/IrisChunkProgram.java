@@ -60,15 +60,21 @@ public class IrisChunkProgram extends ChunkProgram {
         // which only reduces to the correct gl_ProjectionMatrix * gbufferModelView * worldPos when
         // iris_ModelViewMatrix * (pos + modelOffset) == gbufferModelView * worldPos.
         //
-        // Upstream Iris 1.16.5 bakes the per-chunk WORLD offset into GL_MODELVIEW_MATRIX and leaves
-        // iris_ModelOffset = 0. The 1.12.2 port uses Relictium's Sodium backend, which instead feeds
-        // iris_ModelOffset as a CAMERA-RELATIVE per-chunk offset (camera.getChunkModelOffset). That makes
-        // (pos + modelOffset) == worldPos - cameraPos, so a plain iris_ModelViewMatrix = gbufferModelView
-        // yields a double camera-translation and collapses every chunk onto the camera. Compensate by
-        // premultiplying the camera translation back in:
-        //   iris_ModelViewMatrix = gbufferModelView * T(cameraPos)
-        // where cameraPos = -translationColumn(gbufferModelView). The normal matrix is the rotation part
-        // (translation does not affect normals), so inverse-transpose of the above stays correct.
+        // Reference frames (verified 2026-09-05 against Relictium source + patched GLSL):
+        // - iris_Pos is RENDER-origin-relative: ChunkGraphicsState takes container.getRenderX()
+        //   = getOriginX() - 8, and the packer stores positions relative to that origin.
+        // - iris_ModelOffset is renderOrigin-minus-camera: ChunkCameraContext.getChunkModelOffset
+        //   computes state.getX() - camera, where state X is the same render origin. The -8
+        //   cancels: (pos + modelOffset) == worldPos - cameraPos (player space), exactly.
+        // - Therefore iris_ModelViewMatrix must be the PLAIN camera gbufferModelView:
+        //   gbufferModelView * (worldPos - cameraPos) == gbufferModelView * worldPos, because
+        //   viewMatrix * cameraPos == 0 (the camera is the origin of view space by definition).
+        //   There is no double camera-translation to compensate.
+        // - The T(cameraPos) premultiplication previously done here (added 2026-08-27 on the
+        //   false "double translation" premise) shifted every sodium-path vertex by +cameraPos
+        //   (hundreds of blocks) after gbufferModelViewInverse, i.e. terrain rendered far
+        //   off-screen: draws executed, zero depth/coverage, black gbuffer. Upstream Iris uses
+        //   the plain camera modelview here as well.
         net.coderbot.iris.compat.sodium.wrapper.math.Matrix4f captured =
                 CapturedRenderingState.INSTANCE.getGbufferModelView();
         net.coderbot.iris.vendored.joml.Matrix4f modelViewMatrix;
@@ -79,18 +85,6 @@ public class IrisChunkProgram extends ChunkProgram {
             org.lwjgl.opengl.GL11.glGetFloat(org.lwjgl.opengl.GL11.GL_MODELVIEW_MATRIX, fb);
             modelViewMatrix = new net.coderbot.iris.vendored.joml.Matrix4f().set(fb);
         }
-        // Relictium's iris_ModelOffset is camera-relative; premultiply the camera translation so the
-        // shader's (pos + modelOffset) is treated as world-space by gbufferModelView.
-        // cameraPos = -translationColumn(modelViewMatrix). The vendored JOML Matrix4f fields are
-        // package-private, so extract the translation via a FloatBuffer (column-major: x,y,z at 12,13,14).
-        java.nio.FloatBuffer tb = java.nio.ByteBuffer.allocateDirect(64).order(java.nio.ByteOrder.nativeOrder()).asFloatBuffer();
-        modelViewMatrix.get(tb);
-        float camX = -tb.get(12);
-        float camY = -tb.get(13);
-        float camZ = -tb.get(14);
-        net.coderbot.iris.vendored.joml.Matrix4f camTranslate = new net.coderbot.iris.vendored.joml.Matrix4f();
-        camTranslate.setTranslation(camX, camY, camZ);
-        modelViewMatrix.mul(camTranslate);
         net.coderbot.iris.vendored.joml.Matrix4f normalMatrix =
                 new net.coderbot.iris.vendored.joml.Matrix4f(modelViewMatrix);
         normalMatrix.invert();

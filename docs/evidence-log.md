@@ -641,3 +641,89 @@ upstream `SHADER_STORAGE`-бита, FBO/drawBuffers mismatch (`[TERRAIN FB]` ч�
 `compiled only` → deployed 2026-09-04 23:07 (bak-20260904-2307 → active).
 НЕ проверено в клиенте. Ждём: `[SHADOWPROG]`, `[SKYTEX]`, `[COMPPASS]`, `[PACKCFG]` в логе
 + визуально (квадраты солнца, тени, плоскость 128, R-релоад).
+
+## 2026-09-04 — вердикты probes из сессии 23:43–23:47 (билд 2307 подтверждён)
+
+### Находка (источник: log-probe latest.log 135478 строк; `[PACKCFG]` verbatim)
+
+- `[PACKCFG] sun=true moon=true shadowEntities=false shadowPlayer=true
+  shadowBlockEntities=false shadowDist=224.0` — конфиг пака в логе, константа.
+- `[SHADOWPROG] beforeEntities prog=232 unit=0` (25×), затем `prog=126` (7× после
+  релоадов, хендлы новые — ожидаемо). `prog!=0` всегда, `unit=0` всегда. Вывод:
+  entities в shadow-мапе рисуются С программой (не fixed-function); unit-ресет
+  работает. Какая именно программа (shadow vs gbuffer-entity) — открыт; нужен маппинг.
+- `[SKYTEX] sun unit=0 prog=145` (затем `prog=39` после релоадов). `unit=0` всегда →
+  leak-theory для квадратов: `DEAD`. Солнце рисуется С шейдерной программой (sky-путь
+  через matchPass), квадраты — из sky-шейдера, не из fixed-function-сэмплинга.
+- `[SKYTEX] moon` — молчал. Причина найдена статически: общий счётчик инкрементится
+  дважды за кадр (sun+moon), moon видит только нечётные → `moon%180==0` недостижимо.
+  Инструмент-баг, не рендер-баг. Фикс: раздельные счётчики (в 2356).
+- `[COMPPASS] passIdx=0` — только он; 1–9 молчали. Но: общий тег + 5s-окно маскирует
+  поздние проходы (первый сбой за окно выигрывает). Неполная изоляция — фикс: sweep
+  аккумулирует ВСЕ сбойные индексы в одну строку (в 2356). Побочка: sweep-кадры
+  дренируют ошибки до `[COMPOSITE]`-проверки → периодические `[COMPOSITE] err=0`
+  будут артефактом пробы, не фиксом.
+- `[TERRAIN FB]` чередование `318/323, prog 153/155, err 0/1282` по 4 — два FBO
+  пинг-понг; ошибка коррелирует с одной стороной. `err=1280` 1×, `beginTranslucents
+  1281` 14× кластером вокруг релоадов (VALUE; репортер ≠ генератор).
+- 9 `Shaders Reloaded!` — лог чист (только deprecation-warnings + `No uniform u_BlockTex
+  in sodium:chunk_shader_for_shadow`). Коррупция purely visual, в логе следа нет.
+
+### Статус
+
+`verified 2026-09-04` (лог).
+
+## 2026-09-04 — probe corrections + stutter cut (bak-20260904-2356, commit 126686f54)
+
+### Что сделано (`compiled only`, `unverified` в клиенте)
+
+1. SunMoonToggle: раздельные счётчики sun/moon (чинится немая moon-проба).
+2. `[COMPPASS]`: sweep пишет все сбойные индексы одной строкой (`errs 0:1282 3:1282`).
+3. One-shot `[SHADOWCFG]` (shadow program handle + shadow FBO id) — идентификация
+   `[SHADOWPROG]`-чтений (shadow vs gbuffer-entity vs fixed-function).
+4. `[TERRAIN FB]`-блок `%30 → %300`: readback'и с direct-буферами каждые 30 кадров
+   (~2/с) — вероятный источник статтеров; сигнал сохранён (~5с).
+
+### Статус
+
+`compiled only` → deployed 2026-09-04 23:56 (bak-20260904-2356 → active).
+НЕ проверено в клиенте.
+
+## 2026-09-05 — вердикты probes из ULTRA-сессии 00:05–00:08 (билд 2356)
+
+### Находка (источник: log-probe latest.log 79473 строк)
+
+- `[PACKCFG]`: `shadowDist 224→256` в 00:06:47 — ULTRA-допрофиль подтверждён в логе.
+- `[SHADOWCFG] prog=117/232/126 fb=13/274/13` + `[SHADOWPROG] prog=232→126 unit=0` —
+  после релоадов сходятся (126==126): entities в shadow-мапе рисуются С shadow-программой
+  (table.match SHADOW, не null). `Pass.program=null → fixed-function` theory: `DEAD`
+  для этого пака. `unit=0` всегда — ресет работает.
+- `[SKYTEX] moon` молчит ВНОВЬ, несмотря на раздельные счётчики. Остаток подозреваемых:
+  общий ТЕГ `[SKYTEX]` + 5s-окно (sun выигрывает каждый общий кадр) либо ordinal-2
+  тихо скипнут (`require=0`). Следствие: развести теги `[SKYSUN]`/`[SKYMOON]`.
+- `[COMPPASS] errs 0:1281` константа (14×), дважды `0:1282` вокруг релоада 00:07:54.
+  Steady-state composite-ошибка — 1281 (VALUE), не 1282; 1282 — релоад-коррелирован.
+  Позже проходов в sweep-строке нет (аккумуляция работает) → генератор — pass 0
+  или фаза ДО него (consume-next-error!). Кандидаты: `glUseProgram` stale-хендла,
+  `FullScreenQuadRenderer` legacy-arrays, `memoryBarrier(40)` без SHADER_STORAGE-бита,
+  compute/image (shadowcomp включён при COLORED_LIGHTING>0).
+- Шейдеры ULTRA компилируются чисто: `Shader compilation failed`/`Failed to create
+  pass`/`Unsupported|Wrong|Duplicate uniform` — молчат. `No uniform exists` — только
+  legacy `u_*` + `u_ModelViewProjectionMatrix` в shadow/terrain/water (normal: шейдеры
+  используют `iris_*`). Единственный ERROR — SLF4J StaticLoggerBinder (бенайн).
+- **TERRAIN FORK (Cluster E), данные впервые полные:** `after-terrain MAIN
+  0.0415,0.0654,0.0957` vs `after-composite MAIN 0.1328,0.1992,0.3516` vs
+  `after-deferred == after-terrain`. `DEPTHCOV depthLt1=0 frac=0.0` почти всегда
+  (спайки 3–19k px = доли процента; `depth center=1.0`). `colorMask=true×4`,
+  `drawCount 0→14` (draws идут!). Вывод: terrain-draws исполняются, но почти ничего
+  не растеризуют (цвет ~чёрный, depth пуст); composite поверх рисует небо (ярче).
+  "Прозрачный terrain" = terrain clipped/discarded, composite красит небо. Ветка
+  "composite портит хорошие данные": `DEAD`. Остаток: вершины улетают мимо экрана
+  (modelview×modelOffset mismatch — capture-гипотеза МЕРТВА только для modelVIEW;
+  modelOffset-АТРИБУТ не проверен) vs fragment-discard vs depthMask-off.
+  Спайки покрытия — entities/hand, у них другой путь.
+- 5 `Shaders Reloaded!`, лог чист. Коррупция purely visual.
+
+### Статус
+
+`verified 2026-09-05` (лог).
