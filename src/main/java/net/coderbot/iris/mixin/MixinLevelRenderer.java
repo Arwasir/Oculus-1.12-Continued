@@ -154,6 +154,11 @@ public class MixinLevelRenderer {
         // The sky pass extends the projection far plane (renderWorldPass:1347, far*2.0) and restores
         // it (renderWorldPass:1352, far*SQRT_2) before the clouds; re-capture so gbufferProjection
         // matches the projection the clouds are actually drawn with.
+        // NOTE (2026-09-05): modelview re-capture here is SAFE — verified via mc-source that
+        // RenderGlobal.renderSky is push/pop-balanced (4/4) and never leaves GL_PROJECTION, so the
+        // GL modelview at this point is still the camera transform from setupCameraTransform.
+        // A prior theory blaming sky-rotated leftovers is DEAD; do not "fix" this to
+        // projection-only without new evidence.
         iris$captureMatrices();
         Iris.getPipelineManager().getPipeline().ifPresent(pipeline ->
                 pipeline.setPhase(WorldRenderingPhase.CLOUDS));

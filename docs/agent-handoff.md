@@ -27,14 +27,12 @@ modelview в setupTerrain — оставить camera modelview из `iris$begin
 - **Shadow entity program binding (#7 fix): `compiled only` → ЗАДЕПЛОЕН 2026-09-02 19:07 (bak-20260902-1907), НЕ проверен в клиенте.** Фикс корня "mob shadow = atlas": ShadowRenderer теперь биндит shadow program (`shadow.vsh/fsh`) через `beginPass(table.match(SHADOW, ...))` перед `rg.renderEntities()`.  Lambda-коллбэк от DeferredWorldRenderingPipeline → beginPass(shadowPass) → binds FBO (already bound, no-op) + program.  After entity rendering, `Program.unbind()`.  Fork comparison: modern Iris uses layer system (shadow RenderType) → same result.  See evidence-log 2026-09-02.
 - **КОРЕНЬ «2 windows» НАЙДЕН СТАТИЧЕСКИ (2026-08-29, 4-й срез, через сравнение с форком `net.oculus`):** наш `ShadowRenderer.renderShadows` (399-534) рисует entity через ванильный `rg.renderEntities(...)`, но main-pass миксины НЕ shadow-гейчены ⇒ ребиндят main FBO во время shadow-прохода → «2 окна». ФИКС (2026-09-01): (a) `matchPass()` gated on `isRenderingShadow`; (b) `ShadowRenderingState.beginEntityFiltering` + `shouldRenderEntity` + `shouldRenderBlockEntities`; (c) `MixinRenderManager` HEAD-inject on `renderEntityStatic`/`renderMultipass`; (d) `MixinTileEntityRendererDispatcher` HEAD-inject on `render(TE,float,int)`; (e) `ShadowRenderer.renderShadows` calls `beginEntityFiltering` before `rg.renderEntities()`. Детальное сравнение 4 систем: **`docs/render-pipeline-analysis.md`** (создан 2026-08-29).
 - **Краш при загрузке (2026-08-28/29) — НЕ код порта:** native crash в OpenAL64.dll (`alcCreateContext`), звук, не GL. Деплой Кластера A+C оправдан.
-- Last deployed: oculus-mc1.12.2-0.1.jar (reobf, 2026-09-04 23:56, bak-20260904-2356,
-  commit 126686f54) + relictium-1.2.0.jar. ULTRA-session verdicts (evidence-log
-  2026-09-05): shadow prog bound OK (126==126), SKYTEX leak DEAD, composite steady
-  error is 1281@pass0 (1282 reload-linked), terrain fork resolved → terrain draws
-  execute but rasterize ~nothing (depth empty, after-terrain ~black, composite paints
-  sky); branch "composite destroys good data" DEAD. Next: modelOffset-attribute vs
-  patched terrain shader + fork; [SKYMOON] tag split; ULTRA blowout timing question.
-  НЕ проверено в клиенте (след. срез).
+- Last deployed: oculus-mc1.12.2-0.1.jar (reobf, 2026-09-05 00:34, bak-20260905-0034,
+  commit 43ea4e42a) + relictium-1.2.0.jar. TERRAIN FIX: iris_ModelViewMatrix plain
+  camera (T(cameraPos) premultiply removed — proved +cameraPos shift off-screen).
+  Kill: after-terrain readback non-black / depth>0 / terrain visible. Next if dead:
+  discard/depth suspects; then [SKYMOON] split, ULTRA-blowout timing, clouds lookup.
+  НЕ проверено в клиенте.
 
 ## Что развёрнуто
 

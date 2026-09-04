@@ -727,3 +727,39 @@ upstream `SHADER_STORAGE`-бита, FBO/drawBuffers mismatch (`[TERRAIN FB]` ч�
 ### Статус
 
 `verified 2026-09-05` (лог).
+
+## 2026-09-05 — transparent terrain: T(cameraPos) premultiply is the mover (fix deployed)
+
+### Доказательство (источники: Relictium source + patched GLSL, всё прочитано)
+
+- Позиции чанков — RENDER-origin-relative: `ChunkGraphicsState.x =
+  container.getRenderX() = getOriginX()-8` (Relictium `ChunkGraphicsState.java:13`,
+  `ChunkRenderContainer.java:218-219`); пакер складывает относительно него
+  (`ChunkRenderRebuildTask.java:84-111`).
+- Оффсет — renderOrigin-minus-camera: `getChunkModelOffset(state.getX(), ...)`
+  (`MultidrawChunkRenderBackend.java:488`), где `state.getX()` — тот же render origin.
+  `-8` сокращаются: `(pos+offset) == worldPos-cameraPos` (player space), точно.
+- Патченный шейдер (`patched_shaders/105_gbuffers_terrain_sodium.vsh:452`,
+  то же в water 106:415):
+  `position = gbufferModelViewInverse * iris_ModelViewMatrix * ((iris_Pos*u_ModelScale) + iris_ModelOffset)`,
+  затем `worldPos = playerPos + cameraPosition` (:415).
+- При `iris_ModelViewMatrix = gbufferModelView*T(cameraPos)`:
+  `position = T(C)*(worldPos-C) = worldPos`, затем `+cameraPosition` = worldPos+C.
+  Двойной учёт камеры: весь sodium-путь (terrain+water) рисуется в сотнях блоков
+  в стороне — draws идут, покрытия/глубины ноль. Именно наш симптом.
+- Корректно — PLAIN camera modelview: `gbufferModelView*(worldPos-cameraPos) ==
+  gbufferModelView*worldPos`, т.к. `viewMatrix*cameraPos == 0` (камера — начало view
+  space по определению). "Double translation" из коммента 2026-08-27 — ложная
+  посылка; upstream делает так же (plain camera modelview).
+- Почему умерли только terrain/water: `IrisChunkProgram.setup` — единственное место
+  заливки (entities идут другим путём — они и были видны).
+
+### Kill-condition
+
+После деплоя: `after-terrain colortex0` non-black и/или `depthLt1>0` и/или terrain
+виден. Если ридбэки идентичны чёрным — гипотеза `DEAD`, возврат к discard/depth.
+
+### Статус
+
+`compiled only` → deployed 2026-09-05 00:34 (bak-20260905-0034, commit 43ea4e42a).
+НЕ проверено в клиенте.

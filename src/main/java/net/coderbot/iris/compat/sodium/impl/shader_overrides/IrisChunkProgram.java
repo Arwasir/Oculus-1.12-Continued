@@ -3,6 +3,7 @@ package net.coderbot.iris.compat.sodium.impl.shader_overrides;
 import me.jellysquid.mods.sodium.client.gl.device.RenderDevice;
 import me.jellysquid.mods.sodium.client.render.chunk.shader.ChunkProgram;
 import me.jellysquid.mods.sodium.client.render.chunk.shader.ChunkShaderFogComponent;
+import net.coderbot.iris.Iris;
 import net.coderbot.iris.gl.IrisRenderSystem;
 import net.coderbot.iris.gl.program.ProgramImages;
 import net.coderbot.iris.gl.program.ProgramSamplers;
@@ -35,6 +36,12 @@ public class IrisChunkProgram extends ChunkProgram {
         super(owner, name, handle, ChunkShaderFogComponent.None::new);
         this.uModelViewMatrix = this.getUniformLocation("iris_ModelViewMatrix");
         this.uNormalMatrix = this.getUniformLocation("iris_NormalMatrix");
+        // One-shot uniform-location probe (no throttle needed: runs once per program
+        // creation). Kills the "iris_ModelViewMatrix never uploaded (location -1, shader
+        // reads default zero matrix -> everything clipped -> invisible solid terrain)"
+        // theory either way. -1 on SOLID + valid on TRANSLUCENT would explain the
+        // pack-independent solid/translucent split exactly.
+        Iris.logger.info("[CHUNKLOC] prog={} mvLoc={} nLoc={}", name, this.uModelViewMatrix, this.uNormalMatrix);
         this.irisProgramUniforms = irisProgramUniforms;
         this.irisProgramSamplers = irisProgramSamplers;
         this.irisProgramImages = irisProgramImages;
