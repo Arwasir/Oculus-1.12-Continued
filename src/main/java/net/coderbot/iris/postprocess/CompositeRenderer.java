@@ -203,6 +203,9 @@ public class CompositeRenderer {
 
         compErrorProbeFrames++;
         int passIdx = 0;
+        // Sweep accumulator: allocate only on sweep frames. All failing passes go
+        // into ONE log line so the single-tag 5s window cannot mask later passes.
+        StringBuilder compErrSweep = ((compErrorProbeFrames % 90) == 0) ? new StringBuilder() : null;
 
         for (Pass renderPass : passes) {
             boolean ranCompute = false;
@@ -249,21 +252,25 @@ public class CompositeRenderer {
             FullScreenQuadRenderer.INSTANCE.renderQuad();
 
             // TEMPORARY [COMPPASS] probe: isolates which composite pass first
-            // generates 1282 (single shared tag, first failure per 5s window wins,
-            // which is the generator if later passes cascade). Kills the
-            // "unknown generator" question either way.
-            if ((compErrorProbeFrames % 90) == 0) {
+            // generates 1282. Whole sweep accumulates into ONE line (see above) so
+            // later passes stay visible. Kills the "unknown generator" either way.
+            // NOTE: on sweep frames this drains errors before the end-of-frame
+            // [COMPOSITE] check, so periodic [COMPOSITE] err=0 lines are a probe
+            // artifact, not a fix.
+            if (compErrSweep != null) {
                 int compErr = GL11.glGetError();
                 if (compErr != 0) {
-                    Probe.log("COMPPASS", "passIdx=" + passIdx + " prog="
-                            + (renderPass.program != null ? renderPass.program.getProgramId() : -1)
-                            + " err=" + compErr);
+                    compErrSweep.append(passIdx).append(':').append(compErr).append(' ');
                 }
             }
             passIdx++;
 
             // Per-pass state teardown: restore blend state after each draw.
             BlendModeOverride.restore();
+        }
+
+        if (compErrSweep != null && compErrSweep.length() > 0) {
+            Probe.log("COMPPASS", "errs " + compErrSweep);
         }
 
         FullScreenQuadRenderer.end();

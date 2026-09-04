@@ -33,8 +33,13 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 public class MixinLevelRenderer_SunMoonToggle {
     // TEMPORARY probe throttle (~3s at 60fps). Listed in docs/agent-handoff.md
     // cleanup. Avoids per-frame glGetInteger sync stalls (perf lesson 2026-09-02).
+    // NOTE: sun and moon need SEPARATE counters — one shared counter incremented
+    // twice per frame gives the moon branch odd values only, so moon%180 can never
+    // hit 0 and the moon probe would be dead by construction (instrument bug 2026-09-04).
     @Unique
-    private static int iris$skyProbeCounter = 0;
+    private static int iris$sunProbeCounter = 0;
+    @Unique
+    private static int iris$moonProbeCounter = 0;
 
     @Inject(method = "renderSky(FI)V", at = @At("HEAD"), require = 0)
     private void iris$resetActiveUnit(float partialTicks, int pass, CallbackInfo ci) {
@@ -53,7 +58,7 @@ public class MixinLevelRenderer_SunMoonToggle {
     private void iris$redirectSunDraw(Tessellator tessellator) {
         // TEMPORARY [SKYTEX] probe: kills the active-unit-leak theory for the
         // solid sun squares either way (unit!=0 at bind = leak confirmed).
-        if ((iris$skyProbeCounter++ % 180) == 0) {
+        if ((iris$sunProbeCounter++ % 180) == 0) {
             int unit = GL11.glGetInteger(GL13.GL_ACTIVE_TEXTURE) - GL13.GL_TEXTURE0;
             int prog = GL11.glGetInteger(GL20.GL_CURRENT_PROGRAM);
             Probe.log("SKYTEX", "sun unit=" + unit + " prog=" + prog);
@@ -71,7 +76,7 @@ public class MixinLevelRenderer_SunMoonToggle {
             require = 0)
     private void iris$redirectMoonDraw(Tessellator tessellator) {
         // TEMPORARY [SKYTEX] probe: same kill-condition as the sun branch above.
-        if ((iris$skyProbeCounter++ % 180) == 0) {
+        if ((iris$moonProbeCounter++ % 180) == 0) {
             int unit = GL11.glGetInteger(GL13.GL_ACTIVE_TEXTURE) - GL13.GL_TEXTURE0;
             int prog = GL11.glGetInteger(GL20.GL_CURRENT_PROGRAM);
             Probe.log("SKYTEX", "moon unit=" + unit + " prog=" + prog);

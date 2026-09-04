@@ -579,3 +579,65 @@ needed.
 
 `compiled only` → deployed 2026-09-02 20:05 (bak-20260902-2005 → active).
 НЕ проверено в клиенте.
+
+## 2026-09-04 — ComplementaryUnbound_r5.2.2 pack facts (verified from unzipped pack)
+
+### Находка (источник: `I:\MINECRAFT_MODS\Shaders_examples\ComplementaryUnbound_r5.2.2\shaders\shaders.properties`)
+
+1. **No `sun=`/`moon=` directives** → `PackDirectives` defaults `true` → `shouldRenderSun/Moon()=true` →
+   `@Redirect` sun/moon passes through (vanilla quads drawn by pack design). Toggle-failure
+   theory for solid squares: `DEAD`. Solid squares = vanilla quads sampling wrong texture
+   (active-unit leak, Cluster A) or composite-1282 alpha corruption — open, probes shipped.
+2. **VERYHIGH profile sets `ENTITY_SHADOWS_DEFINE=-1`** (line 7) → `shadowEntities=false,
+   shadowBlockEntities=false` (lines 110–112). Mob shadows off by pack choice in this profile.
+   Log `[SHADOW] ent=true` = player only (`shouldRenderEntities||shouldRenderPlayer`).
+   "No mob shadows on VERYHIGH" is pack behavior, not a bug — verify on another profile.
+3. **`shadow.culling = reversed`** (line 129, active when `COLORED_LIGHTING>0`) rejected by
+   `handleBooleanDirective` (`ShaderProperties.java:327,341`, matches log warning). Benign:
+   `packCullingState` stored (`ShadowRenderer.java:134`) and never read anywhere else —
+   zero behavioral effect. Root-cause theory: `DEAD`.
+4. **`shadowDistance=224`** matches log `halfPlane=224.0` exactly — shadow camera setup correct.
+5. `COLORED_LIGHTING=256` enables `shadowcomp` + `CUSTOM_IMAGES` voxelization (lines 125–141) —
+   live suspect for composite/shadow 1282 alongside quad-renderer state and barrier bits.
+
+### Статус
+
+`verified 2026-09-04` (pack file + code grep, no client needed).
+
+## 2026-09-04 — composite-1282 survives per-pass blend restore (stale-blend DEAD)
+
+### Находка (источник: log-probe сессии 04.09 22:20–22:21, билд bak-20260903-2134 подтверждён
+### по mtime jar == build jar; refmap подтверждает оба миксин-маппинга)
+
+`[COMPOSITE] err=1282` >100 кадров константа, `[FINAL]=0` константа — несмотря на
+per-pass `restoreBlend()+disableBlend` + `restore()` из 2134. Stale-blend-between-passes
+как единственная причина: `DEAD`. Остаются подозреваемые: legacy vertex arrays
+`FullScreenQuadRenderer` vs грязное VBO-состояние terrain, `memoryBarrier(40)` без
+upstream `SHADER_STORAGE`-бита, FBO/drawBuffers mismatch (`[TERRAIN FB]` чередует
+`drawFb 318/323, prog 153/155` с `err 0/1282` по 4), compute/image-проходы (shadowcomp
+включён, см. выше). `[GLERR] beginTranslucents=1281` 9× кластером вокруг релоадов —
+отдельная ошибка (VALUE, не OPERATION; репортер ≠ генератор по правилу consume-next-error).
+`[SKYPROBE]` identity-proj в первом сэмпле — тайминг пробы (чтение до capture), не баг.
+
+### Статус
+
+`verified 2026-09-04` (лог). Фикс открыт.
+
+## 2026-09-04 — probe slice deployed (bak-20260904-2307, commit 67dee97d7)
+
+### Что сделано (`compiled only`, `unverified` в клиенте)
+
+1. `ShadowRenderer`: `setActiveTexture(0)` перед shadow `rg.renderEntities()` +
+   TEMPORARY `[SHADOWPROG]` (prog+unit, ~3s). Kill: `Pass.program=null` theory.
+2. `MixinLevelRenderer_SunMoonToggle`: HEAD-inject сбрасывает active unit в 0 перед
+   ванильными биндами солнца/луны (попытка фикса solid squares) + TEMPORARY `[SKYTEX]`
+   (unit+prog на sun/moon draw, ~3s). Kill: leak-vs-shader.
+3. `CompositeRenderer.renderAll`: TEMPORARY `[COMPPASS]` per-pass error sweep (~1.5s,
+   один общий тег). Kill: какой проход генерирует 1282.
+4. Ctor pipeline: one-shot `[PACKCFG]` (sun/moon/entity-флаги + shadowDist). Без троттлинга.
+
+### Статус
+
+`compiled only` → deployed 2026-09-04 23:07 (bak-20260904-2307 → active).
+НЕ проверено в клиенте. Ждём: `[SHADOWPROG]`, `[SKYTEX]`, `[COMPPASS]`, `[PACKCFG]` в логе
++ визуально (квадраты солнца, тени, плоскость 128, R-релоад).

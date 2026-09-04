@@ -355,6 +355,15 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
             this.shadowRenderer = null;
         }
 
+        // One-shot shadow handle map (no throttle needed). Lets [SHADOWPROG] readings
+        // be identified: shadow program vs gbuffer-entity program vs fixed-function (0).
+        Pass shadowPassForLog = table.match(RenderCondition.SHADOW, new InputAvailability(true, true, true));
+        Program shadowProgForLog = shadowPassForLog != null ? shadowPassForLog.getProgram() : null;
+        Iris.logger.info("[SHADOWCFG] prog={} fb={} targetsNull={}",
+                shadowProgForLog != null ? shadowProgForLog.getProgramId() : -1,
+                (shadowRenderTargets != null) ? shadowRenderTargets.getDepthSourceFb().getId() : -1,
+                shadowRenderTargets == null);
+
         this.clearPassesFull = ClearPassCreator.createClearPasses(renderTargets, true,
                 programs.getPackDirectives().getRenderTargetDirectives());
         this.clearPasses = ClearPassCreator.createClearPasses(renderTargets, false,
@@ -1427,7 +1436,9 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
         // TEMPORARY DEBUG: read colortex0 immediately after the terrain pass, before the
         // deferred passes overwrite it. Distinguishes "terrain wrote black" from
         // "composite turned good terrain data black".
-        if (debugStageFrameCounter % 30 == 0) {
+        // Throttled to every 300 frames (~5s): the readbacks allocate direct buffers
+        // and stall the GPU pipeline, which caused stutter at %30 (2026-09-04).
+        if (debugStageFrameCounter % 300 == 0) {
             int drawFb = GlStateManager.glGetInteger(GL30.GL_DRAW_FRAMEBUFFER_BINDING);
             int fbStatus = OpenGlHelper.glCheckFramebufferStatus(GL30.GL_DRAW_FRAMEBUFFER);
             int err = GlStateManager.glGetError();
