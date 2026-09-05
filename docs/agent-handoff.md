@@ -27,10 +27,11 @@ modelview в setupTerrain — оставить camera modelview из `iris$begin
 - **Shadow entity program binding (#7 fix): `compiled only` → ЗАДЕПЛОЕН 2026-09-02 19:07 (bak-20260902-1907), НЕ проверен в клиенте.** Фикс корня "mob shadow = atlas": ShadowRenderer теперь биндит shadow program (`shadow.vsh/fsh`) через `beginPass(table.match(SHADOW, ...))` перед `rg.renderEntities()`.  Lambda-коллбэк от DeferredWorldRenderingPipeline → beginPass(shadowPass) → binds FBO (already bound, no-op) + program.  After entity rendering, `Program.unbind()`.  Fork comparison: modern Iris uses layer system (shadow RenderType) → same result.  See evidence-log 2026-09-02.
 - **КОРЕНЬ «2 windows» НАЙДЕН СТАТИЧЕСКИ (2026-08-29, 4-й срез, через сравнение с форком `net.oculus`):** наш `ShadowRenderer.renderShadows` (399-534) рисует entity через ванильный `rg.renderEntities(...)`, но main-pass миксины НЕ shadow-гейчены ⇒ ребиндят main FBO во время shadow-прохода → «2 окна». ФИКС (2026-09-01): (a) `matchPass()` gated on `isRenderingShadow`; (b) `ShadowRenderingState.beginEntityFiltering` + `shouldRenderEntity` + `shouldRenderBlockEntities`; (c) `MixinRenderManager` HEAD-inject on `renderEntityStatic`/`renderMultipass`; (d) `MixinTileEntityRendererDispatcher` HEAD-inject on `render(TE,float,int)`; (e) `ShadowRenderer.renderShadows` calls `beginEntityFiltering` before `rg.renderEntities()`. Детальное сравнение 4 систем: **`docs/render-pipeline-analysis.md`** (создан 2026-08-29).
 - **Краш при загрузке (2026-08-28/29) — НЕ код порта:** native crash в OpenAL64.dll (`alcCreateContext`), звук, не GL. Деплой Кластера A+C оправдан.
-- Last deployed: oculus-mc1.12.2-0.1.jar (reobf, 2026-09-05 20:49, bak-20260905-2049,
-  commit c38f343d6) + relictium-1.2.0.jar. bound=self PROVEN verbatim (uploads land,
-  binding theory DEAD). [ENTPHASE] ships (phase+prog on immediate draws —
-  mob-sky discriminator). НЕ проверено в клиенте.
+- Last deployed: oculus-mc1.12.2-0.1.jar (reobf, 2026-09-05 21:12, bak-20260905-2112,
+  commit 62f52415f) + relictium-1.2.0.jar. Relictium user-edits: benign+required.
+  Red patches = misplaced far terrain (geometry PROVEN working). WAVING-fork found:
+  `#else ftransform()` path bypasses capture entirely. AWAITING: EXP-A (waving OFF
+  on 2112) + EXP-B (bak-20260905-1743 jar swap, waving ON, red-under-feet?).
 
 ## Что развёрнуто
 

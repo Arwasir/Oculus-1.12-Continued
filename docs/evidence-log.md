@@ -1111,6 +1111,87 @@ VBO-ranges/discard.
 НЕ проверено в клиенте. Ждём: `[ENTPHASE]` по фазам (entities под SKY?),
 DRAWSNAP, red, depth.
 
+## 2026-09-05 — A/B: revert-билд true-capture (bak-20260905-2112, commit 62f52415f)
+
+### Мотивация
+
+Репорт: мобы в текстуре неба + растяжение неба/облаков на запад — приписаны моим
+последним изменениям. Единственное поведение-изменяющее изменение в окне —
+true-capture 1743 (всё остальное — read-only пробы). Честный ответ — только A/B:
+`IRIS_TRUE_CAMERA_CAPTURE=false` (дефолт) = поведение всех билдов до 1743.
+Чистый revert одного флага, больше ничего не тронуто (пробы/юнит-ресеты/бленд —
+как были). `[MVVALS]` в этом билде покажет `|mvT|~=1.6` (маркер стороны A).
+
+### Kill-условия
+
+- Симптомы (sky-mobs, west-stretch) ИСЧЕЗЛИ на revert → true-capture их автор
+  (чинить потребителей: outline-branch, sun-vector w=1, volumetric re-anchor —
+  либо оставить revert + пойти формулой форка `u_MVP` для terrain).
+- Симптомы ОСТАЛИСЬ → change exonerated, флаг обратно в true, искать в другом месте.
+
+### Статус
+
+`compiled only` → deployed 2026-09-05 21:12 (bak-20260905-2112 → active).
+НЕ проверено в клиенте. Ждём A/B-вердикт + те же пробы.
+
+## 2026-09-05 — Relictium: разбор коммита rebuild_all + всех модов (вердикт: чисто)
+
+### Находка (источники: `git show --stat 9ee85bd`, `git diff HEAD`, чтение файлов)
+
+- `9ee85bd rebuild all` (+1052/−100, 36 файлов) — это ВЕСЬ Oculus-compat слой, а не
+  правка поведения: `IShaderPipeline`+`ShaderPipelineManager` (интерфейс, в который
+  втыкается Oculus), extended uniforms в `ChunkProgram` (`uModelViewMatrix` и др. —
+  грузятся из `GameRendererContext` ← `ActiveRenderInfo`, корректный источник),
+  `GameRendererContext` (flip-паттерны корректны: NIO-put двигает позицию, flip нужен —
+  в отличие от нативных GL-записей), vertex-форматы, `MixinWorldRenderer` per-layer
+  бинд атласа. Без этого коммита шейдеры вообще не подключаются.
+- Незакоммиченные моды (рабочее дерево): parity-hunk в `begin()` (bind+setup при
+  активном пайплайне) — **REQUIRED**: без него при активном пайплайне НЕ биндится
+  вообще никакая программа (ранний return), draws шли бы со stale-программой;
+  `uCameraPosition` Y-фикс (в базе баг `eyeHeight` без `posY` — фикс корректен);
+  PBR-disable (benign — иначе была бы ошибка компиляции/линковки, их нет);
+  пробы multidraw (read-only + save/restore active unit + try/catch — benign).
+- "До коммитов всё работало" = shader-OFF реальность (там parity-hunk не нужен,
+  путь побайтово upstream Sodium). Вывод: Relictium оправдан ЦЕЛИКОМ (коммит +
+  дерево); баг — 100% Oculus-side. Не откатывать ничего.
+
+## 2026-09-05 — Relictium review + WAVING-fork + red patches explained
+
+### Находка
+
+- **Правки юзера в Relictium — benign + required:** parity-hunk (bind+setup при
+  активном пайплайне — БЕЗ него override вообще не биндится), `uCameraPosition`
+  Y-фикс (корректен), PBR-disable (benign), пробы (read-only). "До коммитов всё
+  работало" = shader-OFF реальность (там parity-hunk не нужен). НЕ откатывать.
+- **Red patches на revert-сборке ОБЪЯСНЕНЫ:** rotation-only V сдвигает мир на `-R*C`
+  (сотни блоков) — видимые красные участки = ДАЛЬНИЙ terrain, сдвинутый в кадр.
+  Геометрия/VBO/ranges/FBO/программа/draws — работают (доказано красным).
+  Nearby void + far red = консистентно со сдвигом, не с отсутствием геометрии.
+- **WAVING-FORK (решающее чтение `program/gbuffers_terrain.glsl:421-436`):**
+  пак имеет ДВА пути: `WAVING_ANYTHING_TERRAIN` → explicit chain
+  (`gbufferModelViewInverse × iris_ModelViewMatrix`, затем `proj × gbufferModelView`,
+  нужен TRUE capture) vs `#else` → `ftransform()` → `u_ModelViewProjectionMatrix`
+  из Relictium/GameRendererContext (корректен ВСЕГДА, от capture не зависит).
+  Patched 105 содержит `DoWave` → у юзера WAVING определён (активный путь — explicit).
+- **Two-window root:** stale-small main framebuffer (resize race, vanilla-origin —
+  поэтому "даже на ванили"). Фикс — форсить framebuffer sync; queued (не terrain).
+- **Entity shadows survey (без имплементации, по приоритету юзера):**
+  `world0/shadow.vsh` → `program/shadow.glsl`: `mat=mc_Entity` (211,257),
+  `position = shadowModelViewInverse × shadowProjectionInverse × ftransform()` (259),
+  `gl_Position = shadowProjection × shadowModelView × position` (298) + distort
+  (`xy/=distortFactor`, `z*=0.2`, 300-303); fragment `DoNaturalShadowCalculation`
+  + shadowcolor-буферы. Наш binder уже гоняет entities через это; pixelized-стиль
+  и culling — отдельным срезом после terrain.
+
+## Протокол двух опытов (без сборок!)
+
+- **EXP-A (текущий 2112):** выключить ВЕСЬ WAVING (foliage/leaves/water/lava/lily/rain)
+  → пак пойдёт `#else`-путём через Relictium-MVP. Terrain появился = весь остаток
+  цепочки (VBO/ranges/FBO/discard) оправдан, виноват только explicit-chain/matrix.
+- **EXP-B:** заменить jar на `oculus-mc1.12.2-0.1.jar.bak-20260905-1743` (лежит в mods),
+  рестарт, WAVING ON → красный terrain ПОД НОГАМИ = true-capture верен (дальше revert
+  red-флага → текстуры); void = смотреть лог, не гадать.
+
 ## 2026-09-05 — handle-противоречие: override 16/19 vs bound 153/155
 
 ### Разбор (источники: Relictium GlProgram/GlObject/ChunkRenderShaderBackend)
