@@ -1226,6 +1226,17 @@ true-capture 1743 (всё остальное — read-only пробы). Чест
 НЕ проверено в клиенте. Ждём: terrain (red? placed?) + небо/мобы + MVVALS,
 всё в чистой сессии без R.
 
+## 2026-09-06 — LWJGL2/cupboard notes: no glGetUniformfv + closed-box verdict
+
+### Находка
+
+- В LWJGL 2.9.4 НЕТ `glGetUniformfv` векторно-матричных геттеров (только скалярные
+  `glGetUniformf/i`) — первая версия `[UNIVALS]` не скомпилировалась; переписана на
+  locations + args бэкенда (bak-20260906-0033, commit 05cd0f394).
+- Closed-box тест юзера (со всех сторон окружён террейном, всё равно void, no red):
+  убивает far/frustum/loading/discard-adjacent классы разом. Остаток: clip-all,
+  пустые ranges beyond-first, FBO/viewport в момент draw, VBO-слоты в момент draw.
+
 ## 2026-09-06 — reconciled design RETRACTED: line 454 reads the shared uniform
 
 ### Разбор (чистая математика, без новых данных)
