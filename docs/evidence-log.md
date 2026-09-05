@@ -1262,6 +1262,31 @@ Kill bilateral: красный terrain = V-цепочка была винова�
 `compiled only` → deployed 2026-09-06 00:43 (bak-20260906-0043 → active).
 НЕ проверено в клиенте. Ждём: красный terrain да/нет (+ `[FORKCLIP]` в логе).
 
+## 2026-09-06 — RED CONFIRMED: geometry path fully exonerated, V-chain dead
+
+### Находка (источник: визуал юзера + лог `[FORKCLIP]` applied)
+
+- Юзер: ВСЁ КРАСНОЕ в радиусе ~20 чанков от 0,0; дальше белое. Red = solid draws
+  растеризуются: геометрия/VBO/ranges/VAO/FBO/draws/программа/стейт — ВСЁ работает.
+  (Радиус ~20 = загруженные чанки вокруг спавна; белое дальше = небо/void за
+  render distance, не баг рендера.)
+- Единственное отличие FORKCLIP-сборки от всех предыдущих: формула клипа
+  `u_MVP × (pos+offset)` вместо `proj × gbufferModelView × (V^-1·V·(...))`.
+  Вывод: V-цепочка (все её варианты: T(C), plain, live, synthesized, true-capture —
+  каждый с доказательством "корректности") была НЕПРИГОДНА в рантайме, а MVP-форма
+  работает с первого кадра. Вероятный механизм: пара V^-1/V расходилась в рантайме
+  (тайминги апдейтов uniforms-system vs прямых заливок), а single-matrix MVP такого
+  класса ошибок не имеет в принципе.
+- Следствие: перманентный фикс = формула форка (уже работает), red revert → цвета.
+
+## 2026-09-06 — red revert, FORKCLIP stays (bak-20260906-0058, commit 3279e2e12)
+
+### Статус
+
+`compiled only` → deployed 2026-09-06 00:58 (bak-20260906-0058 → active).
+НЕ проверено в клиенте. Ждём: ТЕКСТУРЫ (alpha-discard держится?) + placement
+(под ногами, не сдвинут?) + небо/мобы/тени следом.
+
 ## 2026-09-06 — LWJGL2/cupboard notes: no glGetUniformfv + closed-box verdict
 
 ### Находка
