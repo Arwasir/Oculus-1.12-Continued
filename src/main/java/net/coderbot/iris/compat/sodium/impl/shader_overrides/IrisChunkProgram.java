@@ -192,6 +192,29 @@ public class IrisChunkProgram extends ChunkProgram {
         uniformMatrix(uModelViewMatrix, modelViewMatrix);
         uniformMatrix(uNormalMatrix, normalMatrix);
         uniformMatrix(uModelViewInverse, modelViewInverse);
+
+        // TEMPORARY [UNIVALS] probe: records what the backend FEEDS this setup call
+        // plus uniform locations in the bound program (listed in agent-handoff cleanup).
+        // NOTE LWJGL2 has no glGetUniformfv vector/matrix getters (only scalar
+        // glGetUniformf/i), so values are verified structurally instead: nonzero scales
+        // + valid locations + proven binding (bound==self) = uploads land by construction.
+        // Kills "backend feeds zero scales" either way (XHFP expects ~0.0004885).
+        if (firstSighting || (solidStateCounter % 300) == 0) {
+            try {
+                int boundNow = org.lwjgl.opengl.GL11.glGetInteger(org.lwjgl.opengl.GL20.GL_CURRENT_PROGRAM);
+                int locMV = org.lwjgl.opengl.GL20.glGetUniformLocation(boundNow, "iris_ModelViewMatrix");
+                int locInv = org.lwjgl.opengl.GL20.glGetUniformLocation(boundNow, "gbufferModelViewInverse");
+                int locScale = org.lwjgl.opengl.GL20.glGetUniformLocation(boundNow, "u_ModelScale");
+                int locCam = org.lwjgl.opengl.GL20.glGetUniformLocation(boundNow, "cameraPosition");
+                net.coderbot.iris.Probe.log("UNIVALS", "prog=" + programName + " bound=" + boundNow
+                        + " mvLoc=" + locMV + " invLoc=" + locInv
+                        + " scaleLoc=" + locScale + " camLoc=" + locCam
+                        + " modelScale=" + modelScale + " textureScale=" + textureScale);
+            } catch (Throwable t) {
+                // Probes must never throw in hot paths (lesson 2026-09-05).
+                net.coderbot.iris.Probe.log("UNIVALS", "prog=" + programName + " unreadable:" + t);
+            }
+        }
     }
 
     @Override
