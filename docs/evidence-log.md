@@ -922,3 +922,42 @@ Kill: `|mvT|~0` при `|cam|` в сотнях = capture не камера (чи
 
 `compiled only` → deployed 2026-09-05 15:44 (bak-20260905-1544 → active).
 НЕ проверено в клиенте. Ждём: `[MVVALS]`, `[SOLIDSTATE]` по программам.
+
+## 2026-09-05 — 4-way terrain comparison (vanilla/fork/upstream/ours) + live-matrix experiment
+
+### Находка
+
+- **Vanilla (mc-source):** `EntityRenderer.renderWorldPass:1366/1457` биндит атлас
+  на текущем (дефолтном) юните ПЕРЕД слоями; `renderBlockLayer` сам не биндит;
+  `bindTexture` идёт на CURRENT unit; `WorldVertexBufferUploader.draw` — только
+  upload+draw, без текстур/blend/alpha.
+- **Upstream (iris-ref, modern Iris):** terrain-семплеры строит `IrisRenderingPipeline`,
+  atlas (`tex`) на юните 0 (+lightmap 2), id из `pass.getAtlas()`, бинд per-draw в
+  `setupState` (не в `use`).
+- **Fork (`I:\MINECRAFT_MODS\Oculus/oculus-1.12.2`, `net.oculus`) — НАЙДЕН:**
+  `OculusRelictiumChunkProgram.setup:59-80` = `bindUniforms → super.setup →
+  bindSamplers+bindImages → uploadIrisMatrices`; матрицы из **LIVE GL-стека**
+  (`MatrixState`: `glGetFloat` в момент отрисовки), inverse/transpose/MVP локально;
+  offset — per-vertex attribute (как у нас); семплеры EXTERNAL (наследуют текущий
+  GL-бинд; атлас — ванильный/Relictium-бинд 1366/1457 + `MixinWorldRenderer` per-layer).
+  Capture (`capturePostCameraSetup`) — только для НЕ-terrain пути.
+- **Ours vs fork, ключевое расхождение:** матрицы terrain — captured once-per-frame
+  (у нас) vs live-at-draw (форк). Остальное совпадает (attribute-offset, external
+  atlas inheritance, setup order).
+- `[MVVALS]` (`|mvT|~1.6` при `|cam|~220`) при живом GL-стеке обязан показать
+  `|mvT|~|cam|`, если стек держит камеру — заодно валидирует сам рид.
+
+## 2026-09-05 — EXPERIMENT: live GL modelview (bak-20260905-1610, commit 98798d59e)
+
+### Что сделано (`compiled only`, `unverified` в клиенте)
+
+`IrisChunkProgram.setup` читает modelview live из GL-стека (reused static buffer,
+clear+flip — корректно при любом JOML-индексировании), зеркало форка.
+Kill bilateral: terrain появился = capture был stale/garbage (и `[MVVALS]` покажет
+`|mvT|~|cam|`); всё так же чёрный = матрицы как семейство `DEAD`, идти в
+sampler/discard/VBO (атлас-discard `color.a<=1e-5` + `tex`-биндинг — следующие).
+
+### Статус
+
+`compiled only` → deployed 2026-09-05 16:10 (bak-20260905-1610 → active).
+НЕ проверено в клиенте. Ждём: terrain видим? `[MVVALS]` значения? after-terrain?

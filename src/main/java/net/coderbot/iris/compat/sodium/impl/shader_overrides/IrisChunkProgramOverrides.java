@@ -26,6 +26,14 @@ import java.util.Optional;
 public class IrisChunkProgramOverrides {
     private static final ShaderConstants EMPTY_CONSTANTS = ShaderConstants.builder().build();
 
+    // TEMPORARY DEBUG (transparent-terrain hunt, 2026-09-05; revert after verdict either way):
+    // when true, the SOLID terrain fragment shader is short-circuited to solid red with no
+    // sampling and no discard. Bilateral kill: red terrain appears -> geometry, matrices,
+    // VBOs, FBO and rasterizer are ALL fine and the root is fragment sampling/discard
+    // (atlas path); still nothing -> fragments never reach the rasterizer (clip/VBO/ranges/
+    // FBO-target). Listed in docs/agent-handoff.md cleanup.
+    private static final boolean DEBUG_SOLID_RED = true;
+
     private final EnumMap<IrisTerrainPass, ChunkProgram> programs = new EnumMap<>(IrisTerrainPass.class);
 
     private int versionCounterForSodiumShaderReload = -1;
@@ -93,6 +101,15 @@ public class IrisChunkProgramOverrides {
 
         if (source == null) {
             return null;
+        }
+
+        if (DEBUG_SOLID_RED && pass == IrisTerrainPass.GBUFFER_SOLID) {
+            int mainIdx = source.indexOf("void main() {");
+            if (mainIdx >= 0) {
+                source = source.substring(0, mainIdx) + "void main() { gl_FragData[0] = vec4(1.0, 0.0, 0.0, 1.0); return;"
+                        + source.substring(mainIdx + "void main() {".length());
+                Iris.logger.info("[DEBUGRED] solid terrain fragment short-circuited to red");
+            }
         }
 
         return new GlShader(device, ShaderType.FRAGMENT, new ResourceLocation("iris",
