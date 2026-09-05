@@ -951,6 +951,37 @@ fragment sampling/discard (atlas-путь); всё равно пусто = фр�
 `compiled only` → deployed 2026-09-05 16:39 (bak-20260905-1639 → active).
 НЕ проверено в клиенте. Ждём: красный terrain да/нет (+ after-terrain/depth).
 
+## 2026-09-05 — red verdict: NO red + the flip() post-mortem (both decisive)
+
+### Находка (источник: log-probe сессии 16:40–16:45; чтение JOML MemUtil/Matrix4f)
+
+1. **`[DEBUGRED]` applied 13×, zero red pixels anywhere** → fragments never reach
+   the rasterizer (geometry/clip/VBO/ranges/FBO-target branch). НО с оговоркой:
+   билд ронял слои исключением (п.2), так что вердикт смешанный — повтор после фикса.
+2. **Механизм IOB найден чтением кода, не гаданием:** LWJGL2-нативные GL-записи НЕ
+   двигают position буфера. `clear() → glGetFloat (pos стоит 0) → flip()` схлопывает
+   limit в 0 → JOML-`set` (абсолютное чтение от `position()=0`, `MemUtil:1997`,
+   `Matrix4f:2296-2298`) умирает на индексе 0. Оригинальный capture-путь (без flip)
+   был корректен всегда. Урок: нативные записи ≠ NIO relative-put.
+3. `[SKYSUN]+[SKYMOON]` оба живы (147/148 → 39/40; разово 0/0 mid-reload = транзиент).
+   Dusk-трекинг `[SKYPROBE]` day→dusk совпадает с репортом юзера про ночь.
+4. Ночной black-band кандидат: sunrise/sunset fan (ordinal 0 — единственный draw в
+   `renderSky`, который мы не трогаем) через sky-шейдер в сумерках. Отдельный срез.
+
+## 2026-09-05 — flip removed + setup hardened (bak-20260905-1653, commit 3d373ec42)
+
+### Что сделано (`compiled only`, `unverified` в клиенте)
+
+Без `flip()` + try/catch с captured-fallback: setup() больше никогда не роняет слой.
+Заодно это ПЕРВЫЙ билд, где live-матричный эксперимент реально исполняется (до этого
+он умирал до заливки) — вердикт bilateral из 1610 наконец валиден.
+
+### Статус
+
+`compiled only` → deployed 2026-09-05 16:53 (bak-20260905-1653 → active).
+НЕ проверено в клиенте. Ждём: terrain (впервые с живым экспериментом), `[MVVALS]`
+`|mvT|` (валидация рида), отсутствие layer errors.
+
 ## 2026-09-05 — 4-way terrain comparison (vanilla/fork/upstream/ours) + live-matrix experiment
 
 ### Находка

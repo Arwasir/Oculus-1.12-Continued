@@ -19,6 +19,10 @@ public class IrisChunkProgram extends ChunkProgram {
     // Uniform variable binding indexes
     private final int uModelViewMatrix;
     private final int uNormalMatrix;
+    // Location of the shader's gbufferModelViewInverse sampler-matrix: uploaded directly
+    // from the same local matrix as uModelViewMatrix so the V^-1*V pair in the shader is
+    // consistent by construction (-1 when the shader doesn't declare it, e.g. shadow).
+    private final int uModelViewInverse;
     // TEMPORARY [SOLIDSTATE] probe throttle. Listed in docs/agent-handoff.md cleanup.
     private static int solidStateCounter = 0;
     // Reused live-matrix buffer (client render thread only). See EXPERIMENT below.
@@ -44,6 +48,7 @@ public class IrisChunkProgram extends ChunkProgram {
         this.programName = name;
         this.uModelViewMatrix = this.getUniformLocation("iris_ModelViewMatrix");
         this.uNormalMatrix = this.getUniformLocation("iris_NormalMatrix");
+        this.uModelViewInverse = this.getUniformLocation("gbufferModelViewInverse");
         // One-shot uniform-location probe (no throttle needed: runs once per program
         // creation). Kills the "iris_ModelViewMatrix never uploaded (location -1, shader
         // reads default zero matrix -> everything clipped -> invisible solid terrain)"
@@ -104,34 +109,20 @@ public class IrisChunkProgram extends ChunkProgram {
 
         // The terrain vertex shader positions vertices as
         //   gl_ProjectionMatrix * gbufferModelView * (gbufferModelViewInverse * iris_ModelViewMatrix * (pos + modelOffset))
-        // which only reduces to the correct gl_ProjectionMatrix * gbufferModelView * worldPos when
-        // iris_ModelViewMatrix * (pos + modelOffset) == gbufferModelView * worldPos.
-        //
         // Reference frames (verified 2026-09-05 against Relictium source + patched GLSL):
-        // - iris_Pos is RENDER-origin-relative: ChunkGraphicsState takes container.getRenderX()
-        //   = getOriginX() - 8, and the packer stores positions relative to that origin.
-        // - iris_ModelOffset is renderOrigin-minus-camera: ChunkCameraContext.getChunkModelOffset
-        //   computes state.getX() - camera, where state X is the same render origin. The -8
-        //   cancels: (pos + modelOffset) == worldPos - cameraPos (player space), exactly.
-        // - Therefore iris_ModelViewMatrix must be the PLAIN camera gbufferModelView:
-        //   gbufferModelView * (worldPos - cameraPos) == gbufferModelView * worldPos, because
-        //   viewMatrix * cameraPos == 0 (the camera is the origin of view space by definition).
-        //   There is no double camera-translation to compensate.
-        // - The T(cameraPos) premultiplication previously done here (added 2026-08-27 on the
-        //   false "double translation" premise) shifted every sodium-path vertex by +cameraPos
-        //   (hundreds of blocks) after gbufferModelViewInverse, i.e. terrain rendered far
-        //   off-screen: draws executed, zero depth/coverage, black gbuffer. Upstream Iris uses
-        //   the plain camera modelview here as well.
-        // EXPERIMENT 2026-09-05 (transparent-terrain hunt): read the modelview LIVE from
-        // the GL stack at draw time, mirroring the working fork (OculusRelictiumChunkProgram
-        // + MatrixState.updateModelViewMatrix), INSTEAD OF CapturedRenderingState.
-        // Decides the whole matrix family at once (see evidence-log for kill conditions).
-        // BUFFER SEMANTICS (verified 2026-09-05 the hard way — log showed IOB at set()):
-        // LWJGL2 native GL writes do NOT advance the buffer position, so NO flip() here:
-        // clear() puts position at 0, the native call fills [0..16), and JOML-set reads
-        // absolute from position()=0. A flip() would collapse limit to the un-advanced
-        // position (0) and set() dies with IndexOutOfBounds at index 0 — which is exactly
-        // what bak-20260905-1610 did on every layer of every frame.
+        // - iris_Pos is RENDER-origin-relative, iris_ModelOffset is renderOrigin-minus-camera,
+        //   so (pos + modelOffset) == worldPos - cameraPos (player space), exactly.
+        // - The 1.12.2 GL modelview stack carries NO camera translation (vanilla translates
+        //   per-object; verified 2026-09-05: [MVVALS] |mvT|~=1.6 bob-scale while |cam|~=220,
+        //   on live reads too). A rotation-only matrix here shifts every vertex by -R*C
+        //   at line 454 (gl_Position = proj * gbufferModelView * position), i.e. hundreds
+        //   of blocks off-screen: draws execute, zero depth/coverage. That was transparent
+        //   terrain on every pack with every matrix variant tried before.
+        // FIX (surgical, sodium path only): synthesize the true camera view matrix as
+        //   V = R_live with translation column replaced by -R*C (C = unshifted eye pos).
+        // Then V*C == 0 and the shader chain reduces to worldPos exactly. The matching
+        // gbufferModelViewInverse is uploaded directly below from the same local matrix
+        // (never rely on the uniforms-system copy being in sync at draw time).
         net.coderbot.iris.vendored.joml.Matrix4f modelViewMatrix;
         {
             boolean liveReadOk = false;
@@ -146,31 +137,42 @@ public class IrisChunkProgram extends ChunkProgram {
                 // camera matrix and say so loudly instead of failing the whole layer.
                 net.coderbot.iris.Probe.log("MVREADFAIL", "live GL read failed, captured fallback: " + t);
             }
-            if (liveReadOk) {
-                modelViewMatrix = live;
-            } else {
+            if (!liveReadOk || live == null) {
                 net.coderbot.iris.compat.sodium.wrapper.math.Matrix4f captured =
                         net.coderbot.iris.uniforms.CapturedRenderingState.INSTANCE.getGbufferModelView();
                 if (captured != null) {
-                    modelViewMatrix = new net.coderbot.iris.vendored.joml.Matrix4f(captured.getDelegate());
+                    live = new net.coderbot.iris.vendored.joml.Matrix4f(captured.getDelegate());
                 } else {
-                    java.nio.FloatBuffer fb = BufferUtils.createFloatBuffer(16);
-                    org.lwjgl.opengl.GL11.glGetFloat(org.lwjgl.opengl.GL11.GL_MODELVIEW_MATRIX, fb);
-                    modelViewMatrix = new net.coderbot.iris.vendored.joml.Matrix4f().set(fb);
+                    live = new net.coderbot.iris.vendored.joml.Matrix4f();
                 }
+                liveReadOk = true;
             }
+            // R*C with R rows (JOML mXY = column X row Y; row i = m0i,m1i,m2i).
+            net.coderbot.iris.vendored.joml.Vector3d eye =
+                    net.coderbot.iris.uniforms.CameraUniforms.getUnshiftedCameraPosition();
+            float ex = (float) eye.x;
+            float ey = (float) eye.y;
+            float ez = (float) eye.z;
+            float tx = -(live.m00() * ex + live.m10() * ey + live.m20() * ez);
+            float ty = -(live.m01() * ex + live.m11() * ey + live.m21() * ez);
+            float tz = -(live.m02() * ex + live.m12() * ey + live.m22() * ez);
+            live.m30(tx).m31(ty).m32(tz).m33(1.0f);
+            modelViewMatrix = live;
         }
         net.coderbot.iris.vendored.joml.Matrix4f normalMatrix =
                 new net.coderbot.iris.vendored.joml.Matrix4f(modelViewMatrix);
         normalMatrix.invert();
         normalMatrix.transpose();
+        // Upload the matching inverse directly: guarantees the V^-1*V pair in the shader
+        // is consistent no matter what the uniforms system holds at draw time.
+        net.coderbot.iris.vendored.joml.Matrix4f modelViewInverse =
+                new net.coderbot.iris.vendored.joml.Matrix4f(modelViewMatrix);
+        modelViewInverse.invert();
 
-        // TEMPORARY [MVVALS] probe: logs the captured modelview translation vs the
+        // TEMPORARY [MVVALS] probe: logs the UPLOADED modelview translation vs the
         // actual camera position (pure Java reads — no GL calls, cannot abort setup).
-        // Kills the stale-capture family either way: |mvT|≈0 (or shadow-scale) while
-        // |cam| is hundreds of blocks = capture is NOT the camera (fix capture point);
-        // mvT≈-R·C (magnitude ≈ |cam|) = capture correct = matrices DEAD as a family,
-        // move to discard/attribute/VBO suspects. Throttled with the state probe.
+        // Expect mvT≈-R·C (magnitude ≈ |cam|). If |mvT| collapses back to ~1.6 while
+        // |cam| is hundreds, the -R*C synthesis above regressed.
         if ((solidStateCounter % 180) == 0) {
             try {
                 java.nio.FloatBuffer mvb = java.nio.ByteBuffer.allocateDirect(64)
@@ -189,6 +191,7 @@ public class IrisChunkProgram extends ChunkProgram {
 
         uniformMatrix(uModelViewMatrix, modelViewMatrix);
         uniformMatrix(uNormalMatrix, normalMatrix);
+        uniformMatrix(uModelViewInverse, modelViewInverse);
     }
 
     @Override
