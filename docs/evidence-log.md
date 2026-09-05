@@ -982,6 +982,32 @@ fragment sampling/discard (atlas-путь); всё равно пусто = фр�
 НЕ проверено в клиенте. Ждём: terrain (впервые с живым экспериментом), `[MVVALS]`
 `|mvT|` (валидация рида), отсутствие layer errors.
 
+## 2026-09-05 — rotation-only stack PROVEN + translation synthesis (bak-20260905-1724)
+
+### Находка
+
+- `[MVVALS]` на LIVE-риде: `|mvT|~=1.6` при `|cam|~=220` — GL modelview 1.12.2 НЕ
+  несёт camera translation вообще (ваниль транслирует per-object; bob-scale остатки).
+  Следствие для строки 454 (`gl_Position = proj * gbufferModelView * position`):
+  при rotation-only V получается сдвиг на `-R*C` (сотни блоков) — terrain мимо
+  экрана на всех билдах со всеми вариантами матриц. Именно наблюдаемое.
+- Почему вода/сущности живы: им либо не нужен translation (направления), либо свой путь.
+- Фикс строго хирургический (только sodium-путь, commit 7b7671490):
+  translation-колонка заменена на `-R*C` из unshifted eye pos; парный
+  `gbufferModelViewInverse` залит напрямую из той же локальной матрицы (консистентная
+  пара по построению, не зависит от uniforms-системы); normal — как раньше.
+  Остальные потребители capture (entities/sky/frustum) не тронуты — они работают.
+
+### Kill-condition
+
+Terrain виден + depth пишет + `[MVVALS] |mvT|~=|cam|`. Иначе — смотреть, ЧТО
+именно в логе отличается (а не гадать дальше).
+
+### Статус
+
+`compiled only` → deployed 2026-09-05 17:24 (bak-20260905-1724 → active).
+НЕ проверено в клиенте.
+
 ## 2026-09-05 — 4-way terrain comparison (vanilla/fork/upstream/ours) + live-matrix experiment
 
 ### Находка

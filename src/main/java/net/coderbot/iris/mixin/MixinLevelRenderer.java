@@ -59,7 +59,7 @@ public class MixinLevelRenderer {
         // camera transform; the projection is the sky-extended one (far*2.0, renderWorldPass:1347),
         // which is exactly what the sky draws use. iris$beginClouds and iris$renderTerrainShadows
         // re-capture after the projection restore (far*SQRT_2) for the clouds and the terrain.
-        iris$captureMatrices();
+        iris$captureMatrices(partialTicks);
 
         Program.unbind();
 
@@ -71,10 +71,50 @@ public class MixinLevelRenderer {
 
     @Unique
     private static void iris$captureMatrices() {
+        iris$captureMatrices(1.0F);
+    }
+
+    @Unique
+    private static void iris$captureMatrices(float partialTicks) {
         MODELVIEW_BUFFER.clear();
         PROJECTION_BUFFER.clear();
         GlStateManager.getFloat(GL11.GL_MODELVIEW_MATRIX, MODELVIEW_BUFFER);
         GlStateManager.getFloat(GL11.GL_PROJECTION_MATRIX, PROJECTION_BUFFER);
+        // 1.12.2 GL modelview carries NO camera translation (vanilla translates per-object;
+        // verified 2026-09-05: live reads show bob-scale |t|~=1.6 vs |cam|~=220). But the
+        // patched sodium shaders need a TRUE camera view matrix: line 454 does
+        // gl_Position = proj * gbufferModelView * position with player-space position,
+        // which is only correct when V*C == 0, i.e. translation == -R*C. Relictium's own
+        // vanilla path gets this from ActiveRenderInfo, never from the GL stack.
+        // Synthesize it here so EVERY consumer (terrain override, matrix uniforms, sky,
+        // frustum culler) sees one true camera matrix, matching upstream Iris. Rotation
+        // (incl. bob/hurt) stays exactly as vanilla rendered it; only translation is set.
+        // Buffer semantics: native GL writes do not advance position, absolute puts below
+        // don't move it either, so fromFloatBuffer reads [0..16) correctly (no flip!).
+        try {
+            Entity viewEntity = Minecraft.getMinecraft().getRenderViewEntity();
+            if (viewEntity != null) {
+                net.minecraft.util.math.Vec3d eye = viewEntity.getPositionEyes(partialTicks);
+                float cx = (float) eye.x;
+                float cy = (float) eye.y;
+                float cz = (float) eye.z;
+                float r00 = MODELVIEW_BUFFER.get(0);
+                float r01 = MODELVIEW_BUFFER.get(1);
+                float r02 = MODELVIEW_BUFFER.get(2);
+                float r10 = MODELVIEW_BUFFER.get(4);
+                float r11 = MODELVIEW_BUFFER.get(5);
+                float r12 = MODELVIEW_BUFFER.get(6);
+                float r20 = MODELVIEW_BUFFER.get(8);
+                float r21 = MODELVIEW_BUFFER.get(9);
+                float r22 = MODELVIEW_BUFFER.get(10);
+                MODELVIEW_BUFFER.put(12, -(r00 * cx + r10 * cy + r20 * cz));
+                MODELVIEW_BUFFER.put(13, -(r01 * cx + r11 * cy + r21 * cz));
+                MODELVIEW_BUFFER.put(14, -(r02 * cx + r12 * cy + r22 * cz));
+            }
+        } catch (Throwable t) {
+            // Capture must never throw (would break beginLevelRender); keep GL-read values.
+            net.coderbot.iris.Probe.log("MVCAPFAIL", "translation synthesis failed: " + t);
+        }
         CapturedRenderingState.INSTANCE.setGbufferModelView(Matrix4f.fromFloatBuffer(MODELVIEW_BUFFER));
         CapturedRenderingState.INSTANCE.setGbufferProjection(Matrix4f.fromFloatBuffer(PROJECTION_BUFFER));
     }
@@ -159,7 +199,7 @@ public class MixinLevelRenderer {
         // GL modelview at this point is still the camera transform from setupCameraTransform.
         // A prior theory blaming sky-rotated leftovers is DEAD; do not "fix" this to
         // projection-only without new evidence.
-        iris$captureMatrices();
+        iris$captureMatrices(partialTicks);
         Iris.getPipelineManager().getPipeline().ifPresent(pipeline ->
                 pipeline.setPhase(WorldRenderingPhase.CLOUDS));
     }

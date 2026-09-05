@@ -19,14 +19,11 @@ public class IrisChunkProgram extends ChunkProgram {
     // Uniform variable binding indexes
     private final int uModelViewMatrix;
     private final int uNormalMatrix;
-    // Location of the shader's gbufferModelViewInverse sampler-matrix: uploaded directly
-    // from the same local matrix as uModelViewMatrix so the V^-1*V pair in the shader is
-    // consistent by construction (-1 when the shader doesn't declare it, e.g. shadow).
+    // Location of the shader's gbufferModelViewInverse: uploaded directly from the same
+    // local matrix (-1 when undeclared, e.g. shadow program — upload guarded).
     private final int uModelViewInverse;
     // TEMPORARY [SOLIDSTATE] probe throttle. Listed in docs/agent-handoff.md cleanup.
     private static int solidStateCounter = 0;
-    // Reused live-matrix buffer (client render thread only). See EXPERIMENT below.
-    private static final FloatBuffer LIVE_MODELVIEW_BUFFER = BufferUtils.createFloatBuffer(16);
     // Change-detection: log every distinct per-program state (guarantees each program
     // appears at least once since the name prefixes the key), then stay silent.
     private static String lastSolidStateKey = "";
@@ -113,51 +110,24 @@ public class IrisChunkProgram extends ChunkProgram {
         // - iris_Pos is RENDER-origin-relative, iris_ModelOffset is renderOrigin-minus-camera,
         //   so (pos + modelOffset) == worldPos - cameraPos (player space), exactly.
         // - The 1.12.2 GL modelview stack carries NO camera translation (vanilla translates
-        //   per-object; verified 2026-09-05: [MVVALS] |mvT|~=1.6 bob-scale while |cam|~=220,
-        //   on live reads too). A rotation-only matrix here shifts every vertex by -R*C
-        //   at line 454 (gl_Position = proj * gbufferModelView * position), i.e. hundreds
-        //   of blocks off-screen: draws execute, zero depth/coverage. That was transparent
-        //   terrain on every pack with every matrix variant tried before.
-        // FIX (surgical, sodium path only): synthesize the true camera view matrix as
-        //   V = R_live with translation column replaced by -R*C (C = unshifted eye pos).
-        // Then V*C == 0 and the shader chain reduces to worldPos exactly. The matching
-        // gbufferModelViewInverse is uploaded directly below from the same local matrix
-        // (never rely on the uniforms-system copy being in sync at draw time).
+        //   per-object); MixinLevelRenderer's capture synthesizes translation -R*C, making
+        //   this a TRUE camera view matrix V with V*C == 0. Then V^-1*V*(pos+offset) ==
+        //   pos+offset and line 454 reduces to proj*V*worldPos exactly. Upstream parity.
         net.coderbot.iris.vendored.joml.Matrix4f modelViewMatrix;
         {
-            boolean liveReadOk = false;
-            net.coderbot.iris.vendored.joml.Matrix4f live = null;
-            try {
-                LIVE_MODELVIEW_BUFFER.clear();
-                org.lwjgl.opengl.GL11.glGetFloat(org.lwjgl.opengl.GL11.GL_MODELVIEW_MATRIX, LIVE_MODELVIEW_BUFFER);
-                live = new net.coderbot.iris.vendored.joml.Matrix4f().set(LIVE_MODELVIEW_BUFFER);
-                liveReadOk = true;
-            } catch (Throwable t) {
-                // Setup must never throw (lesson 2026-09-05): fall back to the captured
-                // camera matrix and say so loudly instead of failing the whole layer.
-                net.coderbot.iris.Probe.log("MVREADFAIL", "live GL read failed, captured fallback: " + t);
+            // Capture now carries the true camera matrix (translation synthesized at
+            // capture time in MixinLevelRenderer); use it directly. The live-read
+            // experiment is over (its flip bug voided bak-20260905-1610; post-fix live
+            // content equals this capture anyway).
+            net.coderbot.iris.compat.sodium.wrapper.math.Matrix4f captured =
+                    net.coderbot.iris.uniforms.CapturedRenderingState.INSTANCE.getGbufferModelView();
+            if (captured != null) {
+                modelViewMatrix = new net.coderbot.iris.vendored.joml.Matrix4f(captured.getDelegate());
+            } else {
+                // First frames before any capture: identity keeps setup alive (setup must
+                // never throw); terrain may misplace for a frame until capture lands.
+                modelViewMatrix = new net.coderbot.iris.vendored.joml.Matrix4f();
             }
-            if (!liveReadOk || live == null) {
-                net.coderbot.iris.compat.sodium.wrapper.math.Matrix4f captured =
-                        net.coderbot.iris.uniforms.CapturedRenderingState.INSTANCE.getGbufferModelView();
-                if (captured != null) {
-                    live = new net.coderbot.iris.vendored.joml.Matrix4f(captured.getDelegate());
-                } else {
-                    live = new net.coderbot.iris.vendored.joml.Matrix4f();
-                }
-                liveReadOk = true;
-            }
-            // R*C with R rows (JOML mXY = column X row Y; row i = m0i,m1i,m2i).
-            net.coderbot.iris.vendored.joml.Vector3d eye =
-                    net.coderbot.iris.uniforms.CameraUniforms.getUnshiftedCameraPosition();
-            float ex = (float) eye.x;
-            float ey = (float) eye.y;
-            float ez = (float) eye.z;
-            float tx = -(live.m00() * ex + live.m10() * ey + live.m20() * ez);
-            float ty = -(live.m01() * ex + live.m11() * ey + live.m21() * ez);
-            float tz = -(live.m02() * ex + live.m12() * ey + live.m22() * ez);
-            live.m30(tx).m31(ty).m32(tz).m33(1.0f);
-            modelViewMatrix = live;
         }
         net.coderbot.iris.vendored.joml.Matrix4f normalMatrix =
                 new net.coderbot.iris.vendored.joml.Matrix4f(modelViewMatrix);
