@@ -829,3 +829,32 @@ upstream `SHADER_STORAGE`-бита, FBO/drawBuffers mismatch (`[TERRAIN FB]` ч�
 `compiled only` → deployed 2026-09-05 01:12 (bak-20260905-0112 → active).
 НЕ проверено в клиенте. Ждём: `[SOLIDSTATE]` по SOLID vs TRANSLUCENT, `[SKYMOON]`,
 after-terrain ридбэки.
+
+## 2026-09-05 — re-probe: moon жив, камера двигалась, SOLIDSTATE слеп к translucent
+
+### Находка (источник: log-probe, точные строки)
+
+- `[SKYMOON] moon unit=0 prog=148/41/40` ×5 — redirect работает, луна рисуется через
+  sky-шейдер с unit 0. Ночной plane остаётся визуальным вопросом (квадрат? за луной?).
+- Камера двигалась между чёрными и ненулевыми сэмплами — НО в 01:17:25 та же камера
+  даёт SOLID-чёрный: solid действительно пуст, не артефакт взгляда в небо.
+- `[SOLIDSTATE]` 5/5 только terrain: общий static-счётчик крутится в основном на
+  terrain-сетапах (их сотни за кадр), translucent не попал ни разу. Фикс: key с
+  детекцией изменений (имя программы в ключе → каждая программа логируется минимум
+  раз) + alphaFunc/alphaRef в выводе (в 0128). Заодно пойман compile-error
+  `ResourceLocation + boolean` (в Java это не конкатенация).
+- Урок идентификации билда: теги не различают 2356 vs 0034 vs 0112; впредь сверять
+  mtime jar == build jar до вердиктов (bash Get-Item).
+
+## 2026-09-05 — [SOLIDSTATE] v2 + Sturmvergleich (bak-20260905-0128, commit 2e40e2b41)
+
+### Что сделано (`compiled only`, `unverified` в клиенте)
+
+`IrisChunkProgram.setup`: change-detection ключ + `alphaFunc`/`alphaRef`.
+Kill: любое различие SOLID vs TRANSLUCENT = корень; идентичность = discard/
+attribute/VBO-подозреваемые.
+
+### Статус
+
+`compiled only` → deployed 2026-09-05 01:28 (bak-20260905-0128 → active).
+НЕ проверено в клиенте.

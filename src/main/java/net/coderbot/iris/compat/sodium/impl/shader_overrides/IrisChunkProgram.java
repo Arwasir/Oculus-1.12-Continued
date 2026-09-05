@@ -74,9 +74,10 @@ public class IrisChunkProgram extends ChunkProgram {
             boolean blend = org.lwjgl.opengl.GL11.glIsEnabled(org.lwjgl.opengl.GL11.GL_BLEND);
             boolean alphaTest = org.lwjgl.opengl.GL11.glIsEnabled(org.lwjgl.opengl.GL11.GL_ALPHA_TEST);
             int alphaFunc = org.lwjgl.opengl.GL11.glGetInteger(org.lwjgl.opengl.GL11.GL_ALPHA_TEST_FUNC);
-            java.nio.FloatBuffer alphaRefBuf = org.lwjgl.BufferUtils.createFloatBuffer(1);
-            org.lwjgl.opengl.GL11.glGetFloat(org.lwjgl.opengl.GL11.GL_ALPHA_TEST_REF, alphaRefBuf);
-            float alphaRef = alphaRefBuf.get(0);
+            // Scalar getter: LWJGL2 glGetFloat(pname, buffer) demands 16 remaining
+            // floats (matrix-sized reads); a 1-float buffer throws IllegalArgumentException
+            // here, aborting setup() before uniforms upload (killed solid terrain 0128).
+            float alphaRef = org.lwjgl.opengl.GL11.glGetFloat(org.lwjgl.opengl.GL11.GL_ALPHA_TEST_REF);
             String key = programName + "|" + depthTest + depthFunc + depthMask + cull + frontFace
                     + scissor + blend + alphaTest + alphaFunc + alphaRef;
             if (!key.equals(lastSolidStateKey)) {
