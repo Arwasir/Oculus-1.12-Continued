@@ -1226,6 +1226,42 @@ true-capture 1743 (всё остальное — read-only пробы). Чест
 НЕ проверено в клиенте. Ждём: terrain (red? placed?) + небо/мобы + MVVALS,
 всё в чистой сессии без R.
 
+## 2026-09-06 — silent-fallback audit + FORKCLIP (bak-20260906-0043, commit 619194ea8)
+
+### Разбор по методологии юзера (все тихие дефолты solid-пути проверены)
+
+- `getProgramOverride → null` (скип бинда): не случается (override существует,
+  `[TERRAIN PROG]` handle константен). `table.match → null → beginPass(null)`:
+  не случается (match non-null, FBO биндится — DRAWSNAP `end fb=318/57`).
+- Локации `-1` → скип заливки: `CHUNKLOC` валидны (mv 7/16-water 26) — кроме shadow
+  (ожидаемо, Phase B нет). Сэмплеры с `-1` скипаются штатно.
+- Tracked-vs-raw divergence (DSA-предупреждение AGENTS.md): реально для текстур
+  (atlasSize читает tracked unit 0), но влияет только на ЦВЕТ, не на depth —
+  для void не подходит (depth пуст — значит, фрагментов нет вообще).
+- Empty-pipeline skips (`ifPresent`): реальны, но только в reload-окне (в steady
+  пайплайн жив — COMPPASS/sky-пробы идут). Кандидат на reload-roulette, не на void.
+- Остаток после аудита: clip-all позиций, ranges beyond-first, FBO/viewport в момент
+  draw, VAO-слоты в момент draw.
+
+## 2026-09-06 — FORKCLIP bilateral (bak-20260906-0043)
+
+### Что сделано (`compiled only`, `unverified`, REVERT после вердикта!)
+
+`createVertexShader` для `GBUFFER_SOLID`: строка
+`gl_Position = gl_ProjectionMatrix * gbufferModelView * position;` заменена на
+`gl_Position = u_ModelViewProjectionMatrix * vec4((iris_Pos*u_ModelScale) +
+iris_ModelOffset.xyz, 1.0);` — формула форка/ванили через Relictium-MVP
+(ActiveRenderInfo, всегда корректна). Те же входы, те же varyings, тот же
+red-фрагмент. Лог-метка `[FORKCLIP]` подтверждает применение/пропуск.
+Kill bilateral: красный terrain = V-цепочка была виновата (перманентный фикс —
+формула форка в трансформере); всё равно пусто = вершинная математика оправдана
+ЦЕЛИКОМ (все варианты!), остаются только draw-time unknowns.
+
+### Статус
+
+`compiled only` → deployed 2026-09-06 00:43 (bak-20260906-0043 → active).
+НЕ проверено в клиенте. Ждём: красный terrain да/нет (+ `[FORKCLIP]` в логе).
+
 ## 2026-09-06 — LWJGL2/cupboard notes: no glGetUniformfv + closed-box verdict
 
 ### Находка
