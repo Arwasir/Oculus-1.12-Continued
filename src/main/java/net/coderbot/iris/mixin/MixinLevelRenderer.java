@@ -37,6 +37,13 @@ public class MixinLevelRenderer {
     @Unique
     private boolean iris$wasShadowsActive;
 
+    // TEMPORARY A/B flag (2026-09-05): false = rotation-only capture as in all builds
+    // before bak-20260905-1743; true = -R*C synthesis. Revert-build for testing whether
+    // the true capture caused the sky-stretch / mob-texture regressions. Flip + rebuild
+    // to switch sides. Listed in docs/agent-handoff.md cleanup.
+    @Unique
+    private static final boolean IRIS_TRUE_CAMERA_CAPTURE = false;
+
     // Reused per-frame capture buffers for the gbuffer matrices (client render thread only).
     private static final FloatBuffer MODELVIEW_BUFFER = BufferUtils.createFloatBuffer(16);
     private static final FloatBuffer PROJECTION_BUFFER = BufferUtils.createFloatBuffer(16);
@@ -91,6 +98,12 @@ public class MixinLevelRenderer {
         // (incl. bob/hurt) stays exactly as vanilla rendered it; only translation is set.
         // Buffer semantics: native GL writes do not advance position, absolute puts below
         // don't move it either, so fromFloatBuffer reads [0..16) correctly (no flip!).
+        // See IRIS_TRUE_CAMERA_CAPTURE: false restores pre-1743 rotation-only capture.
+        if (!IRIS_TRUE_CAMERA_CAPTURE) {
+            CapturedRenderingState.INSTANCE.setGbufferModelView(Matrix4f.fromFloatBuffer(MODELVIEW_BUFFER));
+            CapturedRenderingState.INSTANCE.setGbufferProjection(Matrix4f.fromFloatBuffer(PROJECTION_BUFFER));
+            return;
+        }
         try {
             Entity viewEntity = Minecraft.getMinecraft().getRenderViewEntity();
             if (viewEntity != null) {

@@ -1089,6 +1089,28 @@ VBO-ranges/discard.
 `compiled only` → deployed 2026-09-05 18:53 (bak-20260905-1853 → active).
 НЕ проверено в клиенте. Ждём: `[DRAWSNAP]` begin/end по слоям.
 
+## 2026-09-05 — bind=self PROVEN + mob-sky mechanism + [ENTPHASE] (bak-20260905-2049)
+
+### Находка
+
+- `[SOLIDSTATE] bound=16 self=16` verbatim — оверрайд биндится на свои сетапы,
+  аплоады land. Binding theory: `DEAD` (доказано, не предположено). Ранний репорт без
+  полей — артефакт конденсации log-probe, урок: decisive-строки требовать verbatim.
+- Mob-sky-texture: entity vertex идёт через `ftransform()` (fixed-function, вне
+  досягаемости capture) — позиции entities capture'м НЕ ломаются. Остаток: фаза
+  (SKY-stuck?) или sampler-unit. `[ENTPHASE]` в `MixinBufferSource` (фаза+prog+unit+fb
+  на vanilla immediate draws, change-detection) — убьёт SKY-stuck в любую сторону.
+- West-stretch: composite `wpos` теперь true-world (было без +C) — volumetric
+  re-anchoring; дальше только со скриншотом/временем суток.
+
+## 2026-09-05 — [ENTPHASE] probe (bak-20260905-2049, commit c38f343d6)
+
+### Статус
+
+`compiled only` → deployed 2026-09-05 20:49 (bak-20260905-2049 → active).
+НЕ проверено в клиенте. Ждём: `[ENTPHASE]` по фазам (entities под SKY?),
+DRAWSNAP, red, depth.
+
 ## 2026-09-05 — handle-противоречие: override 16/19 vs bound 153/155
 
 ### Разбор (источники: Relictium GlProgram/GlObject/ChunkRenderShaderBackend)
@@ -1109,3 +1131,24 @@ VBO-ranges/discard.
 
 `compiled only` → deployed 2026-09-05 19:51 (bak-20260905-1951 → active).
 НЕ проверено в клиенте. Ждём: `[SOLIDSTATE] bound= vs self=` по программам.
+
+## 2026-09-05 — ENTPHASE verdict: no SKY-stuck (bak-20260905-2049 session)
+
+### Находка (источник: log-probe сессии 20:50–20:54; 2049 подтверждён — ENTPHASE fires)
+
+- Фазы на immediate draws: `NONE prog=0` (подавляющее большинство — fixed-function),
+  `CUSTOM_SKY prog=146`, `CLOUDS prog=137`, `PARTICLES prog=30`, `NONE prog=140/34/122`
+  (entity-программы?). `SKY`, `TERRAIN_*`, `WEATHER`, entity-фаз — ни разу.
+  Phase-stuck theory: `DEAD`. Entities рисуются либо fixed-function (ванильная
+  текстура — корректно), либо своими программами — но НЕ небом.
+- Остаток по mob-sky: deferred-классификация по depth (нет depth у моба/частицы →
+  шейдер считает пиксел небом) либо sampler-unit в entity-самплерах. Нужен скриншот
+  (текстура vs освещение) + привязка к R (свежая загрузка vs после релоада).
+- Terrain без изменений: center black, ground видит небо (HDR!), 4th-pass малые frac.
+  `[DRAWSNAP]` брекеты sane. Red-пикселей нет (DEBUG_SOLID_RED активен — геометрия
+  по-прежнему не доходит до растеризатора ни в каком виде).
+- Сессия без R-релоадов (только pack switches) — spider-bloom остаётся reload-only.
+
+### Статус
+
+`verified 2026-09-05` (лог). Дальше: скриншот mob-sky + west-stretch; те же вопросы.
