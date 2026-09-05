@@ -26,6 +26,9 @@ import java.util.Optional;
 public class IrisChunkProgramOverrides {
     private static final ShaderConstants EMPTY_CONSTANTS = ShaderConstants.builder().build();
 
+    // TEMPORARY EXPERIMENT flag, see createVertexShader. REVERT after verdict.
+    private static final boolean EXPERIMENT_FORK_CLIP = true;
+
     // TEMPORARY DEBUG (transparent-terrain hunt, 2026-09-05; revert after verdict either way):
     // when true, the SOLID terrain fragment shader is short-circuited to solid red with no
     // sampling and no discard. Bilateral kill: red terrain appears -> geometry, matrices,
@@ -55,6 +58,27 @@ public class IrisChunkProgramOverrides {
 
         if (source == null) {
             return null;
+        }
+
+        // TEMPORARY EXPERIMENT (transparent-terrain hunt, 2026-09-06; REVERT after verdict!):
+        // force the SOLID vertex clip through Relictium's own u_ModelViewProjectionMatrix
+        // (ActiveRenderInfo-fed, always correct — vanilla proves it every frame) instead of
+        // the gbufferModelView pair chain. Same inputs (pos/scale/offset), same varyings,
+        // same fragment (still DEBUG_SOLID_RED). Bilateral kill: red terrain lands -> the
+        // V-chain (capture/synthesis/pair-consistency, i.e. everything argued for weeks)
+        // was the problem and the fork formula is the permanent fix; still void -> vertex
+        // math exonerated TOGETHER WITH everything else, leaving only draw-time unknowns
+        // (indirect ranges beyond first, VAO slots at draw, FBO/viewport at draw).
+        // Listed in docs/agent-handoff.md cleanup.
+        if (EXPERIMENT_FORK_CLIP && pass == IrisTerrainPass.GBUFFER_SOLID) {
+            String target = "gl_Position = gl_ProjectionMatrix * gbufferModelView * position;";
+            if (source.contains(target)) {
+                source = source.replace(target,
+                        "gl_Position = u_ModelViewProjectionMatrix * vec4((iris_Pos * u_ModelScale) + iris_ModelOffset.xyz, 1.0);");
+                Iris.logger.info("[FORKCLIP] solid vertex clip replaced with Relictium-MVP form");
+            } else {
+                Iris.logger.info("[FORKCLIP] target line NOT FOUND, experiment inactive for this shader");
+            }
         }
 
         return new GlShader(device, ShaderType.VERTEX, new ResourceLocation("iris",
