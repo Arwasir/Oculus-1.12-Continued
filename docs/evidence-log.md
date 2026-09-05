@@ -1111,6 +1111,29 @@ VBO-ranges/discard.
 НЕ проверено в клиенте. Ждём: `[ENTPHASE]` по фазам (entities под SKY?),
 DRAWSNAP, red, depth.
 
+## 2026-09-05 — ПЕРВЫЙ textured terrain с depth (сессия 22:44–22:47)
+
+### Находка (источник: log-probe; билд по времени — 2243)
+
+- `after-terrain MAIN`: чёрный до 22:45:28, затем ТЕКСТУРНЫЕ лит-значения
+  (`0.95,0.76,0.57` dirt-tan; `0.71/0.96/1.5`, `0.93/1.18/1.78` HDR) — НЕ красный
+  (`1.0,0.0,0.0` — ноль хитов), хотя `[DEBUGRED]` сработал 6×.
+- `DEPTHCOV`: был `frac=0.0`, spikes до `0.328` (32% покрытия!).
+- `[DRAW COUNT]` рамп до 684. Слои без ошибок. `[MVVALS]` значения не запрошены —
+  нужны в след. проходе.
+- Интерпретация открыта (три кандидата): (a) reconciled true-local matrix заработала,
+  а red-инъекция молча не применилась к рабочей генерации программ (5 pack loads —
+  генерации плодятся; `[DEBUGRED]` подтверждает создание, не использование);
+  (b) draws идут мимо оверрайда (stale/vanilla программа с корректным MVP);
+  (c) частичный эффект. Различение — ТОЛЬКО визуалом юзера (текстуры правильные?
+  placement под ногами?) + `[MVVALS]`-значения.
+- `[COMPPASS]` steady `0:1282` (pass 0), sweep-аккумуляция работает; `[FINAL]` чист;
+  composite-ошибка живёт отдельно от terrain (terrain рисуется ВОПРЕКИ ей).
+
+### Статус
+
+`verified 2026-09-05` (лог: textured+depth впервые). Ждём визуального подтверждения.
+
 ## 2026-09-05 — A/B: revert-билд true-capture (bak-20260905-2112, commit 62f52415f)
 
 ### Мотивация
@@ -1133,6 +1156,29 @@ true-capture 1743 (всё остальное — read-only пробы). Чест
 
 `compiled only` → deployed 2026-09-05 21:12 (bak-20260905-2112 → active).
 НЕ проверено в клиенте. Ждём A/B-вердикт + те же пробы.
+
+## 2026-09-05 — reconciled design: rotation-only global + true matrix sodium-local
+
+### Разбор
+
+- A/B-вердикт пользователя: на revert (rotation-only capture) небо/мобы в порядке.
+  Вывод: потребители shared capture (sky-юниформы, outlines, volumetric wpos,
+  frustum) были настроены на rotation-only — true-capture их регрессит.
+- Но sodium-террейну (строка 454: `proj * gbufferModelView * position` с player-space
+  `position`) нужна TRUE V. Разрешение без отката: capture остаётся rotation-only
+  глобально (флаг false), а `IrisChunkProgram.setup` синтезирует TRUE V ЛОКАЛЬНО
+  (live GL rotation + `-R*C`, парный inverse напрямую — та же математика, blast
+  radius только sodium-путь). Действует как 1724, но shared state не трогает.
+- Sildur/BSL terrain: та же explicit-цепочка (`V⁻¹·V`, `+C`, `proj·V`), те же выводы;
+  Sildur без discard — лишний довод за геометрию/placement, не discard.
+
+## 2026-09-05 — reconciled build (bak-20260905-2243, commit a8d399640)
+
+### Статус
+
+`compiled only` → deployed 2026-09-05 22:43 (bak-20260905-2243 → active).
+НЕ проверено в клиенте. Ждём: terrain (red? textured? placed?) + небо/мобы без
+регресса + `[MVVALS] |mvT|~=|cam|` на sodium-программах.
 
 ## 2026-09-05 — Relictium: разбор коммита rebuild_all + всех модов (вердикт: чисто)
 

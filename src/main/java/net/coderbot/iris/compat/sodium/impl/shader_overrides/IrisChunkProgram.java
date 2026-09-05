@@ -87,15 +87,23 @@ public class IrisChunkProgram extends ChunkProgram {
             // Bind check: is THIS program actually bound right now (backend binds before
             // setup)? this.handle() vs CURRENT_PROGRAM mismatch = uploads land elsewhere.
             int boundProg = org.lwjgl.opengl.GL11.glGetInteger(org.lwjgl.opengl.GL20.GL_CURRENT_PROGRAM);
+            // Misrouting check (user hypothesis 2026-09-05: buffers fill but never render):
+            // which FBO + viewport are live at setup (draws follow with no rebind, so this
+            // is the draw target). Expect the gbuffer FBO (318-ish) + full viewport.
+            int setupFb = org.lwjgl.opengl.GL11.glGetInteger(org.lwjgl.opengl.GL30.GL_DRAW_FRAMEBUFFER_BINDING);
+            java.nio.IntBuffer setupVp = org.lwjgl.BufferUtils.createIntBuffer(16);
+            org.lwjgl.opengl.GL11.glGetInteger(org.lwjgl.opengl.GL11.GL_VIEWPORT, setupVp);
             String key = programName + "|" + depthTest + depthFunc + depthMask + cull + frontFace
-                    + scissor + blend + alphaTest + alphaFunc + alphaRef + boundProg + this.handle();
+                    + scissor + blend + alphaTest + alphaFunc + alphaRef + boundProg + this.handle()
+                    + setupFb + setupVp.get(2) + setupVp.get(3);
             if (!key.equals(lastSolidStateKey)) {
                 lastSolidStateKey = key;
                 net.coderbot.iris.Probe.log("SOLIDSTATE", "prog=" + programName + " depthTest=" + depthTest
                         + " depthFunc=" + depthFunc + " depthMask=" + depthMask + " cull=" + cull
                         + " frontFace=" + frontFace + " scissor=" + scissor + " blend=" + blend
                         + " alphaTest=" + alphaTest + " alphaFunc=" + alphaFunc + " alphaRef=" + alphaRef
-                        + " bound=" + boundProg + " self=" + this.handle());
+                        + " bound=" + boundProg + " self=" + this.handle()
+                        + " fb=" + setupFb + " vp=" + setupVp.get(2) + "x" + setupVp.get(3));
             }
         }
 
