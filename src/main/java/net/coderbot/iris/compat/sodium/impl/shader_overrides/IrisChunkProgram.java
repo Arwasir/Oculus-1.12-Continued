@@ -30,6 +30,10 @@ public class IrisChunkProgram extends ChunkProgram {
     // Change-detection: log every distinct per-program state (guarantees each program
     // appears at least once since the name prefixes the key), then stay silent.
     private static String lastSolidStateKey = "";
+    // First-sighting set: the shared counter rotates almost entirely onto terrain
+    // setups (hundreds per frame vs a handful for translucent/shadow), so counter-gated
+    // sampling NEVER hit translucent. First sighting per program bypasses the gate.
+    private static final java.util.Set<String> loggedProgNames = new java.util.HashSet<>();
     private final ResourceLocation programName;
 
     @Nullable
@@ -63,14 +67,10 @@ public class IrisChunkProgram extends ChunkProgram {
     public void setup(float modelScale, float textureScale) {
         super.setup(modelScale, textureScale);
 
-        // TEMPORARY [SOLIDSTATE] probe: captures the GL state seen by each sodium-override
-        // program at bind time. Kills the depth/cull/scissor/alpha fork either way: SOLID
-        // draws execute but rasterize nothing while TRANSLUCENT works with (allegedly) the
-        // same matrices — any state difference here IS the root; identical state points at
-        // discard/attribute/VBO suspects instead. Heavily throttled: glGet* calls are sync
-        // points (perf lesson 2026-09-02), so reads run ~every 3s; change-detection logging
-        // guarantees every program is still captured at least once.
-        if ((solidStateCounter++ % 180) == 0) {
+        // TEMPORARY [SOLIDSTATE] probe (see field comment). First sighting per program
+        // bypasses the counter gate (translucent/shadow setups otherwise never sampled).
+        boolean firstSighting = loggedProgNames.add(programName.toString());
+        if (firstSighting || (solidStateCounter++ % 180) == 0) {
             boolean depthTest = org.lwjgl.opengl.GL11.glIsEnabled(org.lwjgl.opengl.GL11.GL_DEPTH_TEST);
             int depthFunc = org.lwjgl.opengl.GL11.glGetInteger(org.lwjgl.opengl.GL11.GL_DEPTH_FUNC);
             boolean depthMask = org.lwjgl.opengl.GL11.glGetBoolean(org.lwjgl.opengl.GL11.GL_DEPTH_WRITEMASK);
@@ -171,9 +171,9 @@ public class IrisChunkProgram extends ChunkProgram {
 
         // TEMPORARY [MVVALS] probe: logs the UPLOADED modelview translation vs the
         // actual camera position (pure Java reads — no GL calls, cannot abort setup).
-        // Expect mvT≈-R·C (magnitude ≈ |cam|). If |mvT| collapses back to ~1.6 while
-        // |cam| is hundreds, the -R*C synthesis above regressed.
-        if ((solidStateCounter % 180) == 0) {
+        // Expect mvT≈-R·C (magnitude ≈ |cam|). Shares the first-sighting bypass so every
+        // program reports at least once (counter alone only ever sampled water).
+        if (firstSighting || (solidStateCounter % 180) == 0) {
             try {
                 java.nio.FloatBuffer mvb = java.nio.ByteBuffer.allocateDirect(64)
                         .order(java.nio.ByteOrder.nativeOrder()).asFloatBuffer();

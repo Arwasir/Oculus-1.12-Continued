@@ -1279,3 +1279,20 @@ true-capture 1743 (всё остальное — read-only пробы). Чест
 ### Статус
 
 `verified 2026-09-05` (лог). Дальше: скриншот mob-sky + west-stretch; те же вопросы.
+
+## 2026-09-05 — misrouting probe + ответы на вопросы юзера (bak-20260905-2256)
+
+### Что сделано (`compiled only`, `unverified` в клиенте)
+
+- `[SOLIDSTATE]` + `fb` (DRAW FBO в момент сетапа) + `vp` (viewport): draws идут
+  позже без ребинда, так что это и есть draw target. Ожидается gbuffer FBO
+  (318-ish) + полный вьюпорт. FBO 0 / нулевой вьюпорт = дивертер найден.
+- Ответы: (1) билд на диске = `bak-20260905-2256` (mtime совпадает, `compiled only`
+  сборки не врёт после clean); (2) red-флаг всё ещё ON специально — уберу только
+  после первого красного/текстурного террейна; (3) two-window investigation:
+  stale-small main fb объясняет и ваниллу (bindFramebuffer ставит viewport по fb).
+
+### Статус
+
+`compiled only` → deployed (bak-20260905-2256 → active).
+НЕ проверено в клиенте. Ждём: `[SOLIDSTATE] fb/vp` + terrain/red/depth.
