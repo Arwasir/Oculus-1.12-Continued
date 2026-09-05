@@ -29,13 +29,10 @@ public class IrisChunkProgramOverrides {
     // TEMPORARY EXPERIMENT flag, see createVertexShader. REVERT after verdict.
     private static final boolean EXPERIMENT_FORK_CLIP = true;
 
-    // TEMPORARY DEBUG (transparent-terrain hunt, 2026-09-05; revert after verdict either way):
-    // when true, the SOLID terrain fragment shader is short-circuited to solid red with no
-    // sampling and no discard. Bilateral kill: red terrain appears -> geometry, matrices,
-    // VBOs, FBO and rasterizer are ALL fine and the root is fragment sampling/discard
-    // (atlas path); still nothing -> fragments never reach the rasterizer (clip/VBO/ranges/
-    // FBO-target). Listed in docs/agent-handoff.md cleanup.
-    private static final boolean DEBUG_SOLID_RED = true;
+    // TEMPORARY DEBUG (transparent-terrain hunt, 2026-09-06; REVERT after verdict!):
+    // Reverted 2026-09-06: user confirmed RED terrain renders (geometry path proven).
+    // Keep false: real fragment colors now decide the alpha-discard question.
+    private static final boolean DEBUG_SOLID_RED = false;
 
     private final EnumMap<IrisTerrainPass, ChunkProgram> programs = new EnumMap<>(IrisTerrainPass.class);
 
