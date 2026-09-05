@@ -1180,6 +1180,28 @@ true-capture 1743 (всё остальное — read-only пробы). Чест
 НЕ проверено в клиенте. Ждём: terrain (red? textured? placed?) + небо/мобы без
 регресса + `[MVVALS] |mvT|~=|cam|` на sodium-программах.
 
+## 2026-09-05 — sampling bias: translucent/shadow setups never sampled (fix shipped)
+
+### Находка
+
+- Ретроспектива всех `[SOLIDSTATE]`/`[MVVALS]`: сэмплы почти всегда terrain (или
+  water) — static-счётчик крутится на сотнях terrain-сетапов за кадр и почти никогда
+  не попадает на translucent/shadow. Вывод "translucent работает" держался на
+  readback-данных (depth пишет), а не на сравнении состояний — сравнение как таковое
+  не состоялось ни разу. Честная фиксация вместо выводов.
+- Фикс (commit 9f418af6a): first-sighting bypass — `loggedProgNames.add()` перед
+  гейтом; каждая программа сэмплируется минимум раз (дешёвый HashSet-check каждый
+  сетап, тяжёлые GL-риды только при первом появлении + по счётчику). `[MVVALS]`
+  делит тот же bypass.
+
+## 2026-09-05 — first-sighting build (bak-20260905-2323, commit 9f418af6a)
+
+### Статус
+
+`compiled only` → deployed 2026-09-05 23:23 (bak-20260905-2323 → active).
+НЕ проверено в клиенте. Ждём: `[SOLIDSTATE]`/`[MVVALS]` ПО ВСЕМ программам
+(впервые), terrain/red/depth.
+
 ## 2026-09-05 — Relictium: разбор коммита rebuild_all + всех модов (вердикт: чисто)
 
 ### Находка (источники: `git show --stat 9ee85bd`, `git diff HEAD`, чтение файлов)

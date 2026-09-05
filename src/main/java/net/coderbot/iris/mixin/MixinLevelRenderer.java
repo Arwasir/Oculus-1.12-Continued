@@ -37,12 +37,15 @@ public class MixinLevelRenderer {
     @Unique
     private boolean iris$wasShadowsActive;
 
-    // TEMPORARY A/B flag (2026-09-05): false = rotation-only capture as in all builds
-    // before bak-20260905-1743; true = -R*C synthesis. Revert-build for testing whether
-    // the true capture caused the sky-stretch / mob-texture regressions. Flip + rebuild
-    // to switch sides. Listed in docs/agent-handoff.md cleanup.
+    // TEMPORARY A/B flag (2026-09-05): TRUE = -R*C synthesis (true camera matrix for
+    // every consumer — the only mismatch-free architecture: sodium clip, varyings,
+    // readers, frustum and volumetrics all agree; matches upstream). FALSE = rotation-only
+    // capture as in all builds before bak-20260905-1743. The 2112 A/B verdict in favor
+    // of FALSE was confounded (pack switches + reloads in every test session, spider
+    // bloom is reload-roulette, no controlled same-spot comparison) — re-testing TRUE
+    // cleanly. Flip + rebuild to switch sides. Listed in docs/agent-handoff.md cleanup.
     @Unique
-    private static final boolean IRIS_TRUE_CAMERA_CAPTURE = false;
+    private static final boolean IRIS_TRUE_CAMERA_CAPTURE = true;
 
     // Reused per-frame capture buffers for the gbuffer matrices (client render thread only).
     private static final FloatBuffer MODELVIEW_BUFFER = BufferUtils.createFloatBuffer(16);
