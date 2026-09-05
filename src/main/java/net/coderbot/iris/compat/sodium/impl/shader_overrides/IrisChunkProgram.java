@@ -125,23 +125,40 @@ public class IrisChunkProgram extends ChunkProgram {
         // EXPERIMENT 2026-09-05 (transparent-terrain hunt): read the modelview LIVE from
         // the GL stack at draw time, mirroring the working fork (OculusRelictiumChunkProgram
         // + MatrixState.updateModelViewMatrix), INSTEAD OF CapturedRenderingState.
-        // Decides the whole matrix family at once:
-        // - If solid terrain appears -> the once-per-frame capture was stale/garbage
-        //   (e.g. FloatBuffer position semantics between glGetFloat-write and JOML-set-read),
-        //   and live-read is the fix. The [MVVALS] probe then shows |mvT|~=|cam|.
-        // - If terrain stays invisible with identical readbacks -> capture content was fine
-        //   all along ([IRISMV] gbufT==liveT already suggested this) and matrices are DEAD
-        //   as a family; move to sampler/discard/VBO suspects.
-        // Buffer handling is deliberately flip()-safe: clear() before the GL write, flip()
-        // before JOML-set, so both relative- and absolute-indexing readers see [0..16).
-        // (The old capture path had no flip(); if JOML-set reads relatively, THAT was the
-        // corruption mechanism all along.)
+        // Decides the whole matrix family at once (see evidence-log for kill conditions).
+        // BUFFER SEMANTICS (verified 2026-09-05 the hard way — log showed IOB at set()):
+        // LWJGL2 native GL writes do NOT advance the buffer position, so NO flip() here:
+        // clear() puts position at 0, the native call fills [0..16), and JOML-set reads
+        // absolute from position()=0. A flip() would collapse limit to the un-advanced
+        // position (0) and set() dies with IndexOutOfBounds at index 0 — which is exactly
+        // what bak-20260905-1610 did on every layer of every frame.
         net.coderbot.iris.vendored.joml.Matrix4f modelViewMatrix;
         {
-            LIVE_MODELVIEW_BUFFER.clear();
-            org.lwjgl.opengl.GL11.glGetFloat(org.lwjgl.opengl.GL11.GL_MODELVIEW_MATRIX, LIVE_MODELVIEW_BUFFER);
-            LIVE_MODELVIEW_BUFFER.flip();
-            modelViewMatrix = new net.coderbot.iris.vendored.joml.Matrix4f().set(LIVE_MODELVIEW_BUFFER);
+            boolean liveReadOk = false;
+            net.coderbot.iris.vendored.joml.Matrix4f live = null;
+            try {
+                LIVE_MODELVIEW_BUFFER.clear();
+                org.lwjgl.opengl.GL11.glGetFloat(org.lwjgl.opengl.GL11.GL_MODELVIEW_MATRIX, LIVE_MODELVIEW_BUFFER);
+                live = new net.coderbot.iris.vendored.joml.Matrix4f().set(LIVE_MODELVIEW_BUFFER);
+                liveReadOk = true;
+            } catch (Throwable t) {
+                // Setup must never throw (lesson 2026-09-05): fall back to the captured
+                // camera matrix and say so loudly instead of failing the whole layer.
+                net.coderbot.iris.Probe.log("MVREADFAIL", "live GL read failed, captured fallback: " + t);
+            }
+            if (liveReadOk) {
+                modelViewMatrix = live;
+            } else {
+                net.coderbot.iris.compat.sodium.wrapper.math.Matrix4f captured =
+                        net.coderbot.iris.uniforms.CapturedRenderingState.INSTANCE.getGbufferModelView();
+                if (captured != null) {
+                    modelViewMatrix = new net.coderbot.iris.vendored.joml.Matrix4f(captured.getDelegate());
+                } else {
+                    java.nio.FloatBuffer fb = BufferUtils.createFloatBuffer(16);
+                    org.lwjgl.opengl.GL11.glGetFloat(org.lwjgl.opengl.GL11.GL_MODELVIEW_MATRIX, fb);
+                    modelViewMatrix = new net.coderbot.iris.vendored.joml.Matrix4f().set(fb);
+                }
+            }
         }
         net.coderbot.iris.vendored.joml.Matrix4f normalMatrix =
                 new net.coderbot.iris.vendored.joml.Matrix4f(modelViewMatrix);

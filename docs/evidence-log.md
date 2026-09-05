@@ -923,6 +923,34 @@ Kill: `|mvT|~0` при `|cam|` в сотнях = capture не камера (чи
 `compiled only` → deployed 2026-09-05 15:44 (bak-20260905-1544 → active).
 НЕ проверено в клиенте. Ждём: `[MVVALS]`, `[SOLIDSTATE]` по программам.
 
+## 2026-09-05 — static exhaustion note + DEBUG_SOLID_RED experiment
+
+### Разбор (источники: patched 105/106 GLSL, ProgramSamplers/SamplerBinding, Relictium backend)
+
+- Всё статически проверенное — чисто: locations, state, FBO-complete, draws идут,
+  семплеры external-inherit (как форк), матрицы V⁻¹·V сокращаются тождественно.
+- Vanilla vs Iris: VBO/меши/команды/VAO общие (ваниль рендерит те же меши OK) —
+  остаются только program/uniforms/samplers/FBO/state/timing. Fragment 105:
+  `color=textureAF(tex)` + `if (color.a<=1e-5) discard` (water такого нет —
+  консистентно со сплитом solid/void vs water/visible, но не доказано).
+- `[ATLAS BIND]` единичный `sampler=NOT FOUND` + attribs −1 — транзиент
+  (программа mid-link/recycled handle), не систематика.
+
+## 2026-09-05 — DEBUG_SOLID_RED bilateral (bak-20260905-1639, commit dbece3c1e)
+
+### Что сделано (`compiled only`, `unverified`, REVERT после вердикта!)
+
+`IrisChunkProgramOverrides.createFragmentShader`: SOLID-фрагмент закорочен на
+`gl_FragData[0]=red; return;` (без сэмплинга, без discard). Kill bilateral:
+красный terrain = геометрия/матрицы/VBO/FBO/растеризатор в порядке, корень —
+fragment sampling/discard (atlas-путь); всё равно пусто = фрагменты не доходят
+(clip/VBO/ranges/FBO-target). Лог-метка `[DEBUGRED]` подтверждает применение.
+
+### Статус
+
+`compiled only` → deployed 2026-09-05 16:39 (bak-20260905-1639 → active).
+НЕ проверено в клиенте. Ждём: красный terrain да/нет (+ after-terrain/depth).
+
 ## 2026-09-05 — 4-way terrain comparison (vanilla/fork/upstream/ours) + live-matrix experiment
 
 ### Находка
