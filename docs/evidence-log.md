@@ -1088,3 +1088,24 @@ VBO-ranges/discard.
 
 `compiled only` → deployed 2026-09-05 18:53 (bak-20260905-1853 → active).
 НЕ проверено в клиенте. Ждём: `[DRAWSNAP]` begin/end по слоям.
+
+## 2026-09-05 — handle-противоречие: override 16/19 vs bound 153/155
+
+### Разбор (источники: Relictium GlProgram/GlObject/ChunkRenderShaderBackend)
+
+- `GlProgram.handle()` = настоящий GL id (`glCreateProgram` → factory → `setHandle`;
+  используется в `glUseProgram/glDeleteProgram/glGetUniformLocation`). Т.е.
+  `[TERRAIN PROG] handle=16/19` и `curProg=153/155` — РАЗНЫЕ GL-программы. Чья 153 —
+  неизвестно (id-археология ненадёжна: 7 релоадов = удаления+реюз).
+- Порядок в `ChunkRenderShaderBackend.begin`: bind(activeProgram) → setup() — т.е. в
+  `setup()` бинд обязан совпадать. Проверка в лоб: `[SOLIDSTATE]` теперь логирует
+  `bound=CURRENT_PROGRAM` vs `self=this.handle()`.
+- Kill: `bound!=self` = аплоады уходят в чужую программу (дефолтная zero-матрица в
+  нашей → clip всего); `bound==self` = биндинг чист, искать дальше.
+
+## 2026-09-05 — [SOLIDSTATE] bind self-check (bak-20260905-1951, commit 56da50072)
+
+### Статус
+
+`compiled only` → deployed 2026-09-05 19:51 (bak-20260905-1951 → active).
+НЕ проверено в клиенте. Ждём: `[SOLIDSTATE] bound= vs self=` по программам.
