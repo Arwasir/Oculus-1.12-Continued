@@ -891,3 +891,34 @@ attribute/VBO-подозреваемые.
 
 `compiled only` → deployed 2026-09-05 15:30 (bak-20260905-1530 → active).
 НЕ проверено в клиенте.
+
+## 2026-09-05 — 1530-verdict: слой больше не валится, solid-state textbook, terrain пуст
+
+### Находка (источник: log-probe сессии 15:32–15:39, билд 1530)
+
+- `Error rendering chunk layer`: 0 совпадений — throw-fix `verified`, сетапы complete.
+- `[SOLIDSTATE]` ×1: `depthTest=true depthFunc=515(LEQUAL) depthMask=true cull=true
+  frontFace=2305(CCW) scissor=false blend=false alphaTest=false func=516 ref=0.5` —
+  textbook для solid terrain. Translucent в сэмпл не попал (ротация счётчика),
+  v2-change-detection это чинит.
+- After-terrain MAIN center `0.0` + `frac=0.0` константа на SOLID; ground-точка видит
+  НЕБО (0.6,0.59,0.68) — terrain не добавляет ничего. 4th pass даёт малые frac
+  (entities/water). Draws до 458/шт, FBO complete, юниты/локации валидны.
+- `[COMPPASS]`: `0:1282` до релоада → `0:1281` после; `[TERRAIN FB]`/`beginTranslucents`
+  повторяют паттерн. 1282 — релоад-коррелирован, steady — 1281@pass0.
+- `[SKYSUN]+[SKYMOON]` оба живы (147/148 → 39/40 после релоада), unit=0.
+  `[SHADOWCFG] prog 117→232→126` сходится с `[SHADOWPROG]` — shadow program биндится.
+
+## 2026-09-05 — [MVVALS] probe (bak-20260905-1544, commit 1d2d8cfa5)
+
+### Что сделано (`compiled only`, `unverified` в клиенте)
+
+`IrisChunkProgram.setup`: TEMPORARY `[MVVALS]` — translation захваченной modelview vs
+`getUnshiftedCameraPosition` (чисто Java-чтения + try/catch: пробы не бросают).
+Kill: `|mvT|~0` при `|cam|` в сотнях = capture не камера (чинить точку захвата);
+`mvT≈-R·C` = матрицы как семейство `DEAD`, идти в discard/attribute/VBO.
+
+### Статус
+
+`compiled only` → deployed 2026-09-05 15:44 (bak-20260905-1544 → active).
+НЕ проверено в клиенте. Ждём: `[MVVALS]`, `[SOLIDSTATE]` по программам.

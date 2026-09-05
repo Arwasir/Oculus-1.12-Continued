@@ -8,7 +8,6 @@ import net.coderbot.iris.gl.IrisRenderSystem;
 import net.coderbot.iris.gl.program.ProgramImages;
 import net.coderbot.iris.gl.program.ProgramSamplers;
 import net.coderbot.iris.gl.program.ProgramUniforms;
-import net.coderbot.iris.uniforms.CapturedRenderingState;
 import net.minecraft.util.ResourceLocation;
 import org.jetbrains.annotations.Nullable;
 import org.lwjgl.BufferUtils;
@@ -22,6 +21,8 @@ public class IrisChunkProgram extends ChunkProgram {
     private final int uNormalMatrix;
     // TEMPORARY [SOLIDSTATE] probe throttle. Listed in docs/agent-handoff.md cleanup.
     private static int solidStateCounter = 0;
+    // Reused live-matrix buffer (client render thread only). See EXPERIMENT below.
+    private static final FloatBuffer LIVE_MODELVIEW_BUFFER = BufferUtils.createFloatBuffer(16);
     // Change-detection: log every distinct per-program state (guarantees each program
     // appears at least once since the name prefixes the key), then stay silent.
     private static String lastSolidStateKey = "";
@@ -121,15 +122,26 @@ public class IrisChunkProgram extends ChunkProgram {
         //   (hundreds of blocks) after gbufferModelViewInverse, i.e. terrain rendered far
         //   off-screen: draws executed, zero depth/coverage, black gbuffer. Upstream Iris uses
         //   the plain camera modelview here as well.
-        net.coderbot.iris.compat.sodium.wrapper.math.Matrix4f captured =
-                CapturedRenderingState.INSTANCE.getGbufferModelView();
+        // EXPERIMENT 2026-09-05 (transparent-terrain hunt): read the modelview LIVE from
+        // the GL stack at draw time, mirroring the working fork (OculusRelictiumChunkProgram
+        // + MatrixState.updateModelViewMatrix), INSTEAD OF CapturedRenderingState.
+        // Decides the whole matrix family at once:
+        // - If solid terrain appears -> the once-per-frame capture was stale/garbage
+        //   (e.g. FloatBuffer position semantics between glGetFloat-write and JOML-set-read),
+        //   and live-read is the fix. The [MVVALS] probe then shows |mvT|~=|cam|.
+        // - If terrain stays invisible with identical readbacks -> capture content was fine
+        //   all along ([IRISMV] gbufT==liveT already suggested this) and matrices are DEAD
+        //   as a family; move to sampler/discard/VBO suspects.
+        // Buffer handling is deliberately flip()-safe: clear() before the GL write, flip()
+        // before JOML-set, so both relative- and absolute-indexing readers see [0..16).
+        // (The old capture path had no flip(); if JOML-set reads relatively, THAT was the
+        // corruption mechanism all along.)
         net.coderbot.iris.vendored.joml.Matrix4f modelViewMatrix;
-        if (captured != null) {
-            modelViewMatrix = new net.coderbot.iris.vendored.joml.Matrix4f(captured.getDelegate());
-        } else {
-            java.nio.FloatBuffer fb = BufferUtils.createFloatBuffer(16);
-            org.lwjgl.opengl.GL11.glGetFloat(org.lwjgl.opengl.GL11.GL_MODELVIEW_MATRIX, fb);
-            modelViewMatrix = new net.coderbot.iris.vendored.joml.Matrix4f().set(fb);
+        {
+            LIVE_MODELVIEW_BUFFER.clear();
+            org.lwjgl.opengl.GL11.glGetFloat(org.lwjgl.opengl.GL11.GL_MODELVIEW_MATRIX, LIVE_MODELVIEW_BUFFER);
+            LIVE_MODELVIEW_BUFFER.flip();
+            modelViewMatrix = new net.coderbot.iris.vendored.joml.Matrix4f().set(LIVE_MODELVIEW_BUFFER);
         }
         net.coderbot.iris.vendored.joml.Matrix4f normalMatrix =
                 new net.coderbot.iris.vendored.joml.Matrix4f(modelViewMatrix);
