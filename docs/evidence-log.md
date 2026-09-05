@@ -1287,6 +1287,30 @@ Kill bilateral: красный terrain = V-цепочка была винова�
 НЕ проверено в клиенте. Ждём: ТЕКСТУРЫ (alpha-discard держится?) + placement
 (под ногами, не сдвинут?) + небо/мобы/тени следом.
 
+## 2026-09-06 — black terrain: это свет, не геометрия (факел-тест + lmCoord-трек)
+
+### Находка
+
+- Юзер: геометрия на месте, текстуры + альфа (листва/стекло) корректны, но ВСЁ
+  чёрное; поставленный факел света не даёт. Вывод: diffuse path жив, мёртв LIGHT
+  path (ни скайлайт, ни блоклайт). Матрицы/семплеры-атласа/VBO/FBO — вне подозрений
+  по этому симптому (иначе не было бы ни текстур, ни альфы).
+- Цепочка lmCoord: атрибут `iris_LightCoord` забинден (Overrides:176), матрица
+  `iris_LightmapTextureMatrix` регистрируется (`BuiltinReplacementUniforms:21`,
+  константа корректна `(x+8)/256`), сэмплер `lightmap`→unit 1 external-inherit.
+  Подозрение: содержимое/бинд unit 1 в момент solid draws (enableLightmap вокруг
+  слоёв есть и у ванили, и у Relictium-overwrite — но инвалидация?).
+- `[SOLIDSTATE]` расширен (bak-20260906-0114, commit 33ad5380d): `tex0=`/`tex1=`
+  (биндинги юнитов 0/1 в момент сетапа, active unit восстанавливается).
+  Kill: tex1=0/мусор/нестабилен = misbind (vs entities, у которых свой путь);
+  tex1=lightmap стабильно = копать CONTENT (updateLightmap?) или lmCoord-значения.
+
+### Статус
+
+`compiled only` → deployed 2026-09-06 01:14 (bak-20260906-0114 → active).
+НЕ проверено в клиенте. Ждём: `[SOLIDSTATE] tex0/tex1` + ответы: мобы/рука
+освещены или чёрные? ночью один факел освещает хоть что-то?
+
 ## 2026-09-06 — LWJGL2/cupboard notes: no glGetUniformfv + closed-box verdict
 
 ### Находка
