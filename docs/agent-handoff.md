@@ -27,11 +27,10 @@ modelview в setupTerrain — оставить camera modelview из `iris$begin
 - **Shadow entity program binding (#7 fix): `compiled only` → ЗАДЕПЛОЕН 2026-09-02 19:07 (bak-20260902-1907), НЕ проверен в клиенте.** Фикс корня "mob shadow = atlas": ShadowRenderer теперь биндит shadow program (`shadow.vsh/fsh`) через `beginPass(table.match(SHADOW, ...))` перед `rg.renderEntities()`.  Lambda-коллбэк от DeferredWorldRenderingPipeline → beginPass(shadowPass) → binds FBO (already bound, no-op) + program.  After entity rendering, `Program.unbind()`.  Fork comparison: modern Iris uses layer system (shadow RenderType) → same result.  See evidence-log 2026-09-02.
 - **КОРЕНЬ «2 windows» НАЙДЕН СТАТИЧЕСКИ (2026-08-29, 4-й срез, через сравнение с форком `net.oculus`):** наш `ShadowRenderer.renderShadows` (399-534) рисует entity через ванильный `rg.renderEntities(...)`, но main-pass миксины НЕ shadow-гейчены ⇒ ребиндят main FBO во время shadow-прохода → «2 окна». ФИКС (2026-09-01): (a) `matchPass()` gated on `isRenderingShadow`; (b) `ShadowRenderingState.beginEntityFiltering` + `shouldRenderEntity` + `shouldRenderBlockEntities`; (c) `MixinRenderManager` HEAD-inject on `renderEntityStatic`/`renderMultipass`; (d) `MixinTileEntityRendererDispatcher` HEAD-inject on `render(TE,float,int)`; (e) `ShadowRenderer.renderShadows` calls `beginEntityFiltering` before `rg.renderEntities()`. Детальное сравнение 4 систем: **`docs/render-pipeline-analysis.md`** (создан 2026-08-29).
 - **Краш при загрузке (2026-08-28/29) — НЕ код порта:** native crash в OpenAL64.dll (`alcCreateContext`), звук, не GL. Деплой Кластера A+C оправдан.
-- Last deployed: oculus-mc1.12.2-0.1.jar (reobf, 2026-09-05 17:24, bak-20260905-1724,
-  commit 7b7671490) + relictium-1.2.0.jar. ROOT CANDIDATE: 1.12.2 GL stack has no
-  camera translation (MVVALS |mvT|~=1.6 vs |cam|~=220, live reads too) — line 454
-  shifted everything by -R*C off-screen. Fix: synthesize -R*C + matching inverse
-  (sodium path only). НЕ проверено в клиенте.
+- Last deployed: oculus-mc1.12.2-0.1.jar (reobf, 2026-09-05 17:43, bak-20260905-1743,
+  commit 9a60ab017) + relictium-1.2.0.jar. Relictium user-changes reviewed (benign);
+  vanilla paradox resolved (MVP from ActiveRenderInfo, not GL stack). TRUE camera
+  capture (-R*C at source, all consumers). НЕ проверено в клиенте.
 
 ## Что развёрнуто
 

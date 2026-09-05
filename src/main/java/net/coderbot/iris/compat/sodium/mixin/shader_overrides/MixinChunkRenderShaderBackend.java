@@ -31,9 +31,15 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import org.lwjgl.BufferUtils;
+import org.lwjgl.opengl.GL11;
+import org.lwjgl.opengl.GL13;
+import org.lwjgl.opengl.GL20;
+import org.lwjgl.opengl.GL30;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.IntBuffer;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 
@@ -52,6 +58,18 @@ public class MixinChunkRenderShaderBackend {
     private ChunkProgram override;
     @Unique
     private static int irisDebugCount = 0;
+    // TEMPORARY [DRAWSNAP] probe: brackets each terrain layer's draws (backend begin
+    // vs backend end) with FBO + viewport + program + VAO + active unit. Kills the
+    // "draws land elsewhere / viewport collapses mid-layer" family either way: identical
+    // begin/end + sane values exonerate the draw bracket (leaving VBO ranges/discard);
+    // any DIFF or insane value (FBO 0, viewport 0, prog 0) IS the root. Throttled ~300
+    // begins (glGetInteger block reads are sync points). Listed in agent-handoff cleanup.
+    @Unique
+    private static int irisDrawSnapCounter = 0;
+    @Unique
+    private static final IntBuffer irisDrawSnapViewport = BufferUtils.createIntBuffer(16);
+    @Unique
+    private static String irisDrawSnapBegin = null;
 
     private static String getShaderPath(ResourceLocation name) {
         return String.format("/assets/%s/shaders/%s", name.getNamespace(), name.getPath());
@@ -138,6 +156,19 @@ public class MixinChunkRenderShaderBackend {
     }
 
     @Unique
+    private static String iris$snapDrawState(String pass) {
+        int drawFb = GL11.glGetInteger(GL30.GL_DRAW_FRAMEBUFFER_BINDING);
+        irisDrawSnapViewport.clear();
+        GL11.glGetInteger(GL11.GL_VIEWPORT, irisDrawSnapViewport);
+        int prog = GL11.glGetInteger(GL20.GL_CURRENT_PROGRAM);
+        int vao = GL11.glGetInteger(GL30.GL_VERTEX_ARRAY_BINDING);
+        int unit = GL11.glGetInteger(GL13.GL_ACTIVE_TEXTURE) - GL13.GL_TEXTURE0;
+        return pass + " fb=" + drawFb + " vp=" + irisDrawSnapViewport.get(0) + ","
+                + irisDrawSnapViewport.get(1) + "," + irisDrawSnapViewport.get(2) + ","
+                + irisDrawSnapViewport.get(3) + " prog=" + prog + " vao=" + vao + " unit=" + unit;
+    }
+
+    @Unique
     private void iris$beginSodiumTerrain(BlockRenderPass pass) {
         if (ShadowRenderingState.areShadowsCurrentlyBeingRendered()) {
             GlStateManager.disableCull();
@@ -160,11 +191,23 @@ public class MixinChunkRenderShaderBackend {
         // render chunk terrain anyway).
         this.activeProgram = this.override;
 
+        // TEMPORARY [DRAWSNAP] probe (see field comment): snapshot bracket start.
+        if ((irisDrawSnapCounter++ % 300) == 0) {
+            irisDrawSnapBegin = iris$snapDrawState(pass.toString());
+        }
+
         Iris.getPipelineManager().getPipeline().ifPresent(WorldRenderingPipeline::beginSodiumTerrainRendering);
     }
 
     @Inject(method = "end", at = @At("RETURN"), require = 1)
     private void iris$onEnd(CallbackInfo ci) {
+        // TEMPORARY [DRAWSNAP] probe: bracket end. A null begin means this end did not
+        // pair with a sampled begin (counter phase) — skip silently to keep the tag clean.
+        if (irisDrawSnapBegin != null) {
+            String end = iris$snapDrawState("end");
+            net.coderbot.iris.Probe.log("DRAWSNAP", "begin[" + irisDrawSnapBegin + "] end[" + end + "]");
+            irisDrawSnapBegin = null;
+        }
         ProgramUniforms.clearActiveUniforms();
         ProgramSamplers.clearActiveSamplers();
         Iris.getPipelineManager().getPipeline().ifPresent(WorldRenderingPipeline::endSodiumTerrainRendering);

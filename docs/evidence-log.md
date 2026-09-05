@@ -982,6 +982,33 @@ fragment sampling/discard (atlas-путь); всё равно пусто = фр�
 НЕ проверено в клиенте. Ждём: terrain (впервые с живым экспериментом), `[MVVALS]`
 `|mvT|` (валидация рида), отсутствие layer errors.
 
+## 2026-09-05 — Relictium review + TRUE camera capture (bak-20260905-1743)
+
+### Находка
+
+- **Relictium-правки юзера — benign:** PBR-форматы закомментированы, `uCameraPosition`
+  Y-фикс (корректен), +176 строк проб в multidraw-бэкенде, parity-комментарий в
+  `ChunkRenderShaderBackend`. Ничего ломающего terrain.
+- **Парадокс "ваниль работает" — разрешён:** `ChunkProgram.setup:73-74` грузит
+  `u_ModelViewProjectionMatrix` из `GameRendererContext` ← `AccessorActiveRenderInfo`
+  (полная камера С трансляцией, не GL-стек). Ваниль/Relictium никогда не зависели от
+  GL-стека — поэтому и живы. Наш override брал GL-стек (без трансляции) — поэтому мёртв.
+- **Фикс в источнике (commit 9a60ab017):** `MixinLevelRenderer.iris$captureMatrices`
+  синтезирует translation `-R*C` (interpolated eye, partialTicks сквозняком) —
+  ЕДИНАЯ true camera matrix для всех потребителей (sodium override, uniforms, sky,
+  frustum). Sodium setup — обратно plain captured + парный inverse напрямую.
+  Ротация (bob/hurt) — ровно как ваниль рендерит. Blast radius осознан: capture
+  чинит и frustum/небо заодно (им тоже нужна true matrix, как upstream).
+
+### Kill-condition
+
+Terrain + depth + `[MVVALS] |mvT|~=|cam|`. Иначе — смотреть лог, не гадать.
+
+### Статус
+
+`compiled only` → deployed 2026-09-05 17:43 (bak-20260905-1743 → active).
+НЕ проверено в клиенте.
+
 ## 2026-09-05 — rotation-only stack PROVEN + translation synthesis (bak-20260905-1724)
 
 ### Находка
