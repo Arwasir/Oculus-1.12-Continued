@@ -1202,6 +1202,48 @@ true-capture 1743 (всё остальное — read-only пробы). Чест
 НЕ проверено в клиенте. Ждём: `[SOLIDSTATE]`/`[MVVALS]` ПО ВСЕМ программам
 (впервые), terrain/red/depth.
 
+## 2026-09-05 — mismatch-анализ: только глобально-true архитектура консистентна
+
+### Разбор
+
+- Локальный TRUE (только sodium) + rotation-only readers = рассинхрон миров:
+  райтер пишет TRUE-view, ридер с rotation-only инверсом декодирует `P-C`, и лишь
+  те ридеры, что прибавляют `cameraPosition`, выживают (`composite:549` да,
+  `composite:449-453` shadow-путь и `GetSunVector w=1` — нет/со сдвигом).
+- Обратная комбинация не лучше. Единственная архитектура без mismatch-класса —
+  ОДНА true-матрица везде (upstream). A/B-вердикт за revert признан сконфаунженным:
+  pack switches + релоады в каждой тестовой сессии, spider-bloom — reload-roulette,
+  контролируемого same-spot сравнения не было.
+- `IRIS_TRUE_CAMERA_CAPTURE=true` (commit 5140cdbfc). Честный тест: тот же спот,
+  без R, скриншот. Подтверждённая чистая регрессия неба/мобов → съем точечно
+  с доказательством, а не откатом вслепую.
+
+## 2026-09-05 — A/B TRUE clean test (bak-20260905-2343, commit 5140cdbfc)
+
+### Статус
+
+`compiled only` → deployed 2026-09-05 23:43 (bak-20260905-2343 → active).
+НЕ проверено в клиенте. Ждём: terrain (red? placed?) + небо/мобы + MVVALS,
+всё в чистой сессии без R.
+
+## 2026-09-06 — reconciled design RETRACTED: line 454 reads the shared uniform
+
+### Разбор (чистая математика, без новых данных)
+
+- Примирённый дизайн (rotation-only global + TRUE локально в sodium) НЕСОСТОЯТЕЛЕН:
+  строка 454 `gl_Position = proj * gbufferModelView * position` читает SHARED
+  `gbufferModelView`-uniform (rotation-only при флаге false) — т.е. при любом
+  локальном фиксе сдвиг `-R*C` возвращается в финальном умножении. Единственная
+  консистентная архитектура — глобально-true (флаг TRUE, как в 2343).
+- Побочно это хоронит и "translucent работает": его видимое содержимое —
+  entities/water/vanilla-остатки в 4th-pass сэмплах, не solid-программа. Сплит
+  SOLID-vs-TRANSLUCENT как феномен двух программ, скорее всего, мнимый: solid —
+  единственное, что честно меряем.
+- Честная инвентаризация остатка (если 2343 покажет void): draw-time FBO/viewport
+  (DRAWSNAP видит только границы), ranges beyond-first (невидимы с нашей стороны),
+  VAO-слоты 5/7/8 в момент draw, frustum-culling сабмитта (drawCount мал в свежих
+  сессиях: 0→16 против 400+ раньше — возможно, чанки просто не сабмиттятся!).
+
 ## 2026-09-05 — Relictium: разбор коммита rebuild_all + всех модов (вердикт: чисто)
 
 ### Находка (источники: `git show --stat 9ee85bd`, `git diff HEAD`, чтение файлов)
