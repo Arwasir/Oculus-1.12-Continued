@@ -93,9 +93,18 @@ public class IrisChunkProgram extends ChunkProgram {
             int setupFb = org.lwjgl.opengl.GL11.glGetInteger(org.lwjgl.opengl.GL30.GL_DRAW_FRAMEBUFFER_BINDING);
             java.nio.IntBuffer setupVp = org.lwjgl.BufferUtils.createIntBuffer(16);
             org.lwjgl.opengl.GL11.glGetInteger(org.lwjgl.opengl.GL11.GL_VIEWPORT, setupVp);
+            // Lightmap/atlas unit audit (black-terrain hunt, 2026-09-06): which textures are
+            // bound on unit 0 (atlas expected) and unit 1 (lightmap expected) at solid setup.
+            // Previous active unit restored afterwards (probes must not leak state).
+            int prevUnit = org.lwjgl.opengl.GL11.glGetInteger(org.lwjgl.opengl.GL13.GL_ACTIVE_TEXTURE);
+            org.lwjgl.opengl.GL13.glActiveTexture(org.lwjgl.opengl.GL13.GL_TEXTURE0);
+            int boundTex0 = org.lwjgl.opengl.GL11.glGetInteger(org.lwjgl.opengl.GL11.GL_TEXTURE_BINDING_2D);
+            org.lwjgl.opengl.GL13.glActiveTexture(org.lwjgl.opengl.GL13.GL_TEXTURE0 + 1);
+            int boundTex1 = org.lwjgl.opengl.GL11.glGetInteger(org.lwjgl.opengl.GL11.GL_TEXTURE_BINDING_2D);
+            org.lwjgl.opengl.GL13.glActiveTexture(prevUnit);
             String key = programName + "|" + depthTest + depthFunc + depthMask + cull + frontFace
                     + scissor + blend + alphaTest + alphaFunc + alphaRef + boundProg + this.handle()
-                    + setupFb + setupVp.get(2) + setupVp.get(3);
+                    + setupFb + setupVp.get(2) + setupVp.get(3) + boundTex0 + boundTex1;
             if (!key.equals(lastSolidStateKey)) {
                 lastSolidStateKey = key;
                 net.coderbot.iris.Probe.log("SOLIDSTATE", "prog=" + programName + " depthTest=" + depthTest
@@ -103,7 +112,8 @@ public class IrisChunkProgram extends ChunkProgram {
                         + " frontFace=" + frontFace + " scissor=" + scissor + " blend=" + blend
                         + " alphaTest=" + alphaTest + " alphaFunc=" + alphaFunc + " alphaRef=" + alphaRef
                         + " bound=" + boundProg + " self=" + this.handle()
-                        + " fb=" + setupFb + " vp=" + setupVp.get(2) + "x" + setupVp.get(3));
+                        + " fb=" + setupFb + " vp=" + setupVp.get(2) + "x" + setupVp.get(3)
+                        + " tex0=" + boundTex0 + " tex1=" + boundTex1);
             }
         }
 
