@@ -27,10 +27,12 @@ modelview в setupTerrain — оставить camera modelview из `iris$begin
 - **Shadow entity program binding (#7 fix): `compiled only` → ЗАДЕПЛОЕН 2026-09-02 19:07 (bak-20260902-1907), НЕ проверен в клиенте.** Фикс корня "mob shadow = atlas": ShadowRenderer теперь биндит shadow program (`shadow.vsh/fsh`) через `beginPass(table.match(SHADOW, ...))` перед `rg.renderEntities()`.  Lambda-коллбэк от DeferredWorldRenderingPipeline → beginPass(shadowPass) → binds FBO (already bound, no-op) + program.  After entity rendering, `Program.unbind()`.  Fork comparison: modern Iris uses layer system (shadow RenderType) → same result.  See evidence-log 2026-09-02.
 - **КОРЕНЬ «2 windows» НАЙДЕН СТАТИЧЕСКИ (2026-08-29, 4-й срез, через сравнение с форком `net.oculus`):** наш `ShadowRenderer.renderShadows` (399-534) рисует entity через ванильный `rg.renderEntities(...)`, но main-pass миксины НЕ shadow-гейчены ⇒ ребиндят main FBO во время shadow-прохода → «2 окна». ФИКС (2026-09-01): (a) `matchPass()` gated on `isRenderingShadow`; (b) `ShadowRenderingState.beginEntityFiltering` + `shouldRenderEntity` + `shouldRenderBlockEntities`; (c) `MixinRenderManager` HEAD-inject on `renderEntityStatic`/`renderMultipass`; (d) `MixinTileEntityRendererDispatcher` HEAD-inject on `render(TE,float,int)`; (e) `ShadowRenderer.renderShadows` calls `beginEntityFiltering` before `rg.renderEntities()`. Детальное сравнение 4 систем: **`docs/render-pipeline-analysis.md`** (создан 2026-08-29).
 - **Краш при загрузке (2026-08-28/29) — НЕ код порта:** native crash в OpenAL64.dll (`alcCreateContext`), звук, не GL. Деплой Кластера A+C оправдан.
-- Last deployed: oculus-mc1.12.2-0.1.jar (reobf, 2026-09-05 01:28, bak-20260905-0128,
-  commit 2e40e2b41) + relictium-1.2.0.jar. [SKYMOON] works (moon via sky shader,
-  unit 0); same-camera SOLID still black (not a look-at-sky artifact); [SOLIDSTATE]
-  v2 change-detection + alphaFunc/Ref. НЕ проверено в клиенте.
+- Last deployed: oculus-mc1.12.2-0.1.jar (reobf, 2026-09-05 15:30, bak-20260905-1530,
+  commit 0e7b3ada1) + relictium-1.2.0.jar. Killer find: [SOLIDSTATE] probe itself threw
+  (1-float glGetFloat buffer needs 16) INSIDE setup(), aborting uniform upload and
+  failing the whole SOLID layer every frame (>100x); fixed to scalar getter. First
+  complete solid setups now possible (with plain-camera modelview). Lesson: probes must
+  never throw in hot paths. НЕ проверено в клиенте.
 
 ## Что развёрнуто
 

@@ -858,3 +858,36 @@ attribute/VBO-подозреваемые.
 
 `compiled only` → deployed 2026-09-05 01:28 (bak-20260905-0128 → active).
 НЕ проверено в клиенте.
+
+## 2026-09-05 — зонд-убийца: SOLIDSTATE бросал исключение и валил SOLID-слой
+
+### Находка (источник: log-probe сессии 15:20–15:22 + чтение кода)
+
+- `Error rendering chunk layer: SOLID` + `IllegalArgumentException: Number of
+  remaining buffer elements is 1, must be at least 16` в
+  `IrisChunkProgram.setup:78` через `GL11.glGetFloat` — >100×, каждый кадр.
+  Причина: LWJGL2 `glGetFloat(pname, buffer)` требует 16 remaining floats
+  (матричный рид); 1-float буфер моей `[SOLIDSTATE]`-пробы бросал исключение
+  ВНУТРИ `setup()` — до `irisProgramUniforms.update()`, семплеров и заливки
+  modelview. Relictium ловит это на уровне СЛОЯ: один бросок роняет весь SOLID
+  за кадр. Сотни solid-сетапов vs единицы translucent → solid мёртв всегда,
+  translucent почти всегда жив. Именно наблюдаемый сплит.
+- Побочки того же корня: `[SOLIDSTATE]` молчал (throw до `Probe.log`);
+  near-эффекты/частицы — solid-квадраты с альфой (слой валится mid-frame,
+  состояние кривое). "Effects look correct" вдали + квадраты вблизи — консистентно.
+- Урок в AGENTS.md-стиле: пробы в hot path обязаны не бросать исключений
+  (скалярные геттеры; в идеале try/catch вокруг тел проб).
+- Фикс (commit 0e7b3ada1): скалярный `GL11.glGetFloat(pname)`. Побочный эффект:
+  впервые solid-сетапы complete — вкупе с plain-camera modelview (0034) terrain
+  имеет шанс появиться.
+
+### Kill-condition
+
+`Error rendering chunk layer: SOLID` исчезает из лога + `[SOLIDSTATE]` начинает
+писаться + after-terrain/depth оживают. Если слой продолжит валиться — смотреть
+следующее исключение (там же).
+
+### Статус
+
+`compiled only` → deployed 2026-09-05 15:30 (bak-20260905-1530 → active).
+НЕ проверено в клиенте.

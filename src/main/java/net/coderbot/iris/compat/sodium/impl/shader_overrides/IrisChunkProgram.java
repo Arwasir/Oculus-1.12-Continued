@@ -136,6 +136,28 @@ public class IrisChunkProgram extends ChunkProgram {
         normalMatrix.invert();
         normalMatrix.transpose();
 
+        // TEMPORARY [MVVALS] probe: logs the captured modelview translation vs the
+        // actual camera position (pure Java reads — no GL calls, cannot abort setup).
+        // Kills the stale-capture family either way: |mvT|≈0 (or shadow-scale) while
+        // |cam| is hundreds of blocks = capture is NOT the camera (fix capture point);
+        // mvT≈-R·C (magnitude ≈ |cam|) = capture correct = matrices DEAD as a family,
+        // move to discard/attribute/VBO suspects. Throttled with the state probe.
+        if ((solidStateCounter % 180) == 0) {
+            try {
+                java.nio.FloatBuffer mvb = java.nio.ByteBuffer.allocateDirect(64)
+                        .order(java.nio.ByteOrder.nativeOrder()).asFloatBuffer();
+                modelViewMatrix.get(mvb);
+                net.coderbot.iris.vendored.joml.Vector3d cp =
+                        net.coderbot.iris.uniforms.CameraUniforms.getUnshiftedCameraPosition();
+                net.coderbot.iris.Probe.log("MVVALS", "prog=" + programName
+                        + " mvT=(" + mvb.get(12) + "," + mvb.get(13) + "," + mvb.get(14) + ")"
+                        + " cam=(" + cp.x + "," + cp.y + "," + cp.z + ")");
+            } catch (Throwable t) {
+                // Probes must never throw in hot paths (lesson 2026-09-05).
+                net.coderbot.iris.Probe.log("MVVALS", "prog=" + programName + " unreadable:" + t);
+            }
+        }
+
         uniformMatrix(uModelViewMatrix, modelViewMatrix);
         uniformMatrix(uNormalMatrix, normalMatrix);
     }
