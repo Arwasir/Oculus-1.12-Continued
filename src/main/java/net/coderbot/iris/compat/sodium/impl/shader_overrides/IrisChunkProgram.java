@@ -81,14 +81,18 @@ public class IrisChunkProgram extends ChunkProgram {
             // floats (matrix-sized reads); a 1-float buffer throws IllegalArgumentException
             // here, aborting setup() before uniforms upload (killed solid terrain 0128).
             float alphaRef = org.lwjgl.opengl.GL11.glGetFloat(org.lwjgl.opengl.GL11.GL_ALPHA_TEST_REF);
+            // Bind check: is THIS program actually bound right now (backend binds before
+            // setup)? this.handle() vs CURRENT_PROGRAM mismatch = uploads land elsewhere.
+            int boundProg = org.lwjgl.opengl.GL11.glGetInteger(org.lwjgl.opengl.GL20.GL_CURRENT_PROGRAM);
             String key = programName + "|" + depthTest + depthFunc + depthMask + cull + frontFace
-                    + scissor + blend + alphaTest + alphaFunc + alphaRef;
+                    + scissor + blend + alphaTest + alphaFunc + alphaRef + boundProg + this.handle();
             if (!key.equals(lastSolidStateKey)) {
                 lastSolidStateKey = key;
                 net.coderbot.iris.Probe.log("SOLIDSTATE", "prog=" + programName + " depthTest=" + depthTest
                         + " depthFunc=" + depthFunc + " depthMask=" + depthMask + " cull=" + cull
                         + " frontFace=" + frontFace + " scissor=" + scissor + " blend=" + blend
-                        + " alphaTest=" + alphaTest + " alphaFunc=" + alphaFunc + " alphaRef=" + alphaRef);
+                        + " alphaTest=" + alphaTest + " alphaFunc=" + alphaFunc + " alphaRef=" + alphaRef
+                        + " bound=" + boundProg + " self=" + this.handle());
             }
         }
 

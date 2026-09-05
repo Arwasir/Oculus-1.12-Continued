@@ -1073,3 +1073,18 @@ sampler/discard/VBO (атлас-discard `color.a<=1e-5` + `tex`-биндинг �
 
 `compiled only` → deployed 2026-09-05 16:10 (bak-20260905-1610 → active).
 НЕ проверено в клиенте. Ждём: terrain видим? `[MVVALS]` значения? after-terrain?
+
+## 2026-09-05 — [DRAWSNAP] draw-bracket probe (bak-20260905-1853, commit f9af56c67)
+
+### Что сделано (`compiled only`, `unverified` в клиенте)
+
+`MixinChunkRenderShaderBackend`: snapshot FBO+viewport+program+VAO+unit на backend
+begin vs backend end каждого terrain-слоя (троттлинг ~300, один тег). Kill: DIFF
+или безумные значения (FBO 0, viewport 0, prog 0) = корень (дивертер между сетапом
+и отрисовкой); идентичные sane-брекеты = экзонируют draw-bracket, остаются
+VBO-ranges/discard.
+
+### Статус
+
+`compiled only` → deployed 2026-09-05 18:53 (bak-20260905-1853 → active).
+НЕ проверено в клиенте. Ждём: `[DRAWSNAP]` begin/end по слоям.
