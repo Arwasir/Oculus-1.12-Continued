@@ -34,6 +34,15 @@ public class IrisChunkProgramOverrides {
     // Keep false: real fragment colors now decide the alpha-discard question.
     private static final boolean DEBUG_SOLID_RED = false;
 
+    // TEMPORARY EXPERIMENT (transparent-terrain hunt, 2026-09-06; REVERT after verdict!):
+    // remove ONLY the `if (color.a <= 1.0E-5f) discard;` line from the SOLID fragment,
+    // keeping all sampling/lighting. Bilateral kill: terrain appears (any colors, depth
+    // writes) -> the discard was killing everything (alpha~=0 from sampling/UVs);
+    // still void -> discard exonerated together with red-proof geometry, leaving only
+    // draw-time unknowns (indirect ranges beyond first, VAO slots at draw, FBO/viewport
+    // at draw). Listed in docs/agent-handoff.md cleanup.
+    private static final boolean EXPERIMENT_NO_DISCARD = true;
+
     private final EnumMap<IrisTerrainPass, ChunkProgram> programs = new EnumMap<>(IrisTerrainPass.class);
 
     private int versionCounterForSodiumShaderReload = -1;
@@ -130,6 +139,16 @@ public class IrisChunkProgramOverrides {
                 source = source.substring(0, mainIdx) + "void main() { gl_FragData[0] = vec4(1.0, 0.0, 0.0, 1.0); return;"
                         + source.substring(mainIdx + "void main() {".length());
                 Iris.logger.info("[DEBUGRED] solid terrain fragment short-circuited to red");
+            }
+        }
+
+        if (EXPERIMENT_NO_DISCARD && pass == IrisTerrainPass.GBUFFER_SOLID) {
+            String target = "if (color.a <= 1.0E-5f) discard;";
+            if (source.contains(target)) {
+                source = source.replace(target, "");
+                Iris.logger.info("[NODISCARD] alpha-discard removed from solid terrain fragment");
+            } else {
+                Iris.logger.info("[NODISCARD] target line NOT FOUND, experiment inactive for this shader");
             }
         }
 
