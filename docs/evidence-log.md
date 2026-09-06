@@ -1311,6 +1311,28 @@ Kill bilateral: красный terrain = V-цепочка была винова�
 НЕ проверено в клиенте. Ждём: `[SOLIDSTATE] tex0/tex1` + ответы: мобы/рука
 освещены или чёрные? ночью один факел освещает хоть что-то?
 
+## 2026-09-06 — per-pack split: геометрия везде села, чёрный только у сложных паков
+
+### Находка (источник: log-probe сессии 01:22–01:26, 5 паков; визуал юзера)
+
+- BSL: MAIN тёмно-серый + depth 0.76–0.87 — рисует (юзер: светло). Unbound/Reimagined/
+  EnhDefault: MAIN чёрный + depth до 0.99 (геометрия ложится, цвета нет). Vibrant:
+  оливковый→чёрный + depth. `[SOLIDSTATE] tex0=10 tex1=14` константа везде.
+- `[FORKCLIP]` применился везде кроме EnhDefault (`target NOT FOUND` — другой формат
+  строки!). `[CHUNKLOC]` terrain mvLoc: Unbound/BSL −1, остальные валидны — разные
+  генерации программ, не единый объект.
+- Вывод: красный/текстурный вопрос свёлся к "КАКАЯ программа рисует solid":
+  `[TERRAIN PROG]` писал только хендлы. Commit a887f5368 добавляет имя программы.
+- `[COMPPASS]`/`[COMPOSITE]` варьируют по пакам (1282 Unbound/BSL, 0 остальные) —
+  композит отдельно от terrain, как раньше.
+
+## 2026-09-06 — override identity probe (bak-20260906-1746, commit a887f5368)
+
+### Статус
+
+`compiled only` → deployed 2026-09-06 17:46 (bak-20260906-1746 → active).
+НЕ проверено в клиенте. Ждём: `[TERRAIN PROG] name=` vs `curProg` в draws.
+
 ## 2026-09-06 — LWJGL2/cupboard notes: no glGetUniformfv + closed-box verdict
 
 ### Находка
