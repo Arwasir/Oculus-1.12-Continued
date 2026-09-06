@@ -177,8 +177,12 @@ public class MixinChunkRenderShaderBackend {
         this.override = irisChunkProgramOverrides.getProgramOverride(device, pass);
 
         // TEMPORARY DEBUG: verify the override program exists and is bound for the terrain draw.
+        // Logs the program NAME (not just handle): decides whether draws use OUR override
+        // (sodium:chunk_shader_for_*) or fall back to something else. Red override active
+        // but no red on screen + textured output = stale/vanilla program drawing.
         if (irisDebugCount < 30) {
-            Iris.logger.info("[TERRAIN PROG] pass={} override={} handle={}", pass, this.override,
+            Iris.logger.info("[TERRAIN PROG] pass={} override={} name={} handle={}", pass, this.override,
+                    this.override == null ? "null" : this.override.getName(),
                     this.override == null ? -1 : this.override.handle());
             irisDebugCount++;
         }
