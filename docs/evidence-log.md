@@ -1333,6 +1333,23 @@ Kill bilateral: красный terrain = V-цепочка была винова�
 `compiled only` → deployed 2026-09-06 17:46 (bak-20260906-1746 → active).
 НЕ проверено в клиенте. Ждём: `[TERRAIN PROG] name=` vs `curProg` в draws.
 
+## 2026-09-06 — NODISCARD bilateral (bak-20260906-1912, commit ef1858b07)
+
+### Что сделано (`compiled only`, `unverified`, REVERT после вердикта!)
+
+Убран ТОЛЬКО `if (color.a <= 1.0E-5f) discard;` из SOLID-фрагмента (сэмплинг,
+освещение, varyings — всё как было). Лог-метка `[NODISCARD]` подтверждает
+применение/пропуск. Kill bilateral: terrain появился (любые цвета + depth) —
+discard убивал всё (alpha~=0), дальше копаем ПОЧЕМУ alpha 0 (UV vs sampler);
+всё равно пусто — discard оправдан вместе с red-доказательством геометрии,
+остаются только draw-time unknowns (ranges beyond-first, VAO-слоты в момент
+draw, FBO/viewport в момент draw).
+
+### Статус
+
+`compiled only` → deployed 2026-09-06 19:12 (bak-20260906-1912 → active).
+НЕ проверено в клиенте. Ждём: terrain да/нет + `[NODISCARD]` в логе.
+
 ## 2026-09-06 — LWJGL2/cupboard notes: no glGetUniformfv + closed-box verdict
 
 ### Находка
