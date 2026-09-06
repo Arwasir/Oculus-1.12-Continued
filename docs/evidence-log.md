@@ -1370,6 +1370,27 @@ draw, FBO/viewport в момент draw).
 `compiled only` → deployed 2026-09-06 19:12 (bak-20260906-1912 → active).
 НЕ проверено в клиенте. Ждём: terrain да/нет + `[NODISCARD]` в логе.
 
+## 2026-09-06 — black terrain: это свет (факел-тест), [LIGHTMAP] probe (bak-20260906-2146)
+
+### Находка
+
+- Юзер: геометрия на месте, текстуры + альфа (листва/стекло) корректны, но ВСЁ чёрное;
+  факел света не даёт. Диффуз жив, мёртв LIGHT (ни скайлайт, ни блоклайт).
+- Цепочка lmCoord проверена статически: атрибут `iris_LightCoord` забинден
+  (Overrides:176), матрица константна и корректна (`(x+8)/256`,
+  `BuiltinReplacementUniforms:21`), сэмплер `lightmap`→unit 1 external-inherit,
+  `enableLightmap()` вокруг слоёв есть (ваниль + Relictium-overwrite),
+  `updateLightmap` гейтится флагом из `updateTorchFlicker` (per-frame, ваниль).
+- Commit 5470a505e: TEMPORARY `[LIGHTMAP]` — avg brightness текстуры на юните 1
+  в момент сетапа (1KB readback, throttled, active unit восстанавливается).
+  Kill: avg~=0 (текстура чёрная → update/stale) vs avg>0 (контент жив → lmCoord).
+
+### Статус
+
+`compiled only` → deployed 2026-09-06 21:46 (bak-20260906-2146 → active).
+НЕ проверено в клиенте. Ждём: `[LIGHTMAP] avg` + ответы: мобы/рука освещены?
+ночью один факел — хоть что-то?
+
 ## 2026-09-06 — LWJGL2/cupboard notes: no glGetUniformfv + closed-box verdict
 
 ### Находка
