@@ -203,6 +203,38 @@ public class IrisChunkProgram extends ChunkProgram {
         uniformMatrix(uNormalMatrix, normalMatrix);
         uniformMatrix(uModelViewInverse, modelViewInverse);
 
+        // TEMPORARY [LIGHTMAP] probe: reads back the CONTENT (avg brightness) of the texture
+        // bound on unit 1 (lightmap expected) at setup (listed in agent-handoff cleanup).
+        // Kills content-vs-sampling either way: avg~=0 (black texture -> updateLightmap broken
+        // or stale bind -> torch can never glow) vs avg>0 (content live -> lmCoord values or
+        // sampler routing broken instead). 16x16 RGBA = 1KB, throttled; skips entirely when
+        // nothing is bound (no new GL errors injected into the pipeline's error stream).
+        if (firstSighting || (solidStateCounter % 300) == 0) {
+            try {
+                int prevActive = org.lwjgl.opengl.GL11.glGetInteger(org.lwjgl.opengl.GL13.GL_ACTIVE_TEXTURE);
+                org.lwjgl.opengl.GL13.glActiveTexture(org.lwjgl.opengl.GL13.GL_TEXTURE0 + 1);
+                int lightTex = org.lwjgl.opengl.GL11.glGetInteger(org.lwjgl.opengl.GL11.GL_TEXTURE_BINDING_2D);
+                org.lwjgl.opengl.GL13.glActiveTexture(prevActive);
+                if (lightTex != 0) {
+                    java.nio.ByteBuffer px = java.nio.ByteBuffer.allocateDirect(16 * 16 * 4)
+                            .order(java.nio.ByteOrder.nativeOrder());
+                    org.lwjgl.opengl.GL11.glGetTexImage(org.lwjgl.opengl.GL11.GL_TEXTURE_2D, 0,
+                            org.lwjgl.opengl.GL11.GL_RGBA, org.lwjgl.opengl.GL11.GL_UNSIGNED_BYTE, px);
+                    long sum = 0L;
+                    for (int i = 0; i < 16 * 16 * 4; i++) {
+                        sum += px.get(i) & 0xFF;
+                    }
+                    double avg = sum / (double) (16 * 16 * 4);
+                    net.coderbot.iris.Probe.log("LIGHTMAP", "prog=" + programName + " tex1=" + lightTex + " avg=" + avg);
+                } else {
+                    net.coderbot.iris.Probe.log("LIGHTMAP", "prog=" + programName + " tex1=UNBOUND");
+                }
+            } catch (Throwable t) {
+                // Probes must never throw in hot paths (lesson 2026-09-05).
+                net.coderbot.iris.Probe.log("LIGHTMAP", "prog=" + programName + " unreadable:" + t);
+            }
+        }
+
         // TEMPORARY [UNIVALS] probe: records what the backend FEEDS this setup call
         // plus uniform locations in the bound program (listed in agent-handoff cleanup).
         // NOTE LWJGL2 has no glGetUniformfv vector/matrix getters (only scalar
