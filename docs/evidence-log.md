@@ -1262,6 +1262,26 @@ Kill bilateral: красный terrain = V-цепочка была винова�
 `compiled only` → deployed 2026-09-06 00:43 (bak-20260906-0043 → active).
 НЕ проверено в клиенте. Ждём: красный terrain да/нет (+ `[FORKCLIP]` в логе).
 
+## 2026-09-06 — horizon EXONERATED + sky-rotation mechanism found (no code change)
+
+### Находка
+
+- **Horizon box невиновен (mc-source).** `RenderGlobal.renderSky` НЕ двигает небо за
+  игроком по XZ (только Y-подвижки 1464/1518 для подземелья); купол центрирован тем,
+  что modelview — rotation-only. Наш `renderHorizon` рисует тем же rotation-only
+  стеком → центрирован корректно, как ваниль. Теория origin-lock: `DEAD`.
+  (Боковое наблюдение: `renderHorizon(matrix)` игнорирует аргумент — безвредно,
+  т.к. берёт текущий GL-стек; чистить позже.)
+- **Механизм sky-rotation найден:** composite-volumetrics считают `wpos` через
+  `gbufferModelViewInverse × viewPos`. При rotation-only инверсе wpos = player-space
+  БЕЗ +C, а дальше `+ cameraPositionM` (дрейф, не полная C!) → облака заякорены
+  относительно КАМЕРЫ, а не мира → вращаются/тянутся за камерой. Именно симптом
+  юзера (запад/X + инверсия pitch — view-aligned якорь). True-capture чинит якорь
+  (wpos становится мировым) — т.е. rot-механизм указывает НА true как фикс,
+  противоположно A/B-вердикту. Разрешение — только контролируемый тест 2343.
+- ВыводRelations: небо/облака/мобы на 2343 (true global) — единый чистый тест решает
+  сразу terrain + sky-rotation + mob-sampler в обе стороны.
+
 ## 2026-09-06 — RED CONFIRMED: geometry path fully exonerated, V-chain dead
 
 ### Находка (источник: визуал юзера + лог `[FORKCLIP]` applied)
