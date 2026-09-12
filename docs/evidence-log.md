@@ -2603,3 +2603,21 @@ TRANSLUCENT в shadow-проход намеренно не включён: ка�
   (tex1=14), parity-hunk без TRANSLUCENT-исключений, PBR-disable benign
   (прежний аудит). Обвинение Relictium не подтверждается; остаток-diligence:
   PBR-семплеры паков при выключенном PBR и unit-1-контент — после света.
+
+## 2026-09-12 — BSL-вердикт 23:59: транспорт жив, вина — Complementary-фрагмент
+
+### Факты (источник: скрины юзера, BSL Nether + ночь, сборка 240)
+
+- BSL ночь и ад ОСВЕЩЕНЫ при форсированной единице: varying=1 доходит до GL,
+  фрагментная математика BSL, композит и транспорт — все живы. «Поломка BSL»
+  — это сам эксперимент (общий трансформер, fullbright везде); откатится флагом.
+- Complementary чёрен с ТЕМ ЖЕ forced-varying, тем же VAO, той же матрицей.
+  Разница — только фрагмент и его uniform-входы. Структура со стороны порта
+  проверена целиком: bindAttribute до link (Overrides:199-211), uniforms =
+  initUniforms (common+builtin, non-null), VAO-биндинги 0-9, оба врайтера пишут
+  light@16, stride 44 везде, backend.vertexFormat = XHFP (иначе краш на
+  getAttribute). Остались только ЗНАЧЕНИЯ: mesher-light, uniform-values в GL,
+  GetShadow-выход.
+- Кандидат №1 теперь: GetShadow-цепь (карта entities-only при H1 + shadowcolor
+  не рендерится вообще). Дешёвые тесты без сборки: (а) SHADOW_QUALITY=-1:
+  засветилось = GetShadow убийца; (б) overworld-лава с шейдерами (NaN-тест).
