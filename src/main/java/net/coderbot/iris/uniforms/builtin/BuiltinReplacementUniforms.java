@@ -1,6 +1,5 @@
 package net.coderbot.iris.uniforms.builtin;
 
-import net.coderbot.iris.Iris;
 import net.coderbot.iris.gl.uniform.UniformHolder;
 import net.coderbot.iris.gl.uniform.UniformUpdateFrequency;
 import net.coderbot.iris.vendored.joml.Matrix4f;
@@ -8,25 +7,30 @@ import net.coderbot.iris.vendored.joml.Matrix4f;
 public class BuiltinReplacementUniforms {
     private static final Matrix4f lightmapTextureMatrix;
 
-    // 1.12.2 port fix (black terrain away from sun, 2026-09-08): IDENTITY, not the
-    // OptiFine 1/256+8/256 matrix. Relictium bakes FINAL lightmap UVs into the VAO
-    // (ModelVertexUtil.encodeLightMapTexCoord: (sl*256+2048)/65535 -> [0.031..0.969];
-    // its own shaders sample u_LightTex with them directly, no matrix). The pack's
-    // GetLightMapCoordinates applies this replacement matrix itself, so the OptiFine
-    // matrix here double-transforms: (0.97+8)/256 ~= 0.035 -> pack maps to lmcoord 0
-    // -> no sky ambient, no torch -> terrain lit by direct sun only (black antisun).
-    // Only sodium-path vertex shaders declare this UNIFORM (pack programs define
-    // their own local consts), so identity affects exactly the baked-attribute path.
+    // 1.12.2 port: OptiFine-style matrix, matching the fork. The ACTIVE vertex
+    // format is OUR XHFP (terrain_xhfp/): LIGHT is UNSIGNED_SHORT x2 with
+    // normalized=false, and the writer stores RAW values (light & 0xFFFF,
+    // 0..240) — exactly like the fork's OculusTerrainVertexType. The pack
+    // computes lmCoord from raw coords through this matrix: (v+8)/256, then
+    // (x-0.03125)*1.06667 -> [0..1]. A2806-09-08 identity experiment was WRONG
+    // for this encoding (identity on raw gives BINARY 0|1: harsh max-bright,
+    // no falloff) and is reverted here. (Relictium's own HFP bakes UVs instead,
+    // but HFP is their fallback, not our path.)
     static {
         lightmapTextureMatrix = new Matrix4f();
         lightmapTextureMatrix.identity();
+        lightmapTextureMatrix.scale(0.00390625f);
+        Matrix4f translate = new Matrix4f();
+        translate.setTranslation(8.0f, 8.0f, 8.0f);
+        lightmapTextureMatrix.mul(translate);
     }
 
     public static void addBuiltinReplacementUniforms(UniformHolder uniforms) {
-        uniforms.uniformMatrix(UniformUpdateFrequency.ONCE, "iris_LightmapTextureMatrix", () -> {
-            Iris.logger.warn("A shader appears to require the lightmap texture matrix even after transformations have occurred");
-            Iris.logger.warn("Iris handles this correctly but it indicates that the shader is doing weird things with lightmap coordinates");
-
+        // PER_FRAME (not ONCE): the fork uploads this per-activation after binding,
+        // robust against any first-setup miss (a missed ONCE upload stays zero matrix
+        // forever => lmcoord 0 => dead ambient/torch). Same constant, so re-uploading
+        // when healthy is a no-op. (No warn logs: the sodium path EXPECTS this matrix.)
+        uniforms.uniformMatrix(UniformUpdateFrequency.PER_FRAME, "iris_LightmapTextureMatrix", () -> {
             return lightmapTextureMatrix;
         });
     }

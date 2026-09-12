@@ -12,6 +12,7 @@
     "LightTextureAccessor",
     "MixinClientLanguage",
     "MixinDebugScreenOverlay",
+    "MixinEntityRenderer_FogColor",
     "MixinRenderManager",
     "MixinTileEntityRendererDispatcher",
     "MixinFogRenderer",

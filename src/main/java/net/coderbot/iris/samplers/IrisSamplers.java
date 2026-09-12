@@ -25,6 +25,10 @@ public class IrisSamplers {
     // shares unit 1 (RenderItem.renderEffect swaps the texture on lightmapTexUnit), so sharing the
     // unit between OVERLAY and LIGHTMAP is correct for this version.
     public static final int LIGHTMAP_TEXTURE_UNIT = 1;
+    // 1.12.2: юнит overlay совпадает с lightmap, поэтому отдельное состояние
+    // overlay здесь неотличимо от lightmap и НЕ отслеживается (см.
+    // state_tracking.MixinGlStateManager — ветка overlay недостижима).
+    public static final boolean OVERLAY_TRACKING_SUPPORTED = false;
 
     public static final ImmutableSet<Integer> WORLD_RESERVED_TEXTURE_UNITS = ImmutableSet.of(0, 1);
 

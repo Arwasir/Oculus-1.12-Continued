@@ -17,14 +17,15 @@ public class MixinGlStateManager {
     @Shadow
     private static int activeTextureUnit;
 
-    @Inject(method = "enableTexture2D", at = @At("HEAD"), require = 0)
+    @Inject(method = "enableTexture2D", at = @At("HEAD"), require = 1)
     private static void iris$onEnableTexture(CallbackInfo ci) {
+        // 1.12.2: OVERLAY_TEXTURE_UNIT == LIGHTMAP_TEXTURE_UNIT == 1, so an overlay branch
+        // after the lightmap branch is unreachable dead code. Overlay is not tracked on this
+        // version; InputAvailability.overlay stays false (see IrisSamplers).
         if (activeTextureUnit == IrisSamplers.ALBEDO_TEXTURE_UNIT) {
             StateTracker.INSTANCE.albedoSampler = true;
         } else if (activeTextureUnit == IrisSamplers.LIGHTMAP_TEXTURE_UNIT) {
             StateTracker.INSTANCE.lightmapSampler = true;
-        } else if (activeTextureUnit == IrisSamplers.OVERLAY_TEXTURE_UNIT) {
-            StateTracker.INSTANCE.overlaySampler = true;
         } else {
             return;
         }
@@ -32,19 +33,23 @@ public class MixinGlStateManager {
         Iris.getPipelineManager().getPipeline().ifPresent(p -> p.setInputs(StateTracker.INSTANCE.getInputs()));
     }
 
-    @Inject(method = "disableTexture2D", at = @At("HEAD"), require = 0)
+    @Inject(method = "disableTexture2D", at = @At("HEAD"), require = 1)
     private static void iris$onDisableTexture(CallbackInfo ci) {
-        if (activeTextureUnit == IrisSamplers.ALBEDO_TEXTURE_UNIT) {
-            StateTracker.INSTANCE.albedoSampler = false;
-        } else if (activeTextureUnit == IrisSamplers.LIGHTMAP_TEXTURE_UNIT) {
-            StateTracker.INSTANCE.lightmapSampler = false;
-        } else if (activeTextureUnit == IrisSamplers.OVERLAY_TEXTURE_UNIT) {
-            StateTracker.INSTANCE.overlaySampler = false;
-        } else {
-            return;
-        }
-
-        Iris.getPipelineManager().getPipeline().ifPresent(p -> p.setInputs(StateTracker.INSTANCE.getInputs()));
+        // Unit 1 is shared by the lightmap and the item glint/overlay in 1.12.2. Disables on
+        // that unit come from item/GUI rendering, not from the world pass, where the lightmap
+        // is always enabled around the block layers. Clearing lightmapSampler here made any
+        // program rebuilt at that instant bind whitePixel instead of the lightmap and render
+        // fullbright — the source of the non-deterministic post-reload white mobs.
+        // 2026-09-12: do not clear albedoSampler either. In 1.12.2 RenderGlobal.drawSelectionBox
+        // (block outline, i.e. simply looking at a block) calls disableTexture2D on unit 0 in the
+        // middle of world rendering. Clearing the flag here re-matched every following program to
+        // an untextured variant, which is why particles, torch flames and the sun sprite lost
+        // their alpha the moment the crosshair touched a block, and why the sun quad showed a
+        // hard rectangular seam against the sky. Enabling still sets the flags, so the world pass
+        // keeps its samplers; the disable side is what produced the mid-frame regressions.
+        //
+        // The injection itself is kept (rather than deleting the mixin) so the `require = 1`
+        // contract still proves the target resolves in production; only the state change is gone.
     }
 
     // 1.12.2 port note: this is the vanilla-path pass binding, mirroring Iris 1.16.5's

@@ -35,6 +35,17 @@ public class ShadowRenderingState {
     private static boolean shouldRenderBlockEntities = true;
 
     /**
+     * Restores the defaults. These fields are static and therefore outlive
+     * {@code destroyPipeline()}; without this a reload inherits the previous pack's shadow
+     * directives, and a reload issued mid-shadow-pass inherits that pass's filtering.
+     */
+    public static void resetDirectives() {
+        shouldRenderEntities = true;
+        shouldRenderPlayer = true;
+        shouldRenderBlockEntities = true;
+    }
+
+    /**
      * Set which entities / block-entities the shadow pass should render.
      * Called from {@link ShadowRenderer#renderShadows} before the entity loop.
      */

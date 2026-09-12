@@ -16,6 +16,15 @@ import java.nio.FloatBuffer;
 
 
 public class IrisChunkProgram extends ChunkProgram {
+    // 2026-09-10: -R*C synthesis disabled. Iris convention is that gbufferModelView
+    // maps PLAYER space (camera-relative) to eye space and gbufferModelViewInverse maps
+    // back to player space; packs add cameraPosition themselves. A true-camera pair makes
+    // the inverse yield ABSOLUTE world coords, so `worldPos = inverse*viewPos +
+    // cameraPosition` double-counts the camera by exactly |cameraPos|. Its only
+    // justification was patched line 454, which EXPERIMENT_FORK_CLIP now rewrites to
+    // Relictium's u_ModelViewProjectionMatrix. Flip to true for a controlled A/B.
+    private static final boolean IRIS_TRUE_CAMERA_SYNTHESIS = false;
+
     // Uniform variable binding indexes
     private final int uModelViewMatrix;
     private final int uNormalMatrix;
@@ -157,16 +166,20 @@ public class IrisChunkProgram extends ChunkProgram {
                         ? new net.coderbot.iris.vendored.joml.Matrix4f(captured.getDelegate())
                         : new net.coderbot.iris.vendored.joml.Matrix4f();
             }
-            // R*C with R rows (JOML mXY = column X row Y; row i = m0i,m1i,m2i).
-            net.coderbot.iris.vendored.joml.Vector3d eye =
-                    net.coderbot.iris.uniforms.CameraUniforms.getUnshiftedCameraPosition();
-            float ex = (float) eye.x;
-            float ey = (float) eye.y;
-            float ez = (float) eye.z;
-            float tx = -(base.m00() * ex + base.m10() * ey + base.m20() * ez);
-            float ty = -(base.m01() * ex + base.m11() * ey + base.m21() * ez);
-            float tz = -(base.m02() * ex + base.m12() * ey + base.m22() * ez);
-            base.m30(tx).m31(ty).m32(tz).m33(1.0f);
+            if (IRIS_TRUE_CAMERA_SYNTHESIS) {
+                // R*C with R rows (JOML mXY = column X row Y; row i = m0i,m1i,m2i).
+                net.coderbot.iris.vendored.joml.Vector3d eye =
+                        net.coderbot.iris.uniforms.CameraUniforms.getUnshiftedCameraPosition();
+                float ex = (float) eye.x;
+                float ey = (float) eye.y;
+                float ez = (float) eye.z;
+                float tx = -(base.m00() * ex + base.m10() * ey + base.m20() * ez);
+                float ty = -(base.m01() * ex + base.m11() * ey + base.m21() * ez);
+                float tz = -(base.m02() * ex + base.m12() * ey + base.m22() * ez);
+                base.m30(tx).m31(ty).m32(tz).m33(1.0f);
+            }
+            // Otherwise keep the live GL translation: in 1.12.2 that is bob/hurt only
+            // (|t| ~ 1.6), which is exactly what upstream Iris carries in gbufferModelView.
             modelViewMatrix = base;
         }
         net.coderbot.iris.vendored.joml.Matrix4f normalMatrix =
@@ -181,7 +194,8 @@ public class IrisChunkProgram extends ChunkProgram {
 
         // TEMPORARY [MVVALS] probe: logs the UPLOADED modelview translation vs the
         // actual camera position (pure Java reads — no GL calls, cannot abort setup).
-        // Expect mvT≈-R·C (magnitude ≈ |cam|). Shares the first-sighting bypass so every
+        // Expect rotation-only live translation (bob/hurt, |t| ~ 1.6), NOT -R*C:
+        // since 2026-09-10 the pair is player-space convention (matches the fork).
         // program reports at least once (counter alone only ever sampled water).
         if (firstSighting || (solidStateCounter % 180) == 0) {
             try {

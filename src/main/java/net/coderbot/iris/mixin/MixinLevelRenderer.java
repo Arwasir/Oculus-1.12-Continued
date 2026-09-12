@@ -45,7 +45,7 @@ public class MixinLevelRenderer {
     // bloom is reload-roulette, no controlled same-spot comparison) — re-testing TRUE
     // cleanly. Flip + rebuild to switch sides. Listed in docs/agent-handoff.md cleanup.
     @Unique
-    private static final boolean IRIS_TRUE_CAMERA_CAPTURE = true;
+    private static final boolean IRIS_TRUE_CAMERA_CAPTURE = false;
 
     // Reused per-frame capture buffers for the gbuffer matrices (client render thread only).
     private static final FloatBuffer MODELVIEW_BUFFER = BufferUtils.createFloatBuffer(16);
@@ -54,7 +54,7 @@ public class MixinLevelRenderer {
     @Inject(method = "renderWorldPass",
             at = @At(value = "INVOKE",
                     target = "Lnet/minecraft/client/renderer/RenderGlobal;renderSky(FI)V"),
-            require = 0)
+            require = 1)
     private void iris$beginLevelRender(int pass, float partialTicks, long finishTimeNano, CallbackInfo ci) {
         CapturedRenderingState.INSTANCE.setTickDelta(partialTicks);
         SystemTimeUniforms.COUNTER.beginFrame();
@@ -154,7 +154,7 @@ public class MixinLevelRenderer {
     @Inject(method = "renderWorldPass",
             at = @At(value = "INVOKE",
                     target = "Lnet/minecraft/client/renderer/RenderGlobal;setupTerrain(Lnet/minecraft/entity/Entity;DLnet/minecraft/client/renderer/culling/ICamera;IZ)V"),
-            require = 0)
+            require = 1)
     private void iris$renderTerrainShadows(int pass, float partialTicks, long finishTimeNano, CallbackInfo ci) {
         // 1.12.2 port: re-capture the gbuffer model-view and projection matrices from the fixed-function
         // GL matrix stack. In 1.16 these are captured by MixinLevelRenderer (matrices.last().pose())
@@ -205,7 +205,7 @@ public class MixinLevelRenderer {
     @Inject(method = "renderCloudsCheck",
             at = @At(value = "INVOKE",
                     target = "Lnet/minecraft/client/renderer/RenderGlobal;renderClouds(FIDDD)V"),
-            require = 0)
+            require = 1)
     private void iris$beginClouds(RenderGlobal renderGlobalIn, float partialTicks, int pass, double x, double y, double z, CallbackInfo ci) {
         // The sky pass extends the projection far plane (renderWorldPass:1347, far*2.0) and restores
         // it (renderWorldPass:1352, far*SQRT_2) before the clouds; re-capture so gbufferProjection

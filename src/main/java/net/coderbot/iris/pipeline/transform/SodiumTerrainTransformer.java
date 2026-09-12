@@ -13,11 +13,15 @@ import io.github.douira.glsl_transformer.ast.transform.ASTParser;
  */
 public class SodiumTerrainTransformer {
     // TEMPORARY-DIAGNOSTIC 2026-09-12 (issue #2, Nether-proof; REVERT after verdict!):
-    // force lmCoord=1 in the sodium vertex path. Bilateral kill: Nether/night fully
-    // lit = fragment/deferred/transport alive, fault is attribute-or-matrix (next:
-    // passthrough `lmCoord=iris_LightCoord` to split those); still black = light
-    // dies downstream of the vertex stage. Revert to false after the verdict.
+    // force lmCoord=1 in the sodium vertex path. NOTE the matrix (v+8)/256 is built
+    // for RAW 0..240 attributes (like the entities' fullbright const (240,240)), so
+    // forcing means feeding 240, NOT 1.0 (1.0 maps to 0.004 ~= the bug itself;
+    // first attempt with 1.0 was miscalibrated and proved nothing).
+    // Bilateral kill: Nether/night fully lit = fragment/deferred/transport alive,
+    // fault is attribute-or-matrix (next: passthrough to split those); still black
+    // = light dies downstream of the vertex stage. Revert to false after verdict.
     public static final boolean FORCE_LMCOORD_ONE = true;
+    private static final String FORCED_LMCOORD = "vec4(240.0, 240.0, 0.0, 1.0)";
     private static final AutoHintedMatcher<Expression> glTextureMatrix0 = new AutoHintedMatcher<>(
             "gl_TextureMatrix[0]", Matcher.expressionPattern);
     private static final String lightmapCoordsExpression = "iris_LightCoord";
@@ -70,9 +74,9 @@ public class SodiumTerrainTransformer {
         root.replaceReferenceExpressions(t, "gl_MultiTexCoord0",
                 "vec4(iris_TexCoord * u_TextureScale, 0.0, 1.0)");
         root.replaceReferenceExpressions(t, "gl_MultiTexCoord1",
-                FORCE_LMCOORD_ONE ? "vec4(1.0, 1.0, 0.0, 1.0)" : "iris_LightTexCoord");
+                FORCE_LMCOORD_ONE ? FORCED_LMCOORD : "iris_LightTexCoord");
         root.replaceReferenceExpressions(t, "gl_MultiTexCoord2",
-                FORCE_LMCOORD_ONE ? "vec4(1.0, 1.0, 0.0, 1.0)" : "iris_LightTexCoord");
+                FORCE_LMCOORD_ONE ? FORCED_LMCOORD : "iris_LightTexCoord");
         root.rename("gl_Color", "iris_Color");
         root.rename("gl_Normal", "iris_Normal");
         root.rename("ftransform", "iris_ftransform");
