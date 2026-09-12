@@ -11,7 +11,13 @@ import io.github.douira.glsl_transformer.ast.transform.ASTParser;
 /**
  * Does the sodium terrain transformations using glsl-transformer AST.
  */
-class SodiumTerrainTransformer {
+public class SodiumTerrainTransformer {
+    // TEMPORARY-DIAGNOSTIC 2026-09-12 (issue #2, Nether-proof; REVERT after verdict!):
+    // force lmCoord=1 in the sodium vertex path. Bilateral kill: Nether/night fully
+    // lit = fragment/deferred/transport alive, fault is attribute-or-matrix (next:
+    // passthrough `lmCoord=iris_LightCoord` to split those); still black = light
+    // dies downstream of the vertex stage. Revert to false after the verdict.
+    public static final boolean FORCE_LMCOORD_ONE = true;
     private static final AutoHintedMatcher<Expression> glTextureMatrix0 = new AutoHintedMatcher<>(
             "gl_TextureMatrix[0]", Matcher.expressionPattern);
     private static final String lightmapCoordsExpression = "iris_LightCoord";
@@ -64,9 +70,9 @@ class SodiumTerrainTransformer {
         root.replaceReferenceExpressions(t, "gl_MultiTexCoord0",
                 "vec4(iris_TexCoord * u_TextureScale, 0.0, 1.0)");
         root.replaceReferenceExpressions(t, "gl_MultiTexCoord1",
-                "iris_LightTexCoord");
+                FORCE_LMCOORD_ONE ? "vec4(1.0, 1.0, 0.0, 1.0)" : "iris_LightTexCoord");
         root.replaceReferenceExpressions(t, "gl_MultiTexCoord2",
-                "iris_LightTexCoord");
+                FORCE_LMCOORD_ONE ? "vec4(1.0, 1.0, 0.0, 1.0)" : "iris_LightTexCoord");
         root.rename("gl_Color", "iris_Color");
         root.rename("gl_Normal", "iris_Normal");
         root.rename("ftransform", "iris_ftransform");

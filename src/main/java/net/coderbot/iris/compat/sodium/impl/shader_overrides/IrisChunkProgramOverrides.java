@@ -26,7 +26,10 @@ import java.util.Optional;
 public class IrisChunkProgramOverrides {
     private static final ShaderConstants EMPTY_CONSTANTS = ShaderConstants.builder().build();
 
-    // TEMPORARY EXPERIMENT flag, see createVertexShader. REVERT after verdict.
+    // PERMANENT (verdict 2026-09-10, ex-TEMPORARY): route SOLID clip through
+    // Relictium's own u_ModelViewProjectionMatrix. The V-chain alternative
+    // (proj * gbufferModelView * pair) double-counts the camera for our
+    // player-relative vertices; the fork formula is vanilla-proven every frame.
     private static final boolean EXPERIMENT_FORK_CLIP = true;
 
     // TEMPORARY DEBUG (transparent-terrain hunt, 2026-09-06; REVERT after verdict!):
@@ -36,22 +39,21 @@ public class IrisChunkProgramOverrides {
     // stays unverified — real textures decide next (see evidence-log).
     private static final boolean DEBUG_SOLID_RED = false;
 
-    // TEMPORARY EXPERIMENT (transparent-terrain hunt, 2026-09-06; REVERT after verdict!):
-    // remove ONLY the `if (color.a <= 1.0E-5f) discard;` line from the SOLID fragment,
-    // keeping all sampling/lighting. Bilateral kill: terrain appears (any colors, depth
-    // writes) -> the discard was killing everything (alpha~=0 from sampling/UVs);
-    // still void -> discard exonerated together with red-proof geometry, leaving only
-    // draw-time unknowns (indirect ranges beyond first, VAO slots at draw, FBO/viewport
-    // at draw). Listed in docs/agent-handoff.md cleanup.
-    private static final boolean EXPERIMENT_NO_DISCARD = true;
+    // REVERTED 2026-09-11 (was TEMPORARY experiment): the void-terrain premise is
+    // dead — FORKCLIP+RED proved opaque renders WITH the discard active. Meanwhile
+    // the removed discard hurts: cutout foliage (leaves!) writes BLACK transparent
+    // texels + DEPTH (depthMask true, blend off) = black canopy + depth-poisoned
+    // background. Restoring pack-authored cutout; FORKCLIP keeps positions.
+    private static final boolean EXPERIMENT_NO_DISCARD = false;
 
     // TEMPORARY build stamp (one-shot per JVM run): identifies EXACTLY which experiment
     // flags this build carries, ending all build-identity confusion from bare timestamps.
     // MUST be extended on every behavior change (lesson 2026-09-08: lightmap fix was
     // indistinguishable from the previous build in-log).
     static {
-        Iris.logger.info("[BUILDSTAMP] forkclip={} solidred={}nodiscard={} lmmat=identity",
-                EXPERIMENT_FORK_CLIP, DEBUG_SOLID_RED, EXPERIMENT_NO_DISCARD);
+        Iris.logger.info("[BUILDSTAMP] forkclip={} solidred={}nodiscard={} lmmat=orig lmforce={}",
+                EXPERIMENT_FORK_CLIP, DEBUG_SOLID_RED, EXPERIMENT_NO_DISCARD,
+                net.coderbot.iris.pipeline.transform.SodiumTerrainTransformer.FORCE_LMCOORD_ONE);
     }
 
     private final EnumMap<IrisTerrainPass, ChunkProgram> programs = new EnumMap<>(IrisTerrainPass.class);
@@ -77,16 +79,12 @@ public class IrisChunkProgramOverrides {
             return null;
         }
 
-        // TEMPORARY EXPERIMENT (transparent-terrain hunt, 2026-09-06; REVERT after verdict!):
-        // force the SOLID vertex clip through Relictium's own u_ModelViewProjectionMatrix
-        // (ActiveRenderInfo-fed, always correct — vanilla proves it every frame) instead of
-        // the gbufferModelView pair chain. Same inputs (pos/scale/offset), same varyings,
-        // same fragment (still DEBUG_SOLID_RED). Bilateral kill: red terrain lands -> the
-        // V-chain (capture/synthesis/pair-consistency, i.e. everything argued for weeks)
-        // was the problem and the fork formula is the permanent fix; still void -> vertex
-        // math exonerated TOGETHER WITH everything else, leaving only draw-time unknowns
-        // (indirect ranges beyond first, VAO slots at draw, FBO/viewport at draw).
-        // Listed in docs/agent-handoff.md cleanup.
+        // PERMANENT (verdict 2026-09-10): force the SOLID vertex clip through
+        // Relictium's own u_ModelViewProjectionMatrix (ActiveRenderInfo-fed,
+        // always correct — vanilla proves it every frame) instead of
+        // the gbufferModelView pair chain. Same inputs (pos/scale/offset), same
+        // varyings, same fragment. Bilateral kill RESOLVED: red/visible terrain
+        // landed -> the V-chain was the problem, fork formula is the fix.
         if (EXPERIMENT_FORK_CLIP && pass == IrisTerrainPass.GBUFFER_SOLID) {
             String target = "gl_Position = gl_ProjectionMatrix * gbufferModelView * position;";
             if (source.contains(target)) {
