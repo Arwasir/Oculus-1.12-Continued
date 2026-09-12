@@ -2496,3 +2496,22 @@ TRANSLUCENT в shadow-проход намеренно не включён: ка�
   (1 строка; цена — нет Iris-слайдеров в Sodium-GUI, шейдерпак-экран цел).
   Re-enable — только после синхронизации с Relictium-GUI. Статус:
   `built+deployed 19:32:57, unverified` (нужно: Video Settings открывается).
+
+## 2026-09-12 — Смерть шейдеров 19:41: деплой поверх запущенной игры (НЕ баг кода)
+
+### Факт (источник: log-probe сессии 19:14–19:43 + mtime жара)
+
+- `Failed to create shader rendering pipeline, disabling shaders!` 17×: NPE
+  `Objects.requireNonNull → CenterDepthSampler.<init>:52 →
+  DeferredWorldRenderingPipeline.<init>:219` — строка 52 это
+  `requireNonNull(getResourceAsStream("/centerDepth.fsh"))`: ресурс не найден.
+- Первое падение — 19:41:25 (выход из ада = первое пересоздание пайплайна
+  в сессии); до этого пайплайн жил с 19:17. В 19:32:57 деплой перезаписал
+  `mods/oculus-mc1.12.2-0.1.jar` поверх ЗАПУЩЕННОЙ игры: загруженные классы
+  продолжили работать из памяти, а ленивый `getResourceAsStream` полез в
+  перезаписанный zip и вернул null. Совпадение с выходом из ада случайно.
+- Следствия: свитчи паков и R после 19:41 — все NPE → vanilla; `[SHADOW]`/
+  `[FORKCLIP]` молчат после 19:29:38 (не признак, а простой — проходы жили
+  до 19:32+). Лечится рестартом, кода не требует.
+- Правило процесса: деплой только при закрытой игре (`docs/current-state.md`).
+  `verified 2026-09-12`.
