@@ -2443,3 +2443,24 @@ TRANSLUCENT в shadow-проход намеренно не включён: ка�
   «через кадр» согласуется и с consume-next-error от terrain-стороны
   (318/153 vs 323/155), чистая composite-петля не доказана. Следующий шаг —
   перечислить DRAWBUFFERS + colortex-refs по composite-проходам Complementary.
+
+## 2026-09-12 — Сессия 18:13–18:38: require=1 вердикт — игра стартует, свап применяется
+
+### Факты (источник: log-probe, 171700 строк; сборка 17:35:55 в игре)
+
+- Чистый конец (`Stopping!`), 0 крашей, 0 `MixinApplyError`, 0 `@Shadow`-ошибок.
+  Вердикт эксперимента: **свап видимости применяется** (все 3 инъекции встали).
+  Срез чанков при живом свапе — искать в другом месте (кандидаты архитектора:
+  NaN только для X; семантика swap-on-transition; коллизия shadowFrameCounter
+  с ванильным счётчиком). Визуальный вердикт юзера (срез остался?) — запрошен.
+- 14 паков: Unbound×7 → BSL×2 → Unbound×3 → **sildurs-vibrant-shaders-v1.22-medium**
+  (18:37, впервые) → Unbound. `[SHADOW]` entered >100, `terrain=true` всегда,
+  failures 0. halfPlane: 256 → **64.0/1024** (18:15:39, смена настройки/профиля) →
+  BSL 256/be=true → Unbound 256/be=false.
+- 1282-уточнение (новое): shadow-viewport проходы `err=0` ВСЕГДА; gbuffer —
+  **первый SOLID каждого цикла `err=1282`, повторы `err=0`**. Генератор живёт
+  в first-draw-per-cycle (ONCE-аплоад мимо бинда? first-setup стейт?), не в
+  steady. `[COMPOSITE]` 1282 персистит, `[FINAL]` всегда 0, `err=1281` — 0.
+- Новые benign-варнинги: парс block ID map (`furnace/redstone_torch has no
+  property lit` — пак новее 1.12.2), sildurs menu elements (`Nether_Fog`,
+  `Godrays_Quality`, `sunPathRotation` unresolvable). Не миксины, не GL.
