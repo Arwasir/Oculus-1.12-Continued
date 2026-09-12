@@ -2560,3 +2560,21 @@ TRANSLUCENT в shadow-проход намеренно не включён: ка�
   на месте) — дампу можно верить про AST-трансформер.
 - Теория glColor.a=0: DEAD — пак страхуется (`if (glColorRaw.a < 0.1) = 1.0`,
   дамп 105:439-441). vanillaAO≈1 при любом атрибуте.
+
+## 2026-09-12 — DoLighting-аудит завершён: всё сошлось к 240-прогону
+
+### Карта входов Complementary-terrain (источник: чтение mainLighting 1-575 + дампы)
+
+- `ambientMult=1.0` локально; `directionShade=1.0` дефолт; `skyColor` ЖИВ
+  (SKYPROBE 0.47/0.64/1.0 днём); `blocklightCol` константа; `glColor.a` под
+  страховкой; `normalMatrix` грузится безусловно (`IrisChunkProgram:217`);
+  CUSTOM_PBR выключен (в 105 fsh нет) — NaN-ветка через cpbr закрыта.
+- При lmforce=240 математика даёт ЯРКО (block ~48×const, ambient ~0.5):
+  чёрный экран с этим несовместим ни по одному члену. Остаток: либо значение
+  не доехало до GL (проверено: дамп=post-transform, доехало), либо 240-прогон
+  ещё не выполнен (скрины 20:17 — сборка 20:11!). Статика упёрлась в рантайм:
+  240-прогон решает (светло = вина attribute-or-matrix; чёрный = downstream).
+- Relictium interim: packing light (raw ≡ форку числами), бинд unit-1 стабилен
+  (tex1=14), parity-hunk без TRANSLUCENT-исключений, PBR-disable benign
+  (прежний аудит). Обвинение Relictium не подтверждается; остаток-diligence:
+  PBR-семплеры паков при выключенном PBR и unit-1-контент — после света.
