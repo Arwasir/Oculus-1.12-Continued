@@ -2654,6 +2654,28 @@ TRANSLUCENT в shadow-проход намеренно не включён: ка�
   terrain-программы (аплоад по коду есть, значения в GL не подтверждены).
 - Нужно от юзера (бесплатно): (а) результат SHADOW_QUALITY=-1 днём (если уже
   пробовал — сказать); (б) overworld-лава с шейдерами; (в) переключиться на
-  Complementary (перегенерирует дамп 105: XLIGHT_I-resolved + GetShadow-путь).
+  Complementary (перегенерит дамп 105: XLIGHT_I-resolved + GetShadow-путь).
 - Следующий кодовый шаг — по исходам: (1) → чиню карту/координаты + возвращаю
   террейн после H1; (2) → чиню аплоад uniform.
+
+## 2026-09-13 — UNIVAL-вердикт: cameraPosition=(0,0,0), остальное sane (FIX DEPLOYED)
+
+### Факт (источник: [UNIVAL] сессии 01:28, terrain)
+
+`skyColor=(0.44,0.61,0.93)` жив, `cameraPosition=(0,0,0)`, `worldTime=0`,
+`timeAngle/sunAngle/blindness/rainStrength/fogColor=NOLOC` (ожидаемо: локалы
+пака или неиспользуемые — не баг). Статика жизненного цикла трекера проверена
+целиком и вся «корректна» (хук require=1, onNewFrame вызывается, тот же инстанс
+нотифаера, аплоад per-frame через COUNTER) — но GL говорит 0. Единственная
+дыра: значение зависит от цепочки notifier→tracker→upload, любое звено молча
+держит нули инициализации.
+### Фикс (билатерал, задеплоен 02:02:58)
+
+- `CameraUniforms.addCameraUniforms`: `cameraPosition/previousCameraPosition/
+  eyeAltitude` переведены на прямые live-риды (`getUnshiftedCameraPosition`,
+  без трекера/нотифаера). Kill: cameraPosition жив в GL → виноват lifecycle
+  трекера (чинить его); всё ещё ноль → виноват путь аплоада.
+- Цена: потерян floating-origin shift >30000 и 1-кадровый лаг previous (на
+  обычных координатах нерелевантно; вернуть вместе с lifecycle-фиксом).
+- Протокол: рестарт → `[UNIVAL] cameraPosition=(x,y,z)` + визуал (тени/VL/вода
+  должны ожить разом — все ели из cameraPosition).

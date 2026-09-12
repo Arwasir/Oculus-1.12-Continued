@@ -20,14 +20,23 @@ public class CameraUniforms {
     }
 
     public static void addCameraUniforms(UniformHolder uniforms, FrameUpdateNotifier notifier) {
-        CameraPositionTracker tracker = new CameraPositionTracker(notifier);
-
+        // 2026-09-13: UNIVAL proved cameraPosition=(0,0,0) in GL while skyColor (same
+        // per-frame stage, direct supplier) uploads live. The tracker below only refreshes
+        // via FrameUpdateNotifier, and something in the notifier lifecycle (stale pipeline
+        // generation? listener ordering? missed first update?) leaves it at init zeros —
+        // every world-space consumer (shadow coords, VL, water fog, cloud shadows) is off
+        // by |cameraPos|. Bypass with live reads (no notifier dependence): bilateral kill —
+        // cameraPosition live in GL => tracker lifecycle was the fault (then fix it
+        // properly); still zero => upload path fault (different fix).
+        // NOTE: this drops the >30000 floating-origin shift (tracker-only feature);
+        // irrelevant at normal coords, restore shift support with the lifecycle fix.
+        // previousCameraPosition uses the live value too (loses the 1-frame lag; same note).
         uniforms
                 .uniform1f(ONCE, "near", () -> 0.05)
                 .uniform1f(PER_FRAME, "far", CameraUniforms::getRenderDistanceInBlocks)
-                .uniform3d(PER_FRAME, "cameraPosition", tracker::getCurrentCameraPosition)
-                .uniform1f(PER_FRAME, "eyeAltitude", tracker::getCurrentCameraPositionY)
-                .uniform3d(PER_FRAME, "previousCameraPosition", tracker::getPreviousCameraPosition);
+                .uniform3d(PER_FRAME, "cameraPosition", CameraUniforms::getUnshiftedCameraPosition)
+                .uniform1f(PER_FRAME, "eyeAltitude", () -> (float) CameraUniforms.getUnshiftedCameraPosition().y)
+                .uniform3d(PER_FRAME, "previousCameraPosition", CameraUniforms::getUnshiftedCameraPosition);
     }
 
     private static int getRenderDistanceInBlocks() {
