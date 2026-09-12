@@ -17,7 +17,6 @@ import net.coderbot.iris.shaderpack.PackShadowDirectives;
 import net.coderbot.iris.shaderpack.ProgramSource;
 import net.coderbot.iris.shadow.ShadowMatrices;
 import net.coderbot.iris.shadows.CullingDataCache;
-import net.coderbot.iris.shadows.Matrix4fAccess;
 import net.coderbot.iris.shadows.ShadowRenderTargets;
 import net.coderbot.iris.shadows.frustum.BoxCuller;
 import net.coderbot.iris.shadows.frustum.CullEverythingFrustum;
@@ -41,6 +40,7 @@ import net.minecraft.client.renderer.tileentity.TileEntityRendererDispatcher;
 import net.minecraft.client.renderer.RenderGlobal;
 import net.minecraft.client.renderer.RenderHelper;
 import net.minecraft.client.renderer.culling.ICamera;
+import net.minecraft.util.BlockRenderLayer;
 import net.minecraft.util.math.AxisAlignedBB;
 import net.minecraft.client.renderer.culling.Frustum;
 import net.minecraft.client.renderer.entity.RenderManager;
@@ -101,6 +101,10 @@ public class ShadowRenderer {
     // docs/agent-handoff.md cleanup. Kills the "Pass.program=null → fixed-function
     // shadow entities" theory either way.
     private int shadowProbeCounter = 0;
+    // Frame counter for RenderGlobal.setupTerrain in the shadow pass. Vanilla's own counter
+    // belongs to the main pass; reusing it would make Sodium treat shadow visibility as
+    // already-computed for the frame.
+    private int shadowFrameCounter = 0;
     private String debugStringTerrain = "(unavailable)";
     private int renderedShadowEntities = 0;
     private int renderedShadowBlockEntities = 0;
@@ -325,6 +329,9 @@ public class ShadowRenderer {
                 if (distance == 0.0) {
                     cullingInfo = "no shadows rendered";
                     holder.setInfo(new CullEverythingFrustum(), distanceInfo, cullingInfo);
+                    // Upstream parity: without this return a BoxCuller(0) advanced frustum
+                    // would be built below instead of culling everything.
+                    return holder;
                 }
 
                 boxCuller = new BoxCuller(distance);
@@ -339,8 +346,14 @@ public class ShadowRenderer {
 
             shadowLightVectorFromOrigin.normalize();
 
-            return holder.setInfo(new AdvancedShadowCullingFrustum(((Matrix4fAccess) (Object) CapturedRenderingState.INSTANCE.getGbufferModelView()).convertToJOML(),
-                    ((Matrix4fAccess) (Object) CapturedRenderingState.INSTANCE.getGbufferProjection()).convertToJOML(), shadowLightVectorFromOrigin, boxCuller), distanceInfo, cullingInfo);
+            // NB: CapturedRenderingState holds the sodium WRAPPER Matrix4f (delegate around
+            // vendored JOML), NOT a Matrix4fAccess. MixinMatrix4f targets m00..m33 fields that
+            // this wrapper does not have (it was written against a different Matrix4f), is
+            // unregistered, and must stay that way — the (Matrix4fAccess)(Object) double-cast
+            // compiled but threw ClassCastException at runtime (crash 2026-09-12 15:46).
+            // Convert via the public delegate API like CelestialUniforms does.
+            return holder.setInfo(new AdvancedShadowCullingFrustum(CapturedRenderingState.INSTANCE.getGbufferModelView().copy().getDelegate(),
+                    CapturedRenderingState.INSTANCE.getGbufferProjection().copy().getDelegate(), shadowLightVectorFromOrigin, boxCuller), distanceInfo, cullingInfo);
 
         }
 
@@ -497,6 +510,81 @@ public class ShadowRenderer {
         Entity cameraEntity = Minecraft.getMinecraft().getRenderViewEntity();
         if (cameraEntity == null) {
             cameraEntity = Minecraft.getMinecraft().player;
+        }
+
+        // --- Terrain into the shadow map -------------------------------------------------
+        // Until 2026-09-12 nothing ever rendered chunks into the shadow FBO: `shouldRenderTerrain`
+        // was read from the pack directives and used only for logging, `createShadowFrustum` was
+        // defined but never called, and `iris$renderTerrainShadows` is a no-op. The shadow depth
+        // therefore held entities only, so nothing in the world cast a shadow. Packs that sample
+        // the shadow map inside their shadow distance read "occluded" and shade the terrain black;
+        // beyond that distance they fall back to unshadowed lighting, which is the hard-edged
+        // near/far boundary visible in the 2026-09-12 screenshots and why Complementary
+        // (shadowDist=256) looked uniformly black while BSL/Sildurs kept a lit far plane.
+        //
+        // Relictium overwrites RenderGlobal.renderBlockLayer to delegate to SodiumWorldRenderer,
+        // and the shadow_map mixins (SwappableChunkRenderManager, MixinSodiumWorldRenderer,
+        // MixinGameRendererContext) already swap the chunk lists and the MVP matrix while
+        // ShadowRenderer.ACTIVE is set — so going through the vanilla entry points routes the
+        // draw through the SHADOW chunk program that IrisChunkProgramOverrides already builds.
+        //
+        // Signatures taken from existing mixin targets in this tree, not guessed:
+        //   RenderGlobal.setupTerrain(Lnet/minecraft/entity/Entity;DLnet/minecraft/client/renderer/culling/ICamera;IZ)V
+        //   RenderGlobal.renderBlockLayer(Lnet/minecraft/util/BlockRenderLayer;DILnet/minecraft/entity/Entity;)I
+        // The mixin handler `iris$captureVisibleBlockEntities` addAlls into this list
+        // during setupTerrain below; it was never initialized (NPE every shadow frame,
+        // 2026-09-12) which aborted the pass mid-setupTerrain and left chunk visibility
+        // half-updated — the black streaks / missing chunks in the main pass.
+        // Reset per shadow frame (upstream does the same).
+        visibleBlockEntities = new ArrayList<>();
+        if (shouldRenderTerrain && rg != null && cameraEntity != null) {
+            // Frustum construction is kept inside the pass guard and wrapped on its own:
+            // culling is an optimisation, not a correctness requirement, so a failure
+            // here falls back to a frustum that accepts everything (terrain still reaches
+            // the shadow map) instead of aborting the whole shadow pass. Ported from the
+            // 2026-09-12 archive build; the latent-fault warning there (dormant shadow
+            // code going live) applies here too.
+            ICamera shadowFrustum;
+            try {
+                createShadowFrustum(renderDistanceMultiplier, terrainFrustumHolder);
+                shadowFrustum = terrainFrustumHolder.getFrustum();
+            } catch (Throwable t) {
+                Iris.logger.error("[Oculus] shadow frustum construction failed, "
+                        + "falling back to NonCullingFrustum", t);
+                terrainFrustumHolder.setInfo(new NonCullingFrustum(),
+                        "fallback (frustum construction failed)", "disabled");
+                shadowFrustum = terrainFrustumHolder.getFrustum();
+            }
+
+            if (shadowFrustum == null) {
+                debugStringTerrain = "(no frustum)";
+            } else {
+                boolean spectator = Minecraft.getMinecraft().player != null
+                        && Minecraft.getMinecraft().player.isSpectator();
+
+                profiler.startSection("shadow_terrain");
+                try {
+                    rg.setupTerrain(cameraEntity, tickDelta, shadowFrustum, shadowFrameCounter++, spectator);
+
+                    // Depth-only pass: SOLID plus both cutout layers so leaves and grass cast
+                    // shaped shadows instead of solid boxes. TRANSLUCENT is deliberately skipped —
+                    // the shadow map is depth-only here, so translucent geometry would write
+                    // opaque occluders (documented limitation, matches other 1.12.2 backports).
+                    rg.renderBlockLayer(BlockRenderLayer.SOLID, tickDelta, 0, cameraEntity);
+                    rg.renderBlockLayer(BlockRenderLayer.CUTOUT_MIPPED, tickDelta, 0, cameraEntity);
+                    rg.renderBlockLayer(BlockRenderLayer.CUTOUT, tickDelta, 0, cameraEntity);
+
+                    debugStringTerrain = terrainFrustumHolder.getDistanceInfo();
+                } catch (Throwable t) {
+                    // A throw here would leave ACTIVE set and the shadow FBO bound for the rest
+                    // of the frame, which looks like a totally broken pipeline rather than a
+                    // missing shadow. Degrade to "no terrain shadows" instead.
+                    debugStringTerrain = "(failed: " + t + ")";
+                    Iris.logger.error("[Oculus] shadow terrain pass failed", t);
+                } finally {
+                    profiler.endSection();
+                }
+            }
         }
 
         int renderedEntities = 0;

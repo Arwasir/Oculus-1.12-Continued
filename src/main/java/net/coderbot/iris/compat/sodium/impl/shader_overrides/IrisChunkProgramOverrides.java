@@ -30,8 +30,10 @@ public class IrisChunkProgramOverrides {
     private static final boolean EXPERIMENT_FORK_CLIP = true;
 
     // TEMPORARY DEBUG (transparent-terrain hunt, 2026-09-06; REVERT after verdict!):
-    // Reverted 2026-09-06: user confirmed RED terrain renders (geometry path proven).
-    // Keep false: real fragment colors now decide the alpha-discard question.
+    // Reverted 2026-09-08 (2nd time): RED re-run PROVED color transport live
+    // (vivid red reaches screen, graded to pink/white by distance) but the
+    // short-circuit bypasses atlas sampling AND lighting, so real-albedo state
+    // stays unverified — real textures decide next (see evidence-log).
     private static final boolean DEBUG_SOLID_RED = false;
 
     // TEMPORARY EXPERIMENT (transparent-terrain hunt, 2026-09-06; REVERT after verdict!):
@@ -42,6 +44,15 @@ public class IrisChunkProgramOverrides {
     // draw-time unknowns (indirect ranges beyond first, VAO slots at draw, FBO/viewport
     // at draw). Listed in docs/agent-handoff.md cleanup.
     private static final boolean EXPERIMENT_NO_DISCARD = true;
+
+    // TEMPORARY build stamp (one-shot per JVM run): identifies EXACTLY which experiment
+    // flags this build carries, ending all build-identity confusion from bare timestamps.
+    // MUST be extended on every behavior change (lesson 2026-09-08: lightmap fix was
+    // indistinguishable from the previous build in-log).
+    static {
+        Iris.logger.info("[BUILDSTAMP] forkclip={} solidred={}nodiscard={} lmmat=identity",
+                EXPERIMENT_FORK_CLIP, DEBUG_SOLID_RED, EXPERIMENT_NO_DISCARD);
+    }
 
     private final EnumMap<IrisTerrainPass, ChunkProgram> programs = new EnumMap<>(IrisTerrainPass.class);
 

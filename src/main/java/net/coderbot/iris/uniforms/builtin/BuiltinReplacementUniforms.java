@@ -8,13 +8,18 @@ import net.coderbot.iris.vendored.joml.Matrix4f;
 public class BuiltinReplacementUniforms {
     private static final Matrix4f lightmapTextureMatrix;
 
+    // 1.12.2 port fix (black terrain away from sun, 2026-09-08): IDENTITY, not the
+    // OptiFine 1/256+8/256 matrix. Relictium bakes FINAL lightmap UVs into the VAO
+    // (ModelVertexUtil.encodeLightMapTexCoord: (sl*256+2048)/65535 -> [0.031..0.969];
+    // its own shaders sample u_LightTex with them directly, no matrix). The pack's
+    // GetLightMapCoordinates applies this replacement matrix itself, so the OptiFine
+    // matrix here double-transforms: (0.97+8)/256 ~= 0.035 -> pack maps to lmcoord 0
+    // -> no sky ambient, no torch -> terrain lit by direct sun only (black antisun).
+    // Only sodium-path vertex shaders declare this UNIFORM (pack programs define
+    // their own local consts), so identity affects exactly the baked-attribute path.
     static {
         lightmapTextureMatrix = new Matrix4f();
         lightmapTextureMatrix.identity();
-        lightmapTextureMatrix.scale(0.00390625f);
-        Matrix4f translate = new Matrix4f();
-        translate.setTranslation(8.0f, 8.0f, 8.0f);
-        lightmapTextureMatrix.mul(translate);
     }
 
     public static void addBuiltinReplacementUniforms(UniformHolder uniforms) {

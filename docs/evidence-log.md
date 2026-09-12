@@ -1619,3 +1619,776 @@ draw, FBO/viewport в момент draw).
 
 `compiled only` → deployed (bak-20260905-2256 → active).
 НЕ проверено в клиенте. Ждём: `[SOLIDSTATE] fb/vp` + terrain/red/depth.
+
+## 2026-09-08 — Короткая сессия 19:35–19:37: данных нет + BUILDSTAMP (bak-20260908-1952)
+
+### Находка (источник: log-probe сессии 19:35:07–19:37:10, ~2 мин)
+
+- Сессия — только стартап (конец на SoundManager init), мира нет: все draw-зонды
+  молчат по дизайну. `[FORKCLIP] applied 4x` = создания SOLID-вершинников при
+  стартап-ресурсах; `[NODISCARD] 0x` + `[DEBUGRED] 0x` (ожидаемо, флаги прежние).
+- Комбинация FORKCLIP-есть/NODISCARD-нет пингует билд окна 0043–1746 (до NODISCARD),
+  т.е. сессия шла на несвежем жаре — урок: идентификация билда по mtime ненадёжна.
+- Инструмент чинить раньше кода (AGENTS.md): добавлен `[BUILDSTAMP]` — one-shot
+  static-init лог в `IrisChunkProgramOverrides` (`forkclip/solidred/nodiscard`),
+  конец путаницы «какой билд запущен». `implemented` в дереве, задеплоен ниже.
+
+### Статус
+
+`compiled only` → deployed 2026-09-08 19:52 (active, reobf).
+НЕ проверено в клиенте. Ждём: `[BUILDSTAMP]` в логе + 3–5 мин в мире для
+`[NODISCARD]/[LIGHTMAP]/[SOLIDSTATE]/DEPTHCOV`.
+
+## 2026-09-08 — Краш 19:56: убил зонд, не код (LIGHTMAP DEAD)
+
+### Находка (источник: log-probe сессии 19:55:18–19:56:12 + чтение кода)
+
+- Краш нативный, не Java: `latest.log` (14574 строк) обрывается mid-frame строкой
+  `[MVVALS]`, без `Minecraft Crash`/exception; `crash-reports/` новее 2026-09-02
+  нет; `hs_err` сегодняшних нет; `err=` в логе нет.
+- Подтверждено правильным: `[BUILDSTAMP] forkclip=true ... nodiscard=true`,
+  жары корректные (`oculus-mc1.12.2-0.1.jar`, `relictium-1.2.0.jar`, без -dev/-all),
+  пак `ComplementaryUnbound_r5.2.2.zip`; `[FORKCLIP]/[NODISCARD] applied` по 2x;
+  `[PACKCFG] sun=true moon=true shadowEntities=false shadowPlayer=true
+  shadowBlockEntities=false shadowDist=256.0` (2x, константа).
+- `[SOLIDSTATE]` 1x: `bound=16 self=16 fb=318 vp=2560x1372 tex0=10 tex1=14`,
+  depth/cull textbook → биндинг чист, таргет — gbuffer FBO.
+- `[MVVALS]` 1x: `mvT=(8.5,-66.62,8.5) cam=(8.5,66.62,...)` → TRUECAP жив
+  (трансляция = −R·C по модулю). НЕ стреляли: `[COMPPASS]/[UNIVALS]/[LIGHTMAP]/
+  [TERRAIN FB]/DEPTHCOV/[DEBUGRED]`.
+- Механизм краша — чтение кода `IrisChunkProgram.setup()`: порядок
+  SOLIDSTATE→MVVALS→LIGHTMAP→UNIVALS; лог кончается ровно после MVVALS =
+  смерть внутри LIGHTMAP. Зонд восстанавливал active unit ДО `glGetTexImage`,
+  т.е. читал текстуру юнита 0 (атлас, мегабайты) в буфер 1КБ → переполнение
+  нативной кучи → мгновенный аборт. Двойной баг: не тот юнит + буфер без замера
+  через `glGetTexLevelParameteri`. ФИКС: блок LIGHTMAP удалён (деплоен ниже),
+  вопрос content-vs-sampling снова ОТКРЫТ.
+- `launcher.log` не существует (проверено `**/*.log` под `G:\Minecraft`);
+  `game/logs/latest.log` — чужой NeoForge 1.21.1 от марта, не этот тест.
+
+### Статус
+
+`DEAD [LIGHTMAP]-readback` (зонд-убийца, не код пайплайна). `compiled only` →
+deployed 2026-09-08 20:06 (active, reobf, без LIGHTMAP).
+НЕ проверено в клиенте. Ждём: отсутствие краша + `[NODISCARD]` +
+`[SOLIDSTATE]/[UNIVALS]` в мире.
+
+## 2026-09-08 — Жалобы «небо тянется» + «мобы цветом неба»: туман exonerated, нужен скриншот
+
+### Проверено (источники: чтение кода порта + патченные шейдеры + mc-source + iris-ref)
+
+- Туманный конвейер пака полностью жив на наших uniform — гипотеза
+  «сломанный туман порта красит даль в небо» **DEAD** по трём пунктам:
+  (1) `far` = RD×16, совпадает с upstream (`CameraUniforms.java:27`,
+  iris-ref modern `CameraUniforms.java:27`, `getRenderDistanceInBlocks`, без SQRT_2);
+  (2) `renderDistance` — не uniform, а алиас `float renderDistance = far;`
+  в шапке КАЖДОГО патченного шейдера (строка 106, напр. `001_deferred1.fsh:106`);
+  (3) `fogStart/End/Density/Mode` — из живого GL-состояния через
+  `GlStateManagerAccessor.getFOG()` + `MixinGlStateManager`-слушатели
+  (`FogUniforms.java:15-40`); `lViewPos` композит восстанавливает нашим
+  `gbufferProjectionInverse` (самосогласованно, `002_composite.fsh:614-616`).
+- Следствие: дальний wash в небо идёт формулами САМОГО пака
+  (`DoAtmosphericFog`: при 100 блоках днём ~63% к небу; `DoBorderFog`:
+  на `renderDistance` ~95% к небу) — это фирменный aerial perspective
+  Complementary, а не баг порта. Стал виден только после NODISCARD (до этого
+  террейн был void). Kill-тест: скриншот — плавный градиент с дистанцией =
+  норма; резкая граница / мобы в небе на 20 блоках = баг.
+- Небо ваниллы origin-locked ±384, за игроком по XZ НЕ ходит (mc-source,
+  `RenderGlobal.renderSky:1302`, только Y-сдвиги :1464/:1518) — перспективные
+  искажения купола при уходе от origin есть и на OptiFine. Наш sky-код —
+  только phase-переключения (`MixinLevelRenderer:191-230`), своей геометрии нет.
+  Kill-тест stretches: скриншот + F3-координаты + дальность прорисовки.
+- Подтверждённый, но НЕ связанный баг (в очередь, не в этот срез):
+  `CapturedRenderingState.setFogColor` НЕ вызывается нигде → uniform `fogColor`
+  = чёрный во всех программах. Бьёт только по `DoLavaFog` (`001:556`,
+  `fogColor*5`), `DoPowderSnowFog` (`001:563`), `underwaterColorM1`
+  (`001:130`, `pow(fogColor)` → чёрная подводная тонировка) и глазу-в-лаве
+  (`002:640`). Чинится инжектом после `EntityRenderer.setupFogColor` —
+  отдельным срезом со своей проверкой.
+- Пак объявляет `cameraPositionFract/Int`, `previousCameraPosition*`,
+  `eyeBrightnessM` — порт НЕ даёт Fract/Int (только `cameraPosition`,
+  `previousCameraPosition`, `eyeBrightnessM` через `HardcodedCustomUniforms:56`).
+  Даёт субблочную неточность, НЕ wash в небо. В очередь после скриншота.
+
+### Статус
+
+`unverified` (обе жалобы ждут скриншот). Запрошено у юзера: скриншот + F3
+(координаты, куда смотрит) + render distance + что именно тянется
+(градиент/солнце/облака/горизонт) + градиент vs резкая граница у мобов.
+
+## 2026-09-08 — ROOT CAUSE чёрного террейна: двойной lightmap-трансформ (FIX DEPLOYED)
+
+### Цепочка (источники: код обоих деревьев + патченный шейдер, без догадок)
+
+- F3-скрин: день, sky-light 15, XYZ (-134,76,72) — ближний террейн ЧЁРНЫЙ,
+  дальний освещён, свинья освещена. Направление-зависимо (к солнцу — ярко +
+  glare на скрине 2, от солнца — black). Не туман (туман даёт wash, не black).
+- Relictium запекает ФИНАЛЬНЫЕ lightmap-UV в VAO:
+  `ModelVertexUtil.encodeLightMapTexCoord` → `(sl*256+2048)/65535` ∈
+  [0.031..0.969]; свои шейдеры сэмплят `u_LightTex` напрямую
+  (`chunk_gl20.f.glsl:40`, `v_LightCoord = a_LightCoord`, без матрицы).
+- Наш sodium-вершинник (пак, `105:154-157`):
+  `lmCoord = clamp(((iris_LightmapTextureMatrix * iris_LightTexCoord).xy
+  - 0.03125) * 1.06667, 0, 1)`, где матрица из `BuiltinReplacementUniforms`
+  = (v+8)/256. Бакед [0.03..0.97] → (v+8)/256 → ≡0.031..0.035 → пак маппит в
+  **lmcoord=(0,0)**: нет sky-ambient, нет факелов. Террейн освещён ТОЛЬКО
+  прямым солнцем. Entities идут immediate-путём с сырыми координатами — целы.
+- Гипотезы normal-space/shadow/inverted-shadow: DEAD за ненадобностью, вопрос
+  «позиция vs направление» снят (направление; «нули» — совпадение ракурса).
+- ФИКС: `BuiltinReplacementUniforms.lightmapTextureMatrix` → IDENTITY
+  (корректная «замена» для преднормализованных атрибутов). Касается только
+  шейдеров, объявляющих этот UNIFORM (sodium-путь); пак объявляет свои
+  локальные константы — не тронут. Вода/тень sodium — те же VAO-входы,
+  фикс покрывает и их.
+
+### Статус
+
+`implemented` → deployed 2026-09-08 21:05 (active, reobf). `unverified` в
+клиенте. Kill: (1) днём террейн освещён ВО ВСЕХ направлениях; (2) факел ночью
+светит по террейну (lmcoord.x); (3) F3-ракурс от солнца не чёрный. Провал (1) →
+пивот на shadow/normal-ветки (открыты, см. handoff).
+
+## 2026-09-08 — Высотный туман: «круг текстур» и «небо за наклоном» могут быть нормой
+
+### Расчёт (источник: формулы пака `001:520-534`, числа юзера y=121–132)
+
+- `DoAtmosphericFog`: fog = 1−exp(−(lViewPos×0.001)²×lViewPos×renDisFactor).
+  С y=130 земля под ногами на slant 130м: (0.13)²×130 ≈ 2.2 → fog ≈ 0.89
+  (89% в небо). Slant 60м → ~20%. Т.е. с высоты виден «круг текстур»
+  радиусом ~60м под игроком, дальше — pale wash. Круг ХОДИТ ЗА ИГРОКОМ
+  (slant от камеры, не от origin) — нормально для пака.
+- «Небо привязано к наклону»: граница небо/затуманенная земля (горизонт)
+  едет с pitch — нормальное поведение горизонта, не баг.
+- НО: чёрная полоса у горизонта (скрин 21:07) туманом НЕ объясняется
+  (на 300м+ fog≈1 → pale, не black). Чёрное вблизи = мёртвый ambient
+  (старый билд) ИЛИ тень. Дискриминатор — только штампованный билд:
+  скрины 21:05–21:06 почти наверняка старая сессия (деплой 21:05:33).
+- Протокол вердикта: свежий рестарт после 21:11 → `[BUILDSTAMP]` с
+  `lmmat=identity` → ТА ЖЕ точка/ракурс с земли (y~70, не 130) → скрин.
+  Открыто: круг ходит за игроком (норма) vs прибит к origin (баг чанков).
+
+## 2026-09-08 — Блок в 5 метрах цвета неба: все дистанционные теории DEAD
+
+### Факт (источник: F3-скрин 21:26, (-218,65,42), земля, Taiga)
+
+- `Looking at: -223 65 41` (трава, 5 блоков) — весь кадр pale wash, текстур
+  НЕТ вообще. Туман/тени/far на 5 блоках невозможны → дело не в свете, а в
+  геометрии: чанки вокруг игрока не рисуются (или рисуются мимо), рейкаст при
+  этом в блоки упирается. C: 741/10000 секций при этом «рендерится» — draw
+  идут, пикселей нет (мимо фрустума / clipped).
+- У нулей текстуры есть, на -218 нет → граница между. Кандидаты: stale
+  `iris_ModelOffset` (сдвиг всей геометрии на ~200 блоков → мимо экрана),
+  фрустум-каллер со stale-камерой у origin, чанки Relictium (ваниль не
+  проверялась НИ РАЗУ — юзер всегда с паком).
+- Дискриминатор без сборки (запрошен у юзера): выключить пак (Shaders → None)
+  на -218. Террейн появился = баг нашего draw/cull-пути; всё равно небо =
+  Relictium/мир, не порт. Второе: вернуться к нулям пешком, заметить границу.
+
+## 2026-09-08 — Сверка математики с 1.16+ и контрактом OptiFine (по запросу юзера)
+
+### Источники: modern Iris (`I:\MINECRAFT_MODS\Iris`) через iris-ref + доки через port-docs
+
+1. Sodium-матрицы: modern — захваченные камерные (`MixinLevelRenderer:126`,
+   `MatrixUniforms:21`, normal = invert+transpose того же захвата
+   `IrisInternalUniforms:58-60`), без локального синтеза; у нас — локальный
+   синтез −R·C + FORKCLIP-обход (mvLoc=−1). DEVIATION (позиции стоят на FORK,
+   нормали на локальной V — две разные V в одном шейдере).
+2. Light: modern sodium VAO — RAW 0..240 (`XHFPTerrainVertex:83-86`,
+   `CommonUniforms:315-318 *16`) + матрица (v+8)/256 (`BuiltinReplace:12`,
+   offset 0.03125) = ОДИН трансформ. НО modern DH-путь — преднормализованные
+   входы + `mat4(1.0)` (`DHTerrainTransformer:135,23-24`). Наш Relictium VAO —
+   baked (как DH!) → наш identity = контракт modern-DH, НЕ хак. DEVIATION
+   только в кодировке VAO (baked vs raw), фикс валидирован прецедентом.
+   Вердикт in-client всё ещё pending (штампованный рестарт).
+3. cameraPosition: modern — shifted tracker + Fract/Int от UNSHIFTED
+   (`CameraUniforms:28,31-34,42-52`); у нас tracker-only, Fract/Int нет.
+   DEVIATION → пак теряет субблочную точность (Complementary их объявляет).
+   В очередь (нужны 1.12.2-эквиваленты через mc-source).
+4. gbuffer scope: modern — ОДИН захват на renderLevel HEAD (`:126-127`),
+   sky-хендлеры (`:211-224`) только переключают фазу; у нас — захват pre-sky
+   (far×2) + перезахваты post-sky (far×SQRT2) + TRUECAP-микс. DEVIATION —
+   композит с одним inverse живёт в несогласии с половиной пикселей.
+5. Shadow terrain: modern рисует (`ShadowRenderer:508-512`, opaque terrain
+   перед entities); у нас Phase B нет. DEVIATION известная.
+6. Far: modern `MixinTweakFarPlane` DISABLED, при жизни УЖИМАЕТ (4x→RD+1024
+   под OptiFine, `:34-36,54-58`), никогда не удваивает; у нас far×2
+   изобретён и тянет за собой весь juggling из (4). Кандидат на удаление
+   отдельным срезом (риск: вернётся клиппинг купола 384 vs far 271).
+
+## 2026-09-08 — Сессия 21:34: фикс в игре, террейн-призраки, следующий слой (adder)
+
+### Факты (источник: log-probe сессии 21:33:38–21:35:39 + патченный композит)
+
+- `[BUILDSTAMP] ... lmmat=identity` В ИГРЕ. Пайплайн свежий (создан 21:34:11,
+  без R). FBO complete (0x8cd5), depth пишется (DEPTHCOV до 0.92), жары
+  корректные, краша нет. И всё равно pale-призраки на том же месте. Вывод:
+  чёрный слой (ambient) ушёл, поверх лежит следующий — ADDER (на траве в 5м
+  дистанционные эффекты ≈0, а wash 100% → что-то ПРИБАВЛЯЕТ белое).
+- Prime suspect — VL-feedback: `002_composite.vsh:336`
+  `vlFactor = texelFetch(colortex4, lastTexel).r`, пишет `001:834`; сломанный
+  feedback + наша shadowmap без террейна (Phase B нет → нет окклюзии) =
+  полный inscatter поверх всего. Kill: выкл Volumetric Lighting → wash ушёл.
+- Second: Bloom-вуаль (`GetBloomFog`, `002:344-355`). Kill: выкл Bloom → ушёл.
+- Заметки: COMPPASS после переключения `0:1281` (был 1282); TERRAIN FB
+  pre-toggle colortex0Main==attached (80), post-toggle Main=57 vs attached=58
+  (Alt=58) — сверить при следующем срезе; WARN x12 о `u_ModelViewMatrix...`
+  в `relictium:chunk_shader` в момент disable (их бэкенд, не наш путь).
+- Протокол юзеру: та же точка, static cam, VL OFF → скрин → VL ON, Bloom OFF
+  → скрин. Ноль кода, двусторонние киллы.
+
+## 2026-09-08 — Стартап-краш 22:43: @Shadow без refmap (моя вина, FIX DEPLOYED)
+
+### Факт (источник: log-probe crash-2026-09-08_22.43.59-client.txt)
+
+- `MixinApplyError: MixinEntityRenderer_FogColor FAILED during APPLY`:
+  `@Shadow field fogColorRed was not located in ...EntityRenderer. Using
+  refmap vintagium.mixins.refmap.json`. Игра умерла на `Initializing game`,
+  до мира (сессия 22:43:48–22:43:59, BUILDSTAMP не стрелял).
+- Корень: `remap = false` не даёт AP записей MCP→SRG для @Shadow-ПОЛЕЙ
+  (моё допущение «FML adapter resolves» верно для методов/таргетов, НЕ для
+  полей — опровергнуто крашем). Фикс: `remap = true` + class-ссылка (как
+  accessor-миксины). Проверка: refmap содержит `setupFogColor→func_191514_d`
+  и `fogColorRed/Green/Blue→field_175080_Q/field_175082_R/field_175081_S`.
+- Урок в AGENTS-терминах: новый миксин с @Shadow = сначала проверка refmap
+  в `build/tmp/mixins/`, потом деплой. Зелёная сборка молчала (AP warning
+  для моего миксина НЕ было — но и записей не было; отсутствие warning ≠
+  наличие mapping).
+- Побочное объяснение пункта 4 юзера (лава/факелы не светят): RED-билд
+  short-circuit'ит фрагмент ДО освещения — на RED-сборке света быть и не
+  могло. Ретест пункта 4 только на не-красном билде.
+- Статус: `implemented` → deployed 2026-09-08 22:56. `unverified` (нужен
+  запуск: игра стартует → мир → штамп).
+
+## 2026-09-08 — Полный анализ без кода: пункты 1-4 разбираются по свежести билдов
+
+### Факты чтения (без изменения кода)
+
+- BSL-вершинник (`BSL/program/gbuffers_terrain.glsl:476-479`):
+  `lmCoord = (gl_TextureMatrix[1] * gl_MultiTexCoord1).xy` → после трансформера
+  ТО ЖЕ, что Compl-105 (identity × baked). Входы идентичны => BSL x == Compl x.
+  BSL-факел работает => x > 0 => атрибут ПИТАЕТСЯ, матрица ДОЕЗЖАЕТ.
+  Следствие: пункт 4 на identity-сборках должен быть ЗАКРЫТ; наблюдения пункта
+  4 — со старых билдов (до-identity lmcoord=0; RED short-circuit; post-R
+  roulette 23:03). Ретест только на 22:56.
+- Сущности fullbright-константа (`009/010:136` (240,240)) — свет мобов не
+  показатель ни для чего (ретракция).
+- Купол ±384 + чёрный clear (до fogColor-захвата) = чёрные полосы вне купола;
+  OptiFine те же дыры камуфлирует небесным clear. Захват deployed 22:56.
+- Облака: плоскости 192/288, игрок 65–132 (grazing!); vanilla fancy ВКЛ (F3)
+  + пак VL (pack `clouds=` не задан → DEFAULT → DOUBLE); pitch-down лучи мимо
+  плоскостей. Проверка: Clouds OFF в Video Settings.
+- Туман верифицирован живым; border-fog 95% на RD=192 — норма. Круг 150–200 ≈
+  RD: прибит vs ходит — только walk-test с координатами.
+- upVec: наш `[1]`-столбец vs форк/модерн `rotateY(-90°)*MV*(0,100,0)`
+  (CelestialUniforms) — разные формулы; проверка: F3-time → предсказать солнце
+  (GetSunVector `105:158-163`) → сравнить со скрином.
+
+### План (код заморожен юзером; все проверки — игра+лог+чтение)
+
+- Фаза 0: запустить 22:56 (краш чинен) → мир → штамп
+  `forkclip=true solidred=false nodiscard=true lmmat=identity` → дальше.
+- Фаза A (п.4): ночь + факел на землю + F3 → светит = ЗАКРЫТ; мертв = feed-баг
+  (фиксировать: `createShader:202` слот vs формат VAO; частота ONCE).
+- Фаза B (п.1-2): солнце-предсказание + Clouds OFF тумблер + camY (MVVALS).
+- Фаза C (п.3): walk-test у нулей ↔ вдали, F3-координаты каждой точки.
+- Фаза D: фиксы по исходам (указаны точно, НЕ применены до снятия заморозки).
+
+## 2026-09-08 — BSL-handlight разоблачён; feed-баг изолирован (без кода)
+
+### Факты чтения
+
+- BSL `ApplyDynamicHandlight(lightmap, worldPos)` (`BSL/program,
+  gbuffers_terrain.glsl:207`): BSL ДОСВЕЧИВАЕТ от руки/факела в шейдере сам,
+  без lmcoord. «Факел работает, но жёстко до максимума» = почерк handlight
+  (плоский радиус-буст без falloff), НЕ живого lmcoord. BSL НЕ доказывает feed;
+  Compl/Sildurs (без handlight) показывают мертвый lmcoord честно.
+- Итог изоляции: матрица ≡ форку (доказано числами), атрибут слота-3 —
+  ЕДИНСТВЕННОЕ непроверенное звено. Ноль в слоте + identity = те же нули =
+  мёртвый ambient/факел во всех читающих паках + чёрные ночи + чёрный антисол.
+- Новый симптом (MAX + наведение рукой → эффекты теряют альфу; POTATO норма):
+  свежак, не разобран. Подозреваемая область: depthtex1/depthtex2 + hand-копии
+  (`copyPreHandDepth` тайминг) + translucent-пасс. Нужна пара POTATO-vs-MAX с
+  одной точки + какие именно эффекты (вода? облака? VL? частицы?).
+- «Купол наклоняется со мной»: складывается в dome-геометрию вне центра
+  (ванилла-квады ±384, игрок вдали → grazing-перспектива; на OptiFine то же).
+  Дискриминатор: встать в 0,0 → tilt ушёл = геометрия ваниллы, не баг порта;
+  остался = upVec/capture → равнять на форк-формулу.
+- Статус пунктов: п.4 = feed-тест (факел-ночь на 22:56); п.1-2 = origin-тест +
+  Clouds OFF; п.3 = walk-test; альфа = POTATO/MAX-пара. Код заморожен.
+
+## 2026-09-08 — Полный анализ по требованию (без изменения кода)
+
+### A. Terrain-forward, entities-fullbright (ретракции!)
+
+- Sodium-фрагмент террейна (`097:557,586-587`): `lmCoordM = lmCoord` →
+  `DoLighting(..., lmCoordM, ...)` → `gl_FragData[0] = color`. Terrain
+  Complementary — FORWARD-lit, свет зависит от вершинного lmcoord НАПРЯМУЮ.
+- Entities/hand (`009/010_gbuffers_*.vsh:136`): `lmCoord = matrix*(240,240)`
+  = КОНСТАНТА fullbright. Освещение мобов НЕ доказывает работу lightmap-пути
+  (ретракция моего вывода от 20:10). Рука/факел-предмет светится всегда.
+- Форк-контраст (iris-ref): форк VAO LIGHT raw 0..240 (`LIGHT@24 ...,false`,
+  writer `light&0xFFFF`) + матрица (v+8)/256 = один трансформ; форк TEXSCALE
+  1.0 (float UV); форк тень рисует TERRAIN (`renderShadowBlockLayer
+  SOLID/CUTOUT + TRANSLUCENT`, depth copy) — у нас Phase B нет. Наш
+  baked+identity численно ≡ форку (оба → [0..1] после pack-маппинга).
+- Открыто по пункту 4: атрибут слот-3 питается? (identity+нули = те же нули).
+  Без нового кода: torch-at-night на свежем рестарте без R (светит → весь
+  тракт жив, пункт 4 ЗАКРЫТ; мертв → слот/матрица, чинить createShader:202 /
+  частота ONCE).
+
+### B. Небо/облака (пункты 1-2)
+
+- upVec: наш `gbufferModelView[1]` (сырая колонка) vs форк/модерн полный
+  трансформ `rotateY(-90°)*MV*(0,100,0)` (CelestialUniforms). Разные формулы —
+  кандидат на пункт 1 (проверка: F3-time → предсказать солнце → сравнить).
+- Облака: плоскости 192/288 (CLOUD_ALT1/2), игрок 65–132 (скользящая
+  геометрия!); vanilla fancy clouds ВКЛ (F3) + пак VL-облака (pack `clouds=`
+  в shaders.properties НЕ задан → DEFAULT → DOUBLE CLOUDS). Pitch-down:
+  лучи мимо плоскостей (t<0) → смаз вниз; grazing → сингулярность в точке
+  схода. Проверка без кода: Video Settings Clouds OFF → тот же ракурс.
+- Купол ±384 origin-locked (ванилла+OptiFine так же); чёрные полосы =
+  клиппинг + чёрный clear (fogColor-захват deployed 22:56).
+
+### C. Круг/туман (пункт 3 + fog)
+
+- Border fog при RD=192: 95% неба на 192м — НОРМА пака; круг 150–200 ≈ RD.
+  Прибит к 0,0 или ходит за игроком — только walk-test (F3-координаты!).
+- Fog-цепочка верифицирована живой (far, alias, GL uniforms, TRUE lViewPos);
+  формулы: 30м≈3%, 100м≈63%. Туман — мессенджер, не баг (кроме clear color).
+- Контаминации доказательств: RED short-circuit обходит свет (пункт 4 на RED
+  невалиден); скрин 23:03 снят после R (roulette, visual-only) — слабый для
+  steady-state. Протокол: свежий рестарт, без R, F3 в каждом скрине.
+
+## 2026-09-10 — Ревизия материалов другого агента (.opencode/notes)
+
+### Проверено чтением (код НЕ менялся, заморозка соблюдена)
+
+- Патчи `fix-v-chain{,2}.patch` (дубликаты, содержимое идентично) — hunk #2
+  (Mixin) НЕ ПРИМЕНИТСЯ: контекст ждёт текст «bloom is reload-roulette…»
+  у строки 72, в дереве там другой текст у строки 48 (другая база агента).
+  `git apply` упадёт атомарно. Hunk #1 контекстно plausibly совпадёт, но
+  целиком патч не встанет — нужен ручной порт.
+- `XHFPModelVertexType` (normalized=false, raw writer) — В НАШЕМ Relictium
+  НЕ СУЩЕСТВУЕТ (grep: 0). Активен HFP (UNIVALS scales ≡ HFP 32/65536,
+  1/32768; writer `encodeLightMapTexCoord` baked). lmCoord-раздел агента
+  описывает форк/модерн-raw, НЕ наш тракт => его «(4) не lmCoord» НЕВАЛИДНО
+  здесь. Identity-фикс стоит (≡ форку числами + DH-прецедент).
+- V-конвенция агента — ВЕРНА для нашей кодировки (проверено собственной
+  деривацией): вершины player-relative + TRUE-V дабл-сабстрактят C;
+  rotation-only V + inverse + C пака = true world. Совпадает с форком
+  (rotation-only live GL, без синтеза). Старое «TRUE matches upstream»
+  (мой комментарий Mixin:40-46) — misapplied к 1.12.2; противоречие
+  TRUECAP-vs-rotation в доках разрешается в пользу FALSE.
+- Нюансы против таблицы агента: (1) upVec-столбец translation-independent,
+  купол двигает ванилла-GL, не capture — tilt ≠ трансляция; (4) shadow-offset
+  не убивает факелы (unshadowed emitters!) — пункт 4 остаётся feed-вопросом,
+  V его не закрывает. V покрывает 1(частично: lightVec ~11°), 2(частично:
+  wpos-drift), 3 (fog/shadow offset ~|C|).
+- Change-list 1-5 (reload/statics/unit-коллизия): механизмы реальны
+  (whitePixel :211, статика в destroyEverything, оба юнита =1), scope как план
+  корректен, идут ПОСЛЕ V (порядок агента поддержан). П.6 (тень-атлас) честно
+  помечен недоказанным + probe-first — поддержан. П.7 cleanup — после вердикта.
+
+### Итоговая unified theory (без противоречий)
+
+- П.1-3 (|C|-масштаб): баг V=TRUE → фикс FALSE (патч агента, нужен ручной
+  порт + сборка + тест; заморозка пока ON).
+- П.4 (факелы): feed/matrix, НЕЗАВИСИМ от V → torch-night на 22:56 решает.
+- Reload-рулетка: статики/юниты (change-list) — отдельный срез после V.
+- Чёрные полосы: fogColor-захват (deployed 22:56, unverified).
+- Статус: `reviewed, not applied`. Статус сборки 22:56: в мире НЕ была
+  (краш на старте с первой попытки) — первый тест: «стартует + штамп».
+
+## 2026-09-10 — Сборка с чужими правками: V=FALSE + items 2-5 (23:28)
+
+### Что в дереве (проверено diff)
+
+- Скопировано юзером: V=FALSE (`MixinLevelRenderer:48`), синтез под флагом
+  (`IrisChunkProgram`, staged+unstaged), items 2–5 (`Iris.java` +31,
+  `MixinGlStateManager` 14 строк, `ShadowRenderingState` +11 resetDirectives),
+  mixins.json +1. Identity-фикс ЦЕЛ (не тронут). require=1 НЕ применён
+  (pending). Дубликаты патчей/entries безвредны.
+- Сборка: `clean compileJava reobfJar` зелёная (~3.5 мин, только известные
+  AP-warnings; `MixinEntityRenderer_FogColor` без mapping-warnings).
+  Refmap содержит `setupFogColor→func_191514_d` + 3 поля (краш-фикс жив).
+  Деплой active 23:28:40. По пути убит зависший GradleDaemon 8.5 (держал
+  `build/rfg`, clean падал); лаунчер/игра не тронуты.
+
+### Коррекции по итогам ревизии (в силе)
+
+- XHFP — НАШ активный формат (не Relictium): LIGHT raw 0..240,
+  normalized=false; writer сырые shorts. Ретракция: HFP-baked относится к их
+  fallback, не к нам. Вопрос №2 search-01 ЗАКРЫТ статически (слоты 5-9 vs 0-4
+  без коллизий, оба набора в формате и биндингах).
+- Identity на XHFP-raw даёт БИНАРЬ (0|1) — кандидат №1 на revert (НЕ применён,
+  ждёт torch-test). Оригинальная матрица на XHFP-raw корректна (≡ форку).
+- Torch-dead на любой матрице => unfed slot (нули через всё дают 0).
+  Trichotomy torch-night: smooth = HFP-мир (не наш); harsh-бинарь = XHFP +
+  identity (revert); dead = feed-баг.
+- Статус: `built 23:28, deployed, unverified`. Тест-протокол: штамп (ждём
+  solidred=false + lmmat=identity) → V-прогон (небо/свет/даль) → 5×R → тени.
+
+## 2026-09-10 — XHFP активен: инверсия identity + trichotomy факела (без кода)
+
+### Факты чтения (дерево + Relictium)
+
+- Активный формат — XHFP (`MixinSodiumWorldRenderer:25`,
+  `DeferredWorldRenderingPipeline:1577`, writers): LIGHT@16 USHORT2
+  `normalized=false`, writer сырые `light&0xFFFF` (0..240). Ретракция: мой
+  grep по Relictium XHFP не нашёл, потому что XHFP — НАШ (`terrain_xhfp/`),
+  не их. HFP (baked, normalized=true) — их fallback, не наш путь.
+- Следствие: оригинальная матрица (v+8)/256 на XHFP-raw = ОДИН правильный
+  трансформ (≡ форку). Мой identity на XHFP-raw даёт БИНАРЬ (0 | 1.0):
+  всё lit→max без falloff (почерк «BSL harsh»!), dark→0. Identity НЕ отменяю
+  сам (заморозка; изменения копирует юзер) — но фиксирую: кандидат №1 на
+  revert после torch-теста.
+- Torch-dead на ЛЮБОЙ матрице => слот unfed (нули): identity(0)=0,
+  orig(0)=0.03→pack→0. BSL-handlight и entities-fullbright это маскируют.
+- Trichotomy torch-night (ОДИН тест, всё решает): гладкий falloff = HFP-baked
+  + identity (моя теория жива); harsh-бинарь = XHFP-raw + identity (revert
+  матрицы); dead = unfed slot (feed-баг, `createShader:202`/VAO).
+- Слоты: наши 5-9 vs Relictium 0-4 — коллизий нет; оба набора в XHFP-формате
+  есть; биндинги обоих бэкендов на месте (MixinMultidraw 35-44 + base).
+  Вопрос №2 search-01 ЗАКРЫТ статически (runtime-enable массивов — только
+  in-client, но структурно всё связано).
+- Дерево (скопировано юзером): V=FALSE (`MixinLevelRenderer`), синтез под
+  флагом (IrisChunkProgram MM), items 2-5 (Iris/MixinGlStateManager/
+  ShadowRenderingState), mixins.json +1. Identity цел (мой). require=1 НЕ
+  применён (pending decision, CHANGES). Дубликаты патчей/entries безвредны.
+
+## 2026-09-10 — Сборка V+reload: применено, собрано, развёрнуто (19:05)
+
+### Состав (проверено diff до сборки)
+
+- Скопировано юзером: V=FALSE, синтез под флагом, items 2–5, mixins.json +1.
+- Моё сверх заметок: п.1 маркер `OVERLAY_TRACKING_SUPPORTED`; identity REVERT
+  → оригинальная матрица (XHF P-raw корректна, identity давал бинарь);
+  штамп `lmmat=orig`; FORKCLIP permanent (verdict); MVVALS-текст уже обновлён
+  агентом; TRUECAP-комментарий → FALSE-вердикт; require=1 точечно (3 захвата
+  матриц + 2 трекинга сэмплеров — все сегодня стреляют, безопасно).
+- Item 6 (тень-атлас) НЕ тронут (probe-first позиция автора).
+- Сборка зелёная (~3.5 мин; затык: stale GradleDaemon держал build/rfg —
+  убит только демон, игра/лаунчер целы). Refmap fogColor цел. Деплой 19:05:30.
+- Статус: `built+deployed, unverified`. Протокол: штамп (`solidred=false`,
+  `lmmat=orig`) → MVVALS `|t|~1.6` → V-прогон (небо/свет/даль, F3!) →
+  torch-trichotomy → 5×R → тени.
+
+## 2026-09-11 — Вердикт 1281/1282 + ревизия света (dome vs sources)
+
+### Ошибки (источник: log-probe 19:18–19:23)
+
+- 1281: В СЕССИИ НЕТ (0 хитов). Исторически только post-toggle транзиенты
+  (21:34/21:50 сессии с переключениями паков) => артефакт recreate-пути, не
+  steady-state. Закрыт как причина.
+- 1282: steady, мультиточка: ATLAS errBefore всегда; TERRAIN first-of-cluster
+  (319/153) + water (324/155); deferred/composite pass-0; GLERR
+  beginTranslucents всегда; FINAL всегда 0. Кадр стартует чистым (FINAL
+  консумит) => генераторы: pre-ATLAS (shadow/sky/setup) + first-draw-per-prog
+  + pass-0. Ранжир: (1) ONCE/first-setup аплоад мимо бинда; (2) depth-blit
+  грань; (3) pass-0 стейт. ВЕРДИКТ: image-neutral (FINAL=0; BSL рендерит;
+  исторически 1282 кочуют по пакам/сессиям, black стоит на Compl константой
+  => НЕ причина чёрного). Гнать только если сломается картинка.
+- NODISCARD footnote: на диске `105:751` discard ЕСТЬ — patched_shaders/
+  дампит pre-experiment сорсы; GPU едет post-replace (прецедент RED). Диск ≠
+  рантайм для experiment-строк.
+
+### Свет (источник: чтение 105-terrain.fsh:748-795 + DoLighting 595-664)
+
+- Albedo сэмплится (`textureAF(tex, texCoord)` ✓); normalM из
+  `iris_NormalMatrix` ✓; shadowMult=1.0, тени внутри DoLighting (карта без
+  террейна => terrain unshadowed = LIT, не black ✓ не причина).
+- Dome (`ambientMult = f(lightmap.y)`) и sources (`blockLighting =
+  f(lightmap.x)`) — ОБА через вершинный lmcoord => единая точка отказа
+  подтверждена в третий раз. minLighting floor ~7% (скрины чернее — давка).
+- Held-факел: ПРОВОДКА ЖИВА (`IdMapUniforms:37` PER_FRAME) + ЗНАЧЕНИЕ ЖИВО
+  (`MixinItem` default 14) + СЛАБ по дизайну (~18% на 1м, ~5% на 3м —
+  формуле `pow4(held*0.47/lViewPosL)`); `relativeEyePosition` sane (~0).
+  Ручной свет — слабый буст, НЕ замена lmcoord.x. Его отсутствие на скринах
+  диагнозу не противоречит (слишком слаб, чтобы спорить).
+- Остаток: attribute-zeros vs matrix-missed (без изменений). Дальше только
+  эксперимент `lmCoord=1` / passthrough (нужен go-ahead) или прямой
+  feed-аудит слота 3 (нужен go-ahead).
+
+## 2026-09-11 — Сессия 19:22: V=FALSE жив, torch мёртв, HFP опровергнут (лог)
+
+### Факты (источник: log-probe сессии 19:18–19:23, штамп lmmat=orig, без R)
+
+- V-фикс В ИГРЕ: `MVVALS mvT=(0.0,-1.62,0.05)` при cam в сотнях блоков
+  (rotation-only, bob-масштаб; `-R*C` ушёл). require=1 не кирпичит (стартап
+  чист, все 5 инъекций применяются). Ошибок кроме 1282/1281 нет, краша нет.
+- Ночь: террейн чёрный, факелы-пламя видны, света не дают; день: вблизи
+  чёрный + вдали fog. = lmcoord≈0 (ambient+torch мертвы) + прямое солнце +
+  нормальный туман. Игрок (-109,63,421) — 435 от origin.
+- HFP-buffers ОПРОВЕРГНУТ через BSL-нормали: BSL светится => слот NORMAL
+  питается => VAO с Iris-атрибутами => XHFP live => матрица orig корректна.
+  Остаток: attribute zeros (feed, слот 3) vs matrix never landed (ONCE-timing
+  мимо бинда). Оба невидимы существующим пробам (UNIVALS не покрывает
+  lightmap-матрицу; SOLIDSTATE — юниты, не атрибуты).
+- Следующий шаг (нужен go-ahead на код): эксперимент `lmCoord=vec2(1.0)` в
+  sodium-вершиннике (прецеденты RED/NODISCARD): ночь+факел → всё освещено =
+  фрагмент/deferred/транспорт живы, вина attribute-or-matrix; затем
+  `lmCoord=iris_LightCoord` (passthrough без матрицы): graded = атрибут жив
+  (вина missed-upload), dead = unfed slot (feed-баг). Два билда, оба
+  двусторонние. Без этого — только torch-retest (уже мёртв на 3 сборках).
+
+## 2026-09-11 — Значения света 1.12.2 vs контракт + форк: цепочка сошлась
+
+### Тракт значений end-to-end (источники: mc-source, Relictium, форк)
+
+- Ванилла 1.12.2: `getCombinedLight = sky<<20 | block<<4`
+  (`World:969-979`, `ChunkCache:82-92`); чанк-short'ы 0..240
+  (`BufferBuilder.lightmap`, `BlockModelRenderer.getVertexBrightness`).
+- Мешер Relictium: `FlatLightPipeline` <- `LightDataAccess.unpackLM` <-
+  `compute:77` `state.getPackedLightmapCoords` (= vanilla combined, `Block:519`
+  + slab-fallback). Никакого рескейла.
+- Writer XHFP (`XHFPModelVertexBufferWriterNio:65-66`): сырые `light&0xFFFF`,
+  `light>>16` (как форк `OculusTerrainVertexBufferWriterNio:93-94`, БЕЗ
+  encode; HFP-writer с bake — не наш путь). VAO: LIGHT@16 USHORT2
+  normalized=false => шейдер видит 0..240 float.
+- Матрица orig (v+8)/256 на raw => pack `(x-0.03125)*1.06667` => [0..1] ✓.
+  Форк: ТА ЖЕ матрица (`BuiltinReplacementUniforms:16-24`), ТОТ ЖЕ raw,
+  доставка per-activation ПОСЛЕ glUseProgram (`Program:46-49`) — robust.
+  Наша: ONCE в `setup()` — но бэкенд bind-first (`ChunkRenderShaderBackend:
+  104-105/121-122`) => первый сетап уже с забинженной программой => ONCE
+  приземляется. Доставка в порядке (статически).
+- Гипотеза «разница 1.12.2 vs 1.16+ в значениях»: ОПРОВЕРГНУТА (конвенция
+  0..240 та же; форк на 1.12.2 её исполняет и работает).
+- Остаток: torch-dead на текущей сборке несовместим ни с чем выше => либо
+  наблюдения stale (до-19:05/RED/roulette), либо VAO-state (массив слота-3
+  не enabled на draw — проверить статически бэкенд-VAO-setup если тест
+  провалится). ЕДИНСТВЕННЫЙ вердикт: night-torch на текущей сборке + F3.
+
+## 2026-09-11 — Значения сошлись, виноват именно lmcoord (minLighting-доказательство)
+
+### Факты
+
+- Тракт значений (ванилла combined → мешер → XHFP raw → orig-матрица → пак
+  [0..1]) — весь корректен; 1.12.2-vs-1.16+ разница ОПРОВЕРГНУТА; форк
+  идентичен вплоть до чисел. Доставка: наша ONCE vs форк per-activation —
+  bind-first доказан (`ChunkRenderShaderBackend:104-105`), ONCE приземляется.
+- after-final READBACK 0.023–0.08 (ненулевой!): транспорт жив. Разбор
+  `DoLighting 631-633`: `minLighting ≈ 0.07×rgb` НЕ зависит от lmcoord и
+  доходит до экрана как раз ~0.03 на тёмном albedo. Вывод: до экрана доходит
+  ТОЛЬКО floor; ambient (`ambientMult=f(y)`) и torch (`blockLighting=f(x)`)
+  мертвы => **lmcoord≡0 точечно**, остальной свет жив.
+- Неразличимо статикой: attribute-zeros (слот 3) vs matrix-missed. Оба дают
+  lmcoord=0 при живом остальном. Дальше: (а) строгий night-torch (исключить
+  crush/JPEG: факел на землю, 3м, взгляд в освещённое место + F3); (б)
+  эксперимент `lmCoord=1` (нужен go-ahead); (в) VAO-state аудит слота-3
+  (статический разбор setup массивов в бэкенде).
+
+## 2026-09-11 — Вердикт 1281/1282 + ревизия света、「дневной чёрный」снят
+
+### Ошибки (источник: log-probe 19:18–19:23)
+
+- 1281: 0 хитов (исторически только post-toggle транзиенты => recreate-путь).
+- 1282: steady (ATLAS-errBefore, first-draw-per-prog, pass-0, beginTranslucents),
+  FINAL всегда 0. Ранжир: ONCE-аплоад мимо бинда / blit-грань / pass-0 стейт.
+  Image-neutral (FINAL=0, BSL рендерит, кочует по пакам) => НЕ причина чёрного.
+- NODISCARD footnote: диск `105:751` показывает discard, т.к. patched_shaders/
+  дампит pre-experiment сорсы; GPU едет post-replace (прецедент RED).
+
+### Свет по членам (источник: чтение 105-terr.fsh:748-795 + DoLighting)
+
+- Albedo (`textureAF`) ✓; normalM (BSL-shared, жив) ✓; shadow→LIT (карта
+  cleared 1.0, compare armed при HW=true ✓); sunColor вычисляется (≠0 днём) ✓.
+- Мертвы ТОЛЬКО члены от lmcoord: `ambientMult=f(y)` (dome), `blockLighting=
+  f(x)` (факелы/лава). minLighting floor ~7% доходит (after-final 0.03 ✓).
+- Held-факел: проводка+значение живы, но СЛАБ по дизайну (~18%@1м) — не замена
+  lmcoord.x, его отсутствие на скринах диагнозу не противоречит.
+- «Дневной чёрный» (F3 22:21, sky 15): НЕТ ни одного prosun-кадра — все скрины
+  ночь/рассвет/антисолнце/fog. При lmcoord=0 это ровно ожидаемое (солнца нет
+  или сзади). Большей поломки (нормали/солнце) данные НЕ требуют.
+- Остаток: attribute-zeros vs matrix-missed. Дальше: (1) MIDDAY prosun-тест
+  (бесплатно, двусторонне: освещён = только lmcoord; чёрен = нормали/солнце
+  тоже); (2) `lmCoord=1` / VAO-аудит (нужен go-ahead).
+
+## 2026-09-11 — XHFP доказан live порядком инициализации; парадокс зафиксирован
+
+### Факты (источники: log-probe 19:18–19:23 + чтение порядка инициализации)
+
+- Лог: штамп `lmmat=orig` ✓; `MVVALS mvT=(0,-1.6,*)` при cam в сотнях блоков
+  (V=FALSE жив) ✓; require=1 безопасен ✓; 1281 нет; краша нет; новой
+  аномалии нет. READBACK after-terrain MAIN чёрный/composite почти чёрный =
+  ночь + lmcoord 0 (согласуется).
+- Порядок инициализации: `Iris.java:116-133` loadShaderpack+preparePipeline
+  (deferred конструируется, флаг XHFP=true) — всё на старте, ДО первого
+  `setWorld→initRenderer` (мир грузится позже). VAO/буферы XHFP с первого
+  мира. Пересоздание VAO только на `reload()` (`SodiumWorldRenderer:271-276`,
+  триггер вне R-пути — irrelevant для steady).
+- ПАРАДОКС (всё проверено, всё сходится, факел мёртв): атрибут RAW live
+  (формат+врайтер+биндинги+vanilla+BSL-нормали), матрица orig корректна и
+  приземляется (bind-first), математика пака верна, программа наша
+  (SOLIDSTATE bound=self). Остатки: (а) MIDDAY-prosun нет ни одного кадра —
+  неизвестно, жив ли вообще солнечный тракт (если склон к солнцу освещён,
+  виноват ТОЛЬКО lmcoord; если чёрен — нормали/солнце тоже); (б) ONCE-miss в
+  экзотическом первом сетапе (недоказуемо статикой); (в) наблюдение
+  (crush/дальность факела).
+- Дальше: (1) MIDDAY: `/time set day`, склон к солнцу + F3 (бесплатно,
+  двусторонне); (2) `lmCoord=1` (go-ahead); (3) VAO-проба слота-3 (go-ahead).
+
+## 2026-09-12 — Сессия 12:37–12:40: NODISCARD-revert + PER_FRAME в игре
+
+### Факты (источники: log-probe сессии + 14 скринов с F3)
+
+- Сборка в игре: `[BUILDSTAMP] forkclip=true solidred=false nodiscard=false
+  lmmat=orig` (1×, 12:37:36). Джары корректные. Сессия завершена чисто
+  (Stopping/Restored default), без краша и MixinApplyError.
+- NODISCARD-revert VERIFIED: листва с cutout-дырками, сквозь них небо (день,
+  ForestHills). Статус: `verified 2026-09-12`.
+- MVVALS 35×: mvT bob-scale (y −1.0…−1.7, z ±1.2), cam сотни → V=FALSE жив.
+  Три сэмпла z≈−4 в шторм R (12:39:37–48) — транзиент, не V-chain.
+- Гонка перезагрузок DEAD: 11× `Shaders Reloaded!` (12:39:08–12:40:03, все со
+  следом PACKCFG/FORKCLIP/ATLAS BIND, без новых ошибок) — террейн одинаково
+  чёрный до и после.
+- Torch СТРОГО мёртв + купол мёртв: ночь, пламя без луж (Light 15/12); день +
+  sky 15 = чёрный террейн; ночные склоны чуть подсвечены луной (прямой тракт
+  частично жив). Диагноз: мёртв lightmap-координатный тракт (lmcoord≡0);
+  BSL-маскировка handlight'ом и fullbright-сущности согласуются. Сущности
+  освещены ⟹ lightmap-текстура ваниллы содержит данные.
+- Аудит кода в срезе: патченный vsh 105 корректен
+  (`(iris_LightmapTextureMatrix*iris_LightTexCoord).xy` + clamp, строки 155–156);
+  `iris_LightCoord`→биндинг 3, VAO кормит LIGHT@16 в 3 (multidraw + oneshot);
+  врайтер RAW (`light&0xFFFF`, `light>>16`); скейлы XHFP (model 32/65536,
+  texture 1/32768) сходятся с UNIVALS; сэмплер террейна EXTERNAL на юнит 1.
+  Остаток (всё runtime): нули в атрибуте / матрица не долетает / юнит 1
+  клокается к sodium-проходу. Статус: открыто.
+- 1282→1281: COMPPASS и `[GLERR] beginTranslucents` меняются на границе первого
+  R (12:39:08/09). FINAL всегда 0 → нейтрально, не причина. Статус: noted.
+- Открыто: белые вспышки + двойной орб + висячий квад травы (гипотеза —
+  луна+bloom; проверка — тот же взгляд без шейдеров); SOLIDSTATE alphaTest
+  false/0.5 (fb=319) vs true/0.1 (fb=58, после R); рост Direct Buffers
+  +215→+779 MiB за сессию (watch-item); 0–9 fps в шторм R (цена компиляции).
+- Дальше (без новых проб): ванилла-базлайн без шейдеров в ТОЙ ЖЕ точке;
+  BSL-пара (handlight-дискриминатор); MIDDAY-prosun; взгляд-на-луну без
+  шейдеров; висячий квад (есть/нет); затем `lmCoord=1` (нужен go-ahead).
+
+## 2026-09-12 — shadow-террейн: пробел найден и закрыт
+
+### DEAD F1-as-missing-bindings
+
+`ai-exploration-handoff.md` §4 утверждал, что локации 5–9 никогда не включаются
+и нужны два Redirect-миксина. Опровергнуто чтением:
+
+- `MixinMultidrawChunkRenderBackend:24-47` — `@ModifyArg` уже добавляет биндинги 5–9
+- `MixinChunkOneshotGraphicsState:46` — твин есть
+- оба в `mixins.oculus.compat.sodium.json` при `defaultRequire: 1` (несовпадение
+  дало бы `MixinApplyError`, запуски чистые)
+- `XHFPModelVertexBufferWriterNio:120-139` — нормали/тангенты реально пишутся
+- `SodiumTerrainTransformer:53,71` — `gl_Normal` → `iris_Normal`
+- `IrisChunkProgram:185-188,217` — `iris_NormalMatrix` считается и грузится
+- `IrisChunkProgramOverrides:199-209` — `bindAttribute` до `.build()`
+- байткод Relictium `ChunkShaderBindingPoints`: 0,1,2,3,4 — коллизии с 5–9 нет
+
+`verified 2026-09-12`. Реализовывать §4 не нужно.
+
+### DEAD Shadow-Terrain-overlay-as-signal
+
+`ShadowRenderer:104` объявляет `debugStringTerrain = "(unavailable)"` и до этой
+даты нигде не присваивал. Строка F3-оверлея была захардкоженной заглушкой.
+Любой вывод, опиравшийся на неё, недействителен.
+
+### verified 2026-09-12 — террейн не попадал в shadow map
+
+Три звена отсутствовали одновременно:
+
+- `shouldRenderTerrain` (`:82,121`) читался из директив пака и использовался
+  только в логе и debug-строке
+- `createShadowFrustum` (`:281`) был определён, но **не вызывался** —
+  `terrainFrustumHolder` оставался пустым
+- в `renderShadows` (`:423`) рисовались только сущности и блок-сущности
+
+Подтверждение по скриншотам сессии 12.09: на 9 и 11 (BSL/Sildurs, день) ближний
+террейн чёрный, дальний освещён, переход резкий с прямыми краями. Это граница
+shadowDistance: внутри неё пак выбирает из пустой карты и читает «в тени», за
+ней уходит в ветку без теней. У Complementary `shadowDist=256.0` перекрывает
+видимую дальность — отсюда равномерно чёрный кадр (скрины 5, 7) при том, что
+BSL сохраняет освещённый дальний план. Одна причина, разный радиус.
+
+Снимает противоречие «BSL работает, Complementary нет»: BSL не иммунен.
+
+### verified 2026-09-12 — drawSelectionBox ронял альфу
+
+`RenderGlobal.drawSelectionBox` (наведение крестика на блок) вызывает
+`disableTexture2D` на юните 0 посреди рендера мира. `MixinGlStateManager`
+гасил `albedoSampler` и дёргал `setInputs`, из-за чего все последующие
+программы кадра пересопоставлялись в бестекстурный вариант. Отсюда потеря
+альфы у частиц и пламени факела и прямоугольный шов у спрайта солнца
+(скриншот 11). Под водой путь другой, поэтому симптом не проявлялся.
+
+## Изменено
+
+| Файл | Что | Статус |
+| --- | --- | --- |
+| `pipeline/ShadowRenderer.java` | добавлен shadow-террейн: `createShadowFrustum` + `setupTerrain` + `renderBlockLayer` SOLID/CUTOUT_MIPPED/CUTOUT, счётчик кадров, try/catch с деградацией | `compiled only` — не проверен |
+| `mixin/state_tracking/MixinGlStateManager.java` | `disableTexture2D` больше не меняет состояние сэмплеров | `compiled only` |
+
+Сигнатуры взяты из существующих таргетов миксинов этого дерева, не угаданы:
+`setupTerrain(Lnet/minecraft/entity/Entity;DLnet/minecraft/client/renderer/culling/ICamera;IZ)V`
+(`MixinLevelRenderer:156`) и
+`renderBlockLayer(Lnet/minecraft/util/BlockRenderLayer;DILnet/minecraft/entity/Entity;)I`
+(`MixinRenderGlobal:15`).
+
+TRANSLUCENT в shadow-проход намеренно не включён: карта depth-only, прозрачная
+геометрия писала бы непрозрачные окклюдеры. Задокументированное ограничение,
+совпадает с другими бэкпортами 1.12.2.
+
+Новых проб не добавлено.
+
+## Не закрыто
+
+- Вода в BSL — translucent-программа не получает `u_ModelViewProjectionMatrix`,
+  `u_BlockTex`, `u_LightTex` (предупреждения в логе). Отдельный срез.
+- Яркие мобы после reload — `DEAD reload-race` снят: 11 одинаковых прогонов
+  доказывают детерминированность, а не отсутствие дефекта. Искать, почему у
+  entity-программ `availability.lightmap` false, при том что
+  `destroyEverything()` ставит его в true.
+- 70 инъекций с `require = 0` — несовпадение тихое. Критичным поставить
+  `require = 1`, по одной.
+
+## 2026-09-12 — Сессия 17:20–17:24: frustum-fallback в игре, 1282 персистит, вода-инвентарь
+
+### Факты (источник: log-probe, 107060 строк; сборка 17:19:25 в игре)
+
+- Чистый конец (`Stopping!`), 0 крашей, 0 `MixinApplyError`, 0 `@Shadow`-ошибок.
+  Джары корректные (reobf, `relictium-1.2.0.jar`, без -dev/-all).
+- 11 паков: Unbound → BSL (17:21:56) → Reimagined → Unbound×5 → Sildurs → Unbound.
+- `[SHADOW]` entered 45, `ent=true terrain=true` всегда; halfPlane 256/128/110,
+  be=false/true по паку. `shadow terrain pass failed` 0,
+  `shadow frustum construction failed` 0, NPE 0 — шторм убит, проход идёт.
+- `err=1281` — 0. `err=1282` — `[TERRAIN FB]` ×70 (drawFb 318/153 ↔ 323/155, затем
+  56/48 ↔ 61/50 на BSL; `status=0x8cd5` константа; чередование 0/1282),
+  `[COMPOSITE] err = 1282` 100+ вперемешку с 0; `[FINAL] err = 0` всегда.
+  Статус: image-neutral персистит (FINAL=0), генератор не локализован (зонд читает
+  ошибку после прохода). Вопрос Q1 в `docs/questions-for-architect.md`.
+- Uniform-инвентарь (`GlProgram: No uniform exists with name:`, каждый reload,
+  все паки): water — 9 имён ×17 (`u_ModelViewProjectionMatrix u_BlockTex
+  u_LightTex u_ModelViewMatrix u_ProjectionMatrix u_ChunkOffset u_CameraPosition
+  u_WorldTime u_FrameTimeCounter`); shadow — те же 8 `u_` +
+  `iris_ModelViewMatrix iris_NormalMatrix gbufferModelViewInverse`; terrain —
+  те же 8 `u_` + `iris_ModelViewMatrix`. Компиляция/линковка чистые (только
+  `C7533`/`C7555`, `Vertex info`). Вопрос Q3 в `docs/questions-for-architect.md`.
+- Визуал юзера на этой сборке: частицы чинены (подтверждает NPE-механизм),
+  VL на ULTRA впервые работает (карта теней заполняется — проход пишет глубину),
+  солнце под землёй (Q2), вода BSL невидима (Q3), срез чанков позади (Q4).
+
+## 2026-09-12 — Архив 0912c: единственная дельта — require=1 (портирована, deployed 17:35:55)
+
+### Сверка (источник: `git diff --no-index` архива против дерева)
+
+- `MixinLevelRenderer` и `AdvancedShadowCullingFrustum` архива — байт в байт наши
+  (diff 0). `ShadowRenderer` архива = уровень 0912b (краш-каст, без init, без
+  return) — от дерева ОТСТАЁТ; архив как есть разворачивать НЕЛЬЗЯ.
+- Дельта 0912c: комментарий + 3× `require = 0 → 1` в `MixinSodiumWorldRenderer`
+  (swap-on-updateChunks-entry, NaN-rebuild Redirect, swap-back-on-drawChunkLayer).
+  Механизм среза чанков: без свапа shadow-фрустум затирает список видимости
+  главного прохода. Портировано 1-в-1.
+- Реликт-источник сверен до деплоя: `updateChunks:188` читает `lastCameraX:218`
+  (GET, ordinal 0 ✓), `drawChunkLayer:256` ✓. Подводный камень: `@Shadow`
+  объявляет `lastCameraPitch/lastCameraYaw`, которых в `SodiumWorldRenderer:57`
+  нет (только X/Y/Z) — сейчас не падает; за вопросом следит Q4.
+- Статус: `built+deployed 17:35:55, unverified`. Вердикт — за запуском: стартует →
+  свап применяется, срез искать в другом месте; `MixinApplyError` с именем
+  инъекции → править дескриптор, не возвращать 0.
+- Открыт `docs/questions-for-architect.md` (Q1–Q5 для другого агента: 1282-генератор,
+  солнце-под-землёй, вода-unifоrms, срез-вердикт, F3-скрин).
