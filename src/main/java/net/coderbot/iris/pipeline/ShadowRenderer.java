@@ -70,6 +70,15 @@ public class ShadowRenderer {
     public static Matrix4f PROJECTION;
     public static List<TileEntity> visibleBlockEntities;
     public static boolean ACTIVE = false;
+    // TEMPORARY-DIAGNOSTIC 2026-09-12: bilateral kill for the behind-void/root-only
+    // chunk corruption (issue #6). Hypothesis H1: the shadow-pass setupTerrain (or its
+    // downstream: visibility swap / shared-culler frame stamps / rebuild gating)
+    // corrupts main-pass chunk visibility. Kill: with this false (entity/block-entity
+    // shadows keep running), a FRESH login renders full surroundings and turning
+    // fills behind -> H1 CONFIRMED, bisect inside the terrain block next; symptoms
+    // persist -> H1 DEAD, corrupter is elsewhere (ACTIVE window / entity loop).
+    // Remove after verdict.
+    public static boolean IRIS_SHADOW_TERRAIN_ENABLED = false;
     private static final ICamera NON_CULLING_CAMERA = new NonCullingCamera();
     private final float halfPlaneLength;
     private final float renderDistanceMultiplier;
@@ -537,7 +546,8 @@ public class ShadowRenderer {
         // half-updated — the black streaks / missing chunks in the main pass.
         // Reset per shadow frame (upstream does the same).
         visibleBlockEntities = new ArrayList<>();
-        if (shouldRenderTerrain && rg != null && cameraEntity != null) {
+        // See IRIS_SHADOW_TERRAIN_ENABLED: diagnostic gate for issue #6.
+        if (IRIS_SHADOW_TERRAIN_ENABLED && shouldRenderTerrain && rg != null && cameraEntity != null) {
             // Frustum construction is kept inside the pass guard and wrapped on its own:
             // culling is an optimisation, not a correctness requirement, so a failure
             // here falls back to a frustum that accepts everything (terrain still reaches

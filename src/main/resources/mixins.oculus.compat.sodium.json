@@ -18,7 +18,6 @@
     "directional_shading.MixinSmoothLightPipeline",
     "options.MixinChunkRenderManager",
     "options.MixinOptionImpl",
-    "options.MixinSodiumGameOptionPages",
     "options.MixinSodiumGameOptions",
     "options.MixinSodiumOptionsGUI",
     "pbr_animation.MixinTextureAtlasSprite",

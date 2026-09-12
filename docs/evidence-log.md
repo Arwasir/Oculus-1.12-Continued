@@ -2464,3 +2464,35 @@ TRANSLUCENT в shadow-проход намеренно не включён: ка�
 - Новые benign-варнинги: парс block ID map (`furnace/redstone_torch has no
   property lit` — пак новее 1.12.2), sildurs menu elements (`Nether_Fog`,
   `Godrays_Quality`, `sunPathRotation` unresolvable). Не миксины, не GL.
+
+## 2026-09-12 — Nether-доказательство: мёртв именно block-light (lmcoord.x)
+
+### Факт (источник: скрины юзера, Sildurs, ад, сборка 19:12)
+
+- В аду sky-light = 0 по построению: ЕДИНСТВЕННЫЙ источник света террейна —
+  block-light (лава рядом). Террейн ЧЁРНЫЙ при светящейся лаве (emissive жив =
+  фрагмент жив), красный wash даёт только туман (цвет тумана пака, не свет).
+- Вывод: мёртв lightmap-координатный тракт ЦЕЛИКОМ (x и y), без конфаундов
+  солнца/теней/нормалей (в аду их нет). `verified 2026-09-12` как discriminating
+  test. Следствие: эксперимент `lmCoord=1` в sodium-вершиннике (запрошен с
+  09-11, нужен go-ahead) — точный билатерал: ад осветлится = фрагмент/deferred
+  живы, вина attribute-or-matrix; останется чёрным = свет умирает позже вершины.
+
+## 2026-09-12 — Краш Video Settings 19:13: options-mixin несовместим (FIX DEPLOYED)
+
+### Факт (источник: crash-2026-09-12_19.13.39-client.txt)
+
+- `GuiOptions → SodiumOptionsGUI.<init>:51 → NoClassDefFoundError:
+  SodiumGameOptionPages`, причина `MixinPreProcessorException: Attach error for
+  mixins.oculus.compat.sodium.json:options.MixinSodiumGameOptionPages →
+  IrisSodiumOptions::createMaxShadowDistanceSlider` → `ClassNotFoundException:
+  IrisSodiumOptions` (класс ЦЕЛ в жаре: 9255 байт, javap чист — падает attach,
+  не загрузка). Первое появление за всё время (58 репортов проверены) — раньше
+  Video Settings просто не открывали.
+- НЕ связано с `MixinGlStateManager` (последний коммит файла — базовый
+  `6ad8d57c6`; правка в workdir — копия другого агента, не моя; краш вообще
+  в другом файле).
+- ФИКС: `MixinSodiumGameOptionPages` убран из `mixins.oculus.compat.sodium.json`
+  (1 строка; цена — нет Iris-слайдеров в Sodium-GUI, шейдерпак-экран цел).
+  Re-enable — только после синхронизации с Relictium-GUI. Статус:
+  `built+deployed 19:32:57, unverified` (нужно: Video Settings открывается).
