@@ -2391,4 +2391,55 @@ TRANSLUCENT в shadow-проход намеренно не включён: ка�
   свап применяется, срез искать в другом месте; `MixinApplyError` с именем
   инъекции → править дескриптор, не возвращать 0.
 - Открыт `docs/questions-for-architect.md` (Q1–Q5 для другого агента: 1282-генератор,
-  солнце-под-землёй, вода-unifоrms, срез-вердикт, F3-скрин).
+солнце-под-землёй, вода-unifоrms, срез-вердикт, F3-скрин).
+
+## 2026-09-12 — Ответы архитектора: проверено, 3 коррекции, 1 подтверждение
+
+### Q4-step1 СНЯТ: `@Shadow` pitch/yaw существуют в деплойном жаре (javap-доказательство)
+
+- Архитектор предположил, что несуществующие `@Shadow lastCameraPitch/lastCameraYaw`
+  валят `MixinSodiumWorldRenderer` целиком. Проверка `javap -p` ДЕПЛОЙНОГО
+  `relictium-1.2.0.jar`: все 5 полей на месте (`lastCameraX/Y/Z/Pitch/Yaw`),
+  `updateChunks(Frustum,float,boolean,int,boolean)` и
+  `drawChunkLayer(BlockRenderLayer,double,double,double)` сигнатуры совпадают.
+- Реликт-ИСХОДНИК (`SodiumWorldRenderer:57`) показывает только X/Y/Z — исходник
+  СТАРЕЕ деплойного жара. Урок: для миксин-таргетов верить `javap` жара, не исходнику.
+- Следствие: `@Shadow` резолвится, миксин применяется (доказано и NPE-инъекцией),
+  require=1 — валидный эксперимент, вердикт за запуском. Правок не нужно.
+
+### Коррекция архитектора №1: FORKCLIP ПРИМЕНИЛСЯ (его вывод инвертирован)
+
+- Точные сеты варнингов (log-probe verbatim): terrain — 9 имён БЕЗ
+  `u_ModelViewProjectionMatrix` (значит юниформ ЕСТЬ в программе = используется =
+  FORKCLIP-строка совпала); water — 9 имён С `u_ModelViewProjectionMatrix`
+  (water-вершинник его не юзает, компилятор выкинул); shadow — 11 без u_MVP.
+- `[FORKCLIP] solid vertex clip replaced` ×17, `NOT FOUND` — 0.
+- Следствие: FORKCLIP жив на terrain и это ТО, что рисует террейн. НЕ снимать.
+  `verified 2026-09-12`.
+
+### depthtex2-порядок: механизм схлопывания неприменим к воде обоих паков
+
+- BSL `gbuffers_water.glsl`: `depthtex2` объявлен (:57), НЕ используется ни разу;
+  вода читает только `depthtex1` (:624, water-fog thickness). Complementary:
+  `depthtex2` только декларация (`lib/uniforms.glsl:80`), использований 0.
+- Порядок `beginHand(); beginTranslucents();` (`MixinRenderGlobal:30-41`,
+  комментарий про 1.2.7) подтверждён как цитировал архитектор, но глубина
+  `depthtex1` (opaque-only до translucent) при нём КОРРЕКТНА; коллапс depthtex1≡
+  depthtex2 на воду не действует (второй никто не читает). Перестановка
+  отложена (upstream-дивергенция реальна, но не причина воды). Вода → за Q1
+  (composite-flip портит colortex1/vl/refraction) — приоритет архитектора поддержан.
+
+### Q2-статика: конструкция shadowModelView == форк, расхождения нет
+
+- `MatrixUniforms:22-26`: `shadowModelView` = `createShadowModelView(...)` →
+  `ShadowMatrices.createModelViewMatrix` (тот же порядок/константы, что форк;
+  сверено через iris-ref). Конвенция world→shadow у обеих одинакова; гипотеза
+  «наша включает абсолютную трансляцию, а должна player-space» противоречит
+  рабочему форку с тем же кодом. Остаток-непроверено: ВХОДЫ celestial
+  (`getCelestialAngle` 1.12.2 vs 1.16 — заявлено одинаковым, не сверено) и аплоад
+  `sunPosition` форк-vs-наш. Матрицы не трогать.
+- Q1-процедура принята: пересечение drawBuffers∩сэмплеры по чётности флипа;
+  construction-time снапшоты (`CompositeRenderer:78,97,130`) статичны — генератор
+  «через кадр» согласуется и с consume-next-error от terrain-стороны
+  (318/153 vs 323/155), чистая composite-петля не доказана. Следующий шаг —
+  перечислить DRAWBUFFERS + colortex-refs по composite-проходам Complementary.
