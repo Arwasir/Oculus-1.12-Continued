@@ -2622,6 +2622,25 @@ TRANSLUCENT в shadow-проход намеренно не включён: ка�
   не рендерится вообще). Дешёвые тесты без сборки: (а) SHADOW_QUALITY=-1:
   засветилось = GetShadow убийца; (б) overworld-лава с шейдерами (NaN-тест).
 
+## 2026-09-13 — UNIVAL: read-only дамп значений uniform (задеплоен 01:23:34)
+
+### Мотивация (исчерпание статики)
+
+- Вся цепочка порта структурно чиста (VAO/врайтеры/биндинги/аплоадеры/GL-вызовы
+  проверены чтением), все значения sane-on-paper, экран чёрен. Остаток — только
+  runtime-значения в terrain-программе. LWJGL2 не умеет матричные геттеры, но
+  скаляр/векторные `glGetUniform{,i}` ЕСТЬ — ими и читаем. Код только читает
+  (программа забиндена, bound==self доказан), active unit не трогаем, всё в
+  try/catch, one-shot на программу. TEMPORARY, в списке уборки.
+- Читаем: skyColor/fogColor/cameraPosition (vec3), timeAngle/sunAngle/
+  nightVision/blindness/rainStrength (float), worldTime (int).
+- Kill-mapping (каждый исход убивает ветку): skyColor=(0,0,0) → miss аплоада;
+  timeAngle заморожен/не тот → celestial-фикс; cameraPosition=(0,0,0) → фикс
+  камерного uniform; worldTime=0 → WorldTimeUniforms; всё sane → математика
+  фрагмента оправдана, смотреть deferred/composite (Q1).
+- Статус: `built+deployed 01:23:34, unverified`. Протокол: рестарт → мир 30с →
+  лог, строки `[UNIVAL]`.
+
 ## 2026-09-13 — Настройки исчерпаны: охота сужена до двух подозреваемых
 
 ### Факты (источник: юзер перебрал опции пака — без эффекта)

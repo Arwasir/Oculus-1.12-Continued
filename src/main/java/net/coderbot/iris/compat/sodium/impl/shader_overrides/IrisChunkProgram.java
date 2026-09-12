@@ -43,6 +43,13 @@ public class IrisChunkProgram extends ChunkProgram {
     // setups (hundreds per frame vs a handful for translucent/shadow), so counter-gated
     // sampling NEVER hit translucent. First sighting per program bypasses the gate.
     private static final java.util.Set<String> loggedProgNames = new java.util.HashSet<>();
+    // TEMPORARY [UNIVAL] one-shot set (value readback, listed in cleanup). Read-only
+    // uniform VALUE dump per sodium program: ends all "what value is in GL" speculation
+    // (skyColor? timeAngle? cameraPosition? worldTime?) in a single run. Kill mapping:
+    // skyColor=(0,0,0) -> upload miss (fix uploader); timeAngle frozen/wrong ->
+    // celestial fix; cameraPosition=(0,0,0) -> camera uniform fix; all sane ->
+    // fragment math exonerated, look downstream (deferred/composite). Remove after verdict.
+    private static final java.util.Set<String> univalLoggedProgNames = new java.util.HashSet<>();
     private final ResourceLocation programName;
 
     @Nullable
@@ -244,6 +251,52 @@ public class IrisChunkProgram extends ChunkProgram {
             } catch (Throwable t) {
                 // Probes must never throw in hot paths (lesson 2026-09-05).
                 net.coderbot.iris.Probe.log("UNIVALS", "prog=" + programName + " unreadable:" + t);
+            }
+        }
+
+        // TEMPORARY [UNIVAL] read-only value dump (one-shot per program, see field comment).
+        // Uses only scalar/vector getters (LWJGL2 lacks matrix getters); program is bound
+        // here (bound==self proven), so locations resolve against the live program.
+        // Pure reads: no state mutated, active unit untouched, everything in try/catch.
+        if (univalLoggedProgNames.add(programName.toString())) {
+            try {
+                int boundNow = org.lwjgl.opengl.GL11.glGetInteger(org.lwjgl.opengl.GL20.GL_CURRENT_PROGRAM);
+                StringBuilder sb = new StringBuilder();
+                sb.append("prog=").append(programName);
+                String[] f3 = {"skyColor", "fogColor", "cameraPosition"};
+                for (String n : f3) {
+                    int loc = org.lwjgl.opengl.GL20.glGetUniformLocation(boundNow, n);
+                    if (loc < 0) {
+                        sb.append(' ').append(n).append("=NOLOC");
+                    } else {
+                        java.nio.FloatBuffer fb = org.lwjgl.BufferUtils.createFloatBuffer(3);
+                        org.lwjgl.opengl.GL20.glGetUniform(boundNow, loc, fb);
+                        sb.append(' ').append(n).append("=(").append(fb.get(0)).append(',')
+                                .append(fb.get(1)).append(',').append(fb.get(2)).append(')');
+                    }
+                }
+                String[] f1 = {"timeAngle", "sunAngle", "nightVision", "blindness", "rainStrength"};
+                for (String n : f1) {
+                    int loc = org.lwjgl.opengl.GL20.glGetUniformLocation(boundNow, n);
+                    if (loc < 0) {
+                        sb.append(' ').append(n).append("=NOLOC");
+                    } else {
+                        java.nio.FloatBuffer fb = org.lwjgl.BufferUtils.createFloatBuffer(1);
+                        org.lwjgl.opengl.GL20.glGetUniform(boundNow, loc, fb);
+                        sb.append(' ').append(n).append('=').append(fb.get(0));
+                    }
+                }
+                int locWT = org.lwjgl.opengl.GL20.glGetUniformLocation(boundNow, "worldTime");
+                if (locWT < 0) {
+                    sb.append(" worldTime=NOLOC");
+                } else {
+                    java.nio.IntBuffer ib = org.lwjgl.BufferUtils.createIntBuffer(1);
+                    org.lwjgl.opengl.GL20.glGetUniform(boundNow, locWT, ib);
+                    sb.append(" worldTime=").append(ib.get(0));
+                }
+                net.coderbot.iris.Probe.log("UNIVAL", sb.toString());
+            } catch (Throwable t) {
+                net.coderbot.iris.Probe.log("UNIVAL", "prog=" + programName + " unreadable:" + t);
             }
         }
     }
