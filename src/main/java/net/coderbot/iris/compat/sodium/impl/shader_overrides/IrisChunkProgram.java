@@ -275,7 +275,8 @@ public class IrisChunkProgram extends ChunkProgram {
                                 .append(fb.get(1)).append(',').append(fb.get(2)).append(')');
                     }
                 }
-                String[] f1 = {"timeAngle", "sunAngle", "nightVision", "blindness", "rainStrength"};
+                String[] f1 = {"timeAngle", "sunAngle", "nightVision", "blindness", "rainStrength",
+                        "darknessLightFactor", "darknessFactor"};
                 for (String n : f1) {
                     int loc = org.lwjgl.opengl.GL20.glGetUniformLocation(boundNow, n);
                     if (loc < 0) {

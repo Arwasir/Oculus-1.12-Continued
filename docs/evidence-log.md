@@ -2658,7 +2658,26 @@ TRANSLUCENT в shadow-проход намеренно не включён: ка�
 - Следующий кодовый шаг — по исходам: (1) → чиню карту/координаты + возвращаю
   террейн после H1; (2) → чиню аплоад uniform.
 
-## 2026-09-13 — TEXELVIEW VERDICT: тексель ЖИВ + FINALVIEW DEPLOYED 13:34:09
+## 2026-09-13 — FINALVIEW VERDICT: accumulator GRAY 0.48 + DARKNESS-READ DEPLOYED 13:46:47
+
+### Вердикт (источник: [READBACK] сессии 13:38, Unbound/Reimagined)
+
+- finalDiffuse (пост-sqrt, до хвоста) = 0.46-0.61 серый: Unbound 0.465/0.484,
+  Reimagined 0.48/0.61/0.50. НЕ ноль, НЕ пересвет. Аккумулятор СЛАБ (~0.5 вместо
+  расчётных ~2): lmCoord-форс даёт меньше, чем арифметика на бумаге (копать позже —
+  сейчас не это убивает).
+- Арифметика убийства: real = texel(~0.5, TEXELVIEW) × 0.48 + highlight, затем
+  `*= pow2(1-darknessLightFactor)`. Readback реального выхода = 0.0 EXACT.
+  Кандидаты: (A) darknessLightFactor=1 (×0); (B) lightHighlight=NaN (GGX 0/0 →
+  NaN в UNORM → 0). Других операций между нет (строки 648-652 прочитаны целиком).
+- NOTA: `darknessLightFactor` нигде не аплоадится (только extern-объявление) —
+  по коду должен быть 0 (безвреден). Если UNIVAL покажет 1 — ищем писателя;
+  если 0 — охота на NaN (GGX/normal).
+### Шаг (задеплоен 13:46:47, без смены поведения)
+
+- UNIVAL f1-список расширен: +darknessLightFactor, +darknessFactor (one-shot read
+  живого значения в terrain-программе). Протокол: рестарт → мир 30с → лог-probe
+  `[UNIVAL]` (FINALVIEW/forces всё ещё активны, картину не меняют для замера).
 
 ### Вердикт (источник: скриншоты юзера 13:28, Complementary + TEXELVIEW-билд)
 
