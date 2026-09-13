@@ -42,7 +42,21 @@ public class IrisChunkProgramOverrides {
     // TEMPORARY-DIAGNOSTIC 2026-09-13 (REVERT after verdict!): see createFragmentShader
     // GREENSTORE block. Splits "DoLighting math kills color" vs "FragData[0] never
     // reaches MAIN". BSL unaffected (different store string, logged NOT FOUND).
-    private static final boolean DEBUG_GREEN_STORE = true;
+    // VERDICT 2026-09-13 13:20 (screenshots): terrain GREEN => routing WORKS,
+    // `color` itself computes to 0. Routing/FBO/DRAWBUFFERS branch DEAD (Q1 for
+    // terrain closed). Superseded by TEXELVIEW below.
+    private static final boolean DEBUG_GREEN_STORE = false;
+
+    // TEMPORARY-DIAGNOSTIC 2026-09-13 (REVERT after verdict!): insert
+    // `gl_FragData[0] = vec4(color.rgb, 1.0); return;` BEFORE the DoLighting call,
+    // displaying the pre-light texel (textureAF x glColor). Splits texture-fetch
+    // vs light-math: LIT textures => texel path fine, kill inside DoLighting
+    // (next: view finalDiffuse); BLACK => texel itself black (textureAF/LOD,
+    // texCoord, atlas content on THIS pack's path — BSL uses the same transformer
+    // formula, so a black texel here means pack-specific sampling, not delivery).
+    // Anchor `DoLighting(color,` is unique to the call (definition is
+    // `void DoLighting(`); other packs without it log NOT FOUND (self-verifying).
+    private static final boolean DEBUG_TEXEL_VIEW = true;
 
     // REVERTED 2026-09-11 (was TEMPORARY experiment): the void-terrain premise is
     // dead — FORKCLIP+RED proved opaque renders WITH the discard active. Meanwhile
@@ -56,11 +70,11 @@ public class IrisChunkProgramOverrides {
     // MUST be extended on every behavior change (lesson 2026-09-08: lightmap fix was
     // indistinguishable from the previous build in-log).
     static {
-        Iris.logger.info("[BUILDSTAMP] forkclip={} solidred={}nodiscard={} lmmat=orig lmforce={} glcolor={} camerapos=live greenstore={}",
+        Iris.logger.info("[BUILDSTAMP] forkclip={} solidred={}nodiscard={} lmmat=orig lmforce={} glcolor={} camerapos=live greenstore={} texelview={}",
                 EXPERIMENT_FORK_CLIP, DEBUG_SOLID_RED, EXPERIMENT_NO_DISCARD,
                 net.coderbot.iris.pipeline.transform.SodiumTerrainTransformer.FORCE_LMCOORD_ONE,
                 net.coderbot.iris.pipeline.transform.SodiumTerrainTransformer.FORCE_GLCOLOR_ONE,
-                DEBUG_GREEN_STORE);
+                DEBUG_GREEN_STORE, DEBUG_TEXEL_VIEW);
     }
 
     private final EnumMap<IrisTerrainPass, ChunkProgram> programs = new EnumMap<>(IrisTerrainPass.class);
@@ -168,6 +182,17 @@ public class IrisChunkProgramOverrides {
         // never reaches MAIN (FBO/DRAWBUFFERS routing fault, color value irrelevant).
         // Contains-check + log line make it self-verifying (BSL's store is
         // `gl_FragData[0] = albedo;` => force inactive there, logged).
+        if (DEBUG_TEXEL_VIEW && pass == IrisTerrainPass.GBUFFER_SOLID) {
+            String target = "DoLighting(color, shadowMult, playerPos, viewPos, lViewPos,";
+            if (source.contains(target)) {
+                source = source.replace(target,
+                        "gl_FragData[0] = vec4(color.rgb, 1.0); return; DoLighting(color, shadowMult, playerPos, viewPos, lViewPos,");
+                Iris.logger.info("[TEXELVIEW] pre-light texel output inserted before DoLighting");
+            } else {
+                Iris.logger.info("[TEXELVIEW] DoLighting call NOT FOUND, experiment inactive for this shader");
+            }
+        }
+
         if (DEBUG_GREEN_STORE && pass == IrisTerrainPass.GBUFFER_SOLID) {
             String target = "gl_FragData[0] = color;";
             if (source.contains(target)) {
