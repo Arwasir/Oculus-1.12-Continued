@@ -2882,6 +2882,30 @@ TRANSLUCENT в shadow-проход намеренно не включён: ка�
 - Протокол: рестарт → `[UNIVAL] cameraPosition=(x,y,z)` + визуал (тени/VL/вода
   должны ожить разом — все ели из cameraPosition).
 
+## 2026-09-13 — NORMALVIEW DEPLOYED 17:50:17 (бисекция §1: normalM вместо store)
+
+- Мотивация: BSL светится => базовые атрибуты (включая LIGHT slot 3) текут =>
+  lmCoord-view избыточен. Открыт только расширенный блок 5-9, который BSL не
+  нужен, а Complementary без него гибнет (NdotLM=0 => день-чёрный по
+  mainLighting:591; ночью shadowTime->0 член гаснет сам => серое на lmforce).
+- `color.rgb *= finalDiffuse;` -> `gl_FragData[0] = vec4(normalM*0.5+0.5, 1.0);
+  return;` (normalM — значение, которым реально пользуется DoLighting;
+  file-scope varying, виден в точке якоря). Только GBUFFER_SOLID.
+- Kill: NORMAL-MAP COLORS => блок 5-9 ЖИВ (§1 DEAD, дальше хвост);
+  ЧЁРНЫЙ => normal=0 => блок МЁРТВ (свитч: дескриптор совпал побайтово,
+  defaultRequire=1 зарегистрирован => остаются порядок/врайтер).
+- Проверки к разбору архитектора (свои, сегодня): дескриптор
+  `createChunkRenderBackend(RenderDevice,SodiumGameOptions,ChunkVertexType)`
+  совпадает с @ModifyArg (Relictium source:315-317); lastCameraPitch/Yaw
+  СУЩЕСТВУЮТ в source (:58) и в жаре (javap) => §3.2(a) неверен, @Shadow не
+  трогать; FORKCLIP applied (лог replaced x17) => §4.1 неверен, не снимать;
+  порядок pipeline->флаг->setWorldAndLoadRenderers->initRenderer выверен
+  (PipelineManager:61-67); Relictium issues локально отсутствуют (шаблоны
+  пустые, CHANGELOG 0, TODO только PBR), но дерево грязное (чужие правки
+  4 файлов + логи) — не откатывать молча, спросить юзера.
+- Протокол шага 0 (см. agent-handoff план): рестарт → Complementary БЕЗ
+  переключений, ДНЁМ, 30с → `[DRAWPROG]` + `[FINALVIEW]` + скрин.
+
 ## 2026-09-13 — NIGHT-перечитка + DRAWPROG-зонд + бриф архитектору (DEPLOYED 15:40:19, основная секция; дубль заголовка на 2661 — LMCOORD-разбор, вердикт здесь)
 
 ### NIGHT как ключ (источник: юзер: «на скриншотах ночь»)

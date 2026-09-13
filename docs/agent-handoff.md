@@ -61,3 +61,69 @@ Kill: если чёрная зона осталась и её радиус по-
 
 Пробы `[SHADOW]`, `[MVVALS]`, `[SOLIDSTATE]`, `[BUILDSTAMP]`, `[SHADOWPROG]`,
 `[CHUNKLOC]` помечены TEMPORARY. Снести после подтверждения.
+
+## План 2026-09-13 вечер (по разбору architect-handoff-full.md + свои проверки)
+
+Deployed 17:50:17: NORMALVIEW (`normalM*0.5+0.5` вместо store, только
+GBUFFER_SOLID) + DRAWPROG (draw-time CURRENT_PROGRAM+FBO+VAO 1/300) + форсы
+lmforce/glcolor/camerapos-live. Остальное DEBUG_*=false.
+
+### Шаг 0 — один запуск, два ответа (БЕЗ переключения паков, ДНЁМ, Complementary)
+
+Протокол: рестарт → мир 30с → скрин + лог-probe `[DRAWPROG]`, `[FINALVIEW]`,
+`[BUILDSTAMP]`. Kill-матрица:
+- DRAWPROG drawn==16 + террейн NORMAL-MAP COLORS → расширенный блок ЖИВ (§1
+  архитектора DEAD; дальше хвост: darkness=регистр `() -> 0.0F` как у форка,
+  затем NaN/GGX).
+- DRAWPROG drawn==16 + террейн ЧЁРНЫЙ → normal=0 → расширенный блок МЁРТВ →
+  чинить свитч (дескриптор совпал, defaultRequire=1 зарегистрирован → остаются
+  порядок/врайтер, шаги §1.3–1.4).
+- DRAWPROG drawn==OTHER → опознать владельца по хендлу ([TERRAIN PROG] маппит
+  16=terrain/19=water), чинить бинд между begin и multidraw.
+- 先 BUILDSTAMP сверка ПЕРЕД трактовкой скрина (урок 14:27–14:38 stale).
+
+### Шаг 1 — что из архитектора принято / оспорено (не молча)
+
+- ПРИНЯТО: §1 как ведущая гипотеза (согласуется с BSL-контролем, ночью,
+  Fact D `NdotLM=0`); §2.2 перенести дамп за Overrides; §2.3 копии дампов в
+  сторону; §5.3 починить ридбек (ALT-эпохи); §5.5 кампания require=1 (наша же
+  линейка); §3.3 shadow-программа сущностей (после стабильного террейна);
+  §4.2 развести beginHand/beginTranslucents (статика, без проб); §5.2 конвенция
+  shadowModelView (статика); §5.4 whitePixel/availability как queued.
+- ОСПОРЕНО с доказательствами: §3.2(a) `@Shadow` pitch/yaw СУЩЕСТВУЮТ (source
+  SodiumWorldRenderer:58 + javap жара, 0 ошибок + свапы verified 18:13) —
+  НЕ удалять; §4.1 «FORKCLIP не применился» — лог `[FORKCLIP] replaced x17,
+  NOT FOUND 0`, таргет-строка есть в дампе vsh:448 — НЕ снимать; §2.1
+  «вставки перезаписываются» — наши вставки с `return`, premise неверен
+  (но house style «только замена store» принят).
+- Relictium issues: локально НЕТ (issue-шаблоны пустые, CHANGELOG 0 байт,
+  TODO только PBR-врайтеры; git log — ребренд/сборка). НО дерево грязное
+  (чужие правки MultidrawChunkRenderBackend/ChunkProgram/DefaultModelVertex-
+  Formats/ChunkRenderShaderBackend + логи) — перед следующей сборкой
+  relictium-ith уточнить у юзера, чей дебаг и что с ним делать (НЕ откатывать
+  молча).
+
+### Шаг 2 — дальше по вердикту шага 0
+
+1. Нормали живы → снять NORMALVIEW, зарегистрировать darkness 0.0F
+   (форк-стиль), снять glcolor-force → смотреть день. Затем lmforce снять →
+   смотреть. Затем H1 вернуть (только после (a)-невалидности: поля есть).
+2. Нормали мертвы → порядок (PipelineManager:61-67 reload-цепь уже выверена —
+   pipeline→флаг→setWorldAndLoadRenderers→initRenderer) → врайтер
+   XHFPModelVertexBufferWriterNio:80-139 (deferred-заполнение квадов).
+3. Затем по порядку архитектора 5→8 (вода, sun-convention, shadow-террейн
+   последним), 1282 — фоном.
+
+### 1.12 vs 1.16 для связки Sodium+Iris (зафиксировано)
+
+- Нет MatrixStack (чтение GL-стека), fixed-function матрица лайтмапа юнита 1
+  ((v+8)/256 при каждом дрове, EntityRenderer:852) → шов замены uniform'ом
+  (промах = ZERO, не identity); main-depth = renderbuffer (несэмплируемый →
+  своя depth-текстура); LWJGL2 (нет DSA/геттеров матриц, константы литералами).
+- Relictium: базовые форматы только HFP(20B)/SFP(32B) + MODEL_OFFSET; extra
+  (normal/tangent/midTex/blockId/midBlock) — только инъекцией под гейтом
+  `shouldUseExtendedVertexFormat` (3 точки: тип вершины, multidraw-биндинги,
+  oneshot) — главная 1.12-специфичная хрупкость; в современном Sodium таких
+  гейтов для Iris нет. `begin(pass)` делегирует как в модерне.
+- Пак ожидает OptiFine-эру fixed-function (gl_TextureMatrix и др.) — лоадер
+  эмулирует больше легаси-состояния, чем на 1.16+.
