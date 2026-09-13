@@ -2658,7 +2658,32 @@ TRANSLUCENT в shadow-проход намеренно не включён: ка�
 - Следующий кодовый шаг — по исходам: (1) → чиню карту/координаты + возвращаю
   террейн после H1; (2) → чиню аплоад uniform.
 
-## 2026-09-13 — DISCARD VERDICT: земли нет (второй рисовальщик DEAD) + CLEAN-BUILD 14:46:47
+## 2026-09-13 — DoLighting-vs-reference + API-seam: uniform SET полон, матрица под подозрением (LMCOORD-VIEW DEPLOYED 14:59:50)
+
+### Разбор по заказу юзера (источники: fork Transformer/Overrides/XHFP/Uniforms, modern SodiumTransformer/SodiumShader, vanilla EntityRenderer:852, наши Pipeline:141-148/CommonUniforms:50-130)
+
+- DoLighting ПАКА одинаков везде (математика не портирована — она пака). Разница
+  только во ВХОДАХ. Наш uniform SET для sodium-террейна полон vs форк:
+  screenBrightness/eyeBrightness/eyeBrightnessSmooth/rainStrength/wetness/
+  skyColor/fogColor/far/eyeAltitude/HardcodedCustom(rainFactor/eyeBrightnessM) —
+  всё wired. Не в сете дело.
+- API-шов 1.12.2: ванилла даёт (v+8)/256 через fixed-function TEXTURE-стек
+  (EntityRenderer.enableLightmap: scale 1/256 + translate 8 при КАЖДОМ дрове
+  террейна). Порт заменяет uniform'ом iris_LightmapTextureMatrix (наш upload
+  PER_FRAME; форк/модерн ONCE). Ловушка шва: промах аплоада = НУЛЕВАЯ матрица
+  (не identity!) — форк документирует тот же хазард (ProgramUniforms:60-76:
+  once-then-null, location-miss дропает без варна). Raw-атрибуты 0..240 шаг 16
+  (World:979/ChunkCache:92, SHORT UV1) + матрица — обе стороны согласны.
+- Остаток-подозреваемый за слабый аккумулятор (0.48 вместо яркого): матрица ZERO
+  в момент draw => lmCoord=(0,0) вопреки 240-форсу => block=0, ambient=0.
+### Эксперимент LMCOORD-VIEW (билатерал, задеплоен 14:59:50)
+
+- `color.rgb *= finalDiffuse;` -> `gl_FragData[0] = vec4(lmCoord, 0.0, 1.0);
+  return;` (живой varying из рисующей программы).
+- Kill: ЖЁЛТЫЙ (1,1) → матрица+форс живы, слабость на scene/shadow-стороне;
+  ЧЁРНЫЙ/КРАСНЫЙ (0,0)/(1,0) → lmCoord=0 → чинить upload матрицы (вероятно,
+  вернёт fullbright и перевернёт всю картину).
+- Дисциплина: игра закрыта при деплое; трактовка скрина только после BUILDSTAMP.
 
 ### Вердикт (источник: скрины 14:42, DISCARD-билд)
 

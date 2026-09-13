@@ -81,8 +81,23 @@ public class IrisChunkProgramOverrides {
     // из лога, потом трактовка скринов. OFF.
     private static final boolean DEBUG_DISCARD_ALL = false;
 
-    // OFF (superseded by DISCARD_ALL above).
-    private static final boolean DEBUG_FINAL_VIEW = false;
+    // TEMPORARY-DIAGNOSTIC 2026-09-13 (REVERT after verdict!): supersedes all color
+    // views. WHY: uniform SET verified complete vs fork (screenBrightness,
+    // eyeBrightness, rainStrength, skyColor, far, HardcodedCustom all wired;
+    // matrix registered PER_FRAME). Remaining structural suspect for the WEAK
+    // accumulator (0.48 gray instead of bright): iris_LightmapTextureMatrix = ZERO
+    // at draw (fork documents the hazard: unwritten mat4 stays 0, no identity
+    // fallback) => lmCoord=(0,0) despite the 240-force. This displays the live
+    // varying: `gl_FragData[0] = vec4(lmCoord, 0.0, 1.0); return;`
+    // YELLOW (1,1) => matrix+force live, lmCoord=1 (weakness is scene/shadow-side);
+    // BLACK/RED (0,0)/(1,0) => lmCoord=0 => matrix zero => FIX the upload (likely
+    // restores fullbright). Tests the exact 1.12.2 seam: vanilla feeds (v+8)/256
+    // via fixed-function texture stack (EntityRenderer.enableLightmap), the port
+    // must replace it with the uniform — a miss gives ZERO, not identity.
+    // Same proven mechanism, SOLID-only, self-verifying contains-check.
+    // NOTE (restart discipline): interpret screenshots ONLY after BUILDSTAMP check
+    // of the running session (lesson 14:27-14:38: stale builds mimic results).
+    private static final boolean DEBUG_FINAL_VIEW = true;
 
     // REVERTED 2026-09-11 (was TEMPORARY experiment): the void-terrain premise is
     // dead — FORKCLIP+RED proved opaque renders WITH the discard active. Meanwhile
@@ -223,8 +238,8 @@ public class IrisChunkProgramOverrides {
             String target = "color.rgb *= finalDiffuse;";
             if (source.contains(target)) {
                 source = source.replace(target,
-                        "gl_FragData[0] = vec4(1.0, 0.0, 1.0, 1.0); return;");
-                Iris.logger.info("[FINALVIEW] magenta marker output inserted");
+                        "gl_FragData[0] = vec4(lmCoord, 0.0, 1.0); return;");
+                Iris.logger.info("[FINALVIEW] lmCoord output inserted");
             } else {
                 Iris.logger.info("[FINALVIEW] finalDiffuse store NOT FOUND, experiment inactive for this shader");
             }
