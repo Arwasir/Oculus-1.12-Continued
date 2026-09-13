@@ -39,6 +39,11 @@ public class IrisChunkProgramOverrides {
     // stays unverified — real textures decide next (see evidence-log).
     private static final boolean DEBUG_SOLID_RED = false;
 
+    // TEMPORARY-DIAGNOSTIC 2026-09-13 (REVERT after verdict!): see createFragmentShader
+    // GREENSTORE block. Splits "DoLighting math kills color" vs "FragData[0] never
+    // reaches MAIN". BSL unaffected (different store string, logged NOT FOUND).
+    private static final boolean DEBUG_GREEN_STORE = true;
+
     // REVERTED 2026-09-11 (was TEMPORARY experiment): the void-terrain premise is
     // dead — FORKCLIP+RED proved opaque renders WITH the discard active. Meanwhile
     // the removed discard hurts: cutout foliage (leaves!) writes BLACK transparent
@@ -51,10 +56,11 @@ public class IrisChunkProgramOverrides {
     // MUST be extended on every behavior change (lesson 2026-09-08: lightmap fix was
     // indistinguishable from the previous build in-log).
     static {
-        Iris.logger.info("[BUILDSTAMP] forkclip={} solidred={}nodiscard={} lmmat=orig lmforce={} glcolor={} camerapos=live",
+        Iris.logger.info("[BUILDSTAMP] forkclip={} solidred={}nodiscard={} lmmat=orig lmforce={} glcolor={} camerapos=live greenstore={}",
                 EXPERIMENT_FORK_CLIP, DEBUG_SOLID_RED, EXPERIMENT_NO_DISCARD,
                 net.coderbot.iris.pipeline.transform.SodiumTerrainTransformer.FORCE_LMCOORD_ONE,
-                net.coderbot.iris.pipeline.transform.SodiumTerrainTransformer.FORCE_GLCOLOR_ONE);
+                net.coderbot.iris.pipeline.transform.SodiumTerrainTransformer.FORCE_GLCOLOR_ONE,
+                DEBUG_GREEN_STORE);
     }
 
     private final EnumMap<IrisTerrainPass, ChunkProgram> programs = new EnumMap<>(IrisTerrainPass.class);
@@ -149,6 +155,27 @@ public class IrisChunkProgramOverrides {
                 source = source.substring(0, mainIdx) + "void main() { gl_FragData[0] = vec4(1.0, 0.0, 0.0, 1.0); return;"
                         + source.substring(mainIdx + "void main() {".length());
                 Iris.logger.info("[DEBUGRED] solid terrain fragment short-circuited to red");
+            }
+        }
+
+        // TEMPORARY-DIAGNOSTIC 2026-09-13 (REVERT after verdict!): replace the final
+        // `gl_FragData[0] = color;` store with constant GREEN + return. The proven RED
+        // experiment short-circuited main() start (vertex->fragment varyings never ran);
+        // vertex forces (lm/glcolor) change nothing while BSL renders LIT through the
+        // same engine => the Complementary kill is EITHER inside DoLighting math OR in
+        // FragData[0]->MAIN routing. This splits them: GREEN on screen => routing works,
+        // `color` itself computes to 0 (bisect the math next); BLACK => FragData[0]
+        // never reaches MAIN (FBO/DRAWBUFFERS routing fault, color value irrelevant).
+        // Contains-check + log line make it self-verifying (BSL's store is
+        // `gl_FragData[0] = albedo;` => force inactive there, logged).
+        if (DEBUG_GREEN_STORE && pass == IrisTerrainPass.GBUFFER_SOLID) {
+            String target = "gl_FragData[0] = color;";
+            if (source.contains(target)) {
+                source = source.replace(target,
+                        "gl_FragData[0] = vec4(0.0, 1.0, 0.0, 1.0); return;");
+                Iris.logger.info("[GREENSTORE] final color store replaced with green");
+            } else {
+                Iris.logger.info("[GREENSTORE] target store NOT FOUND, experiment inactive for this shader");
             }
         }
 

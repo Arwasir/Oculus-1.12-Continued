@@ -2658,9 +2658,33 @@ TRANSLUCENT в shadow-проход намеренно не включён: ка�
 - Следующий кодовый шаг — по исходам: (1) → чиню карту/координаты + возвращаю
   террейн после H1; (2) → чиню аплоад uniform.
 
-## 2026-09-13 — glColor=0 главный подозреваемый (FORCE_GLCOLOR DEPLOYED 12:45:34)
+## 2026-09-13 — BSL светится, Complementary нет: kill внутри/после фрагмента (GREENSTORE DEPLOYED 13:11:57)
 
-### Цепочка (источник: 105.fsh:719 + 105.vsh:357,433-435 + MAIN-readback 23:31)
+### Факты (источник: [READBACK] сессии 12:47 + UNIVALS + BSL-source)
+
+- Один движок, одни форсы: BSL after-terrain MAIN=(0.54,0.48,0.43)/(0.60,0.37,0.22)
+  (земля!), Sildurs частичный, Complementary=0. Зонд валиден (BSL-контроль).
+- Вершинные выходы для обоих паков одинаковы (тот же трансформер): lmCoord=1,
+  glColor=1 (force), texCoord=iris_TexCoord*3.05e-5 (UNIVALS: modelScale=4.88e-4,
+  textureScale=3.05e-5 — кодировка сырых атрибутов, BSL доказывает корректность),
+  geometry на месте (DEPTHCOV frac до 0.9). Связка fragment.glColor=glColorRaw
+  (program/gbuffers_terrain.glsl:54,22) корректна — теория unlinked-varying DEAD.
+- spriteBounds-дегенерация при mc_midTexCoord=0 — безвредна (bounds симметричны
+  ±texCoord, clamp оставляет sampleUV нетронутым). DEAD.
+- mvLoc=-1 в первом UNIVALS — артефакт разных программ после переключений паков
+  (локации меняются: 11, -1, 2), не диагноз. Не преследовать.
+- glColor=0 как причина DEAD для Complementary: BSL доказывает доставку (те же
+  атрибуты/форсы), Complementary при белом glColor всё равно 0.
+### Эксперимент GREENSTORE (билатерал, механизм RED — доказанно достигает экрана)
+
+- `DEBUG_GREEN_STORE=true`: `gl_FragData[0] = color;` -> `vec4(0,1,0,1); return;`
+  (только GBUFFER_SOLID; BSL store `= albedo;` — мимо, логируется NOT FOUND).
+- Kill: ЗЕЛЁНЫЙ террейн → FragData[0]->MAIN маршрутизация жива, `color` сам
+  вычисляется в 0 (следующий шаг — бисекция математики DoLighting); ЧЁРНЫЙ →
+  FragData[0] не доходит до MAIN (вина FBO/DRAWBUFFERS, значение color
+  иррелевантно, вопрос Q1).
+
+## 2026-09-13 — glColor=0 подозреваемый (FORCE_GLCOLOR DEPLOYED 12:45:34, затем DEAD см. GREENSTORE выше)
 
 - `105.fsh:719 color.rgb *= glColor.rgb` идёт ДО DoLighting. `glColor <- glColorRaw
   <- iris_Color` атрибут (`105.vsh:433-435`, `vec4 glColor = vec4(1.0f)` 357).
