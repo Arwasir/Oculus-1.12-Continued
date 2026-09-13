@@ -62,18 +62,22 @@ public class IrisChunkProgramOverrides {
     // FINALVIEW below.
     private static final boolean DEBUG_TEXEL_VIEW = false;
 
-    // TEMPORARY-DIAGNOSTIC 2026-09-13 (REVERT after verdict!): supersedes darkness-
-    // view. WHY: 14:15-session proved the paradox — [TERRAIN PROG] binds OUR
-    // patched handle 16 for SOLID/CUTOUT/CUTOUT_MIPPED, no link errors, yet screen
-    // shows TEXTURED terrain and readback non-constant values, while program 16
-    // provably outputs a spatial CONSTANT. A constant program cannot paint texture.
-    // => either program 16 does not draw the visible terrain (second drawer:
-    // vanilla path? stale program? cutout fallback?), or colortex0 is overwritten
-    // post-terrain. MAGENTA is unmistakable (nothing in the scene is magenta):
-    // MAGENTA terrain => program 16 draws it (rethink the constant); TEXTURED stays
-    // => program 16 does NOT draw visible terrain => hunt the second drawer.
+    // TEMPORARY-DIAGNOSTIC 2026-09-13 (REVERT after verdict!): supersedes magenta.
+    // WHY (MAGENTA VERDICT 14:30-14:31, Unbound+Reimagined screenshots): NO magenta
+    // anywhere — terrain TEXTURED on both packs, beam pink-normal, torches/lava
+    // normal. Program 16 (bound per [TERRAIN PROG], linked clean, magenta-patched)
+    // does NOT paint the visible terrain. Second drawer CONFIRMED (existence).
+    // This test identifies whether it is INDEPENDENT: `void main() { discard;`
+    // kills ALL program-16 fragments incl. depth writes. VANISHING terrain (sky
+    // through terrain-shaped holes + DEPTHCOV frac->0) => program 16 was the only
+    // drawer (then the "textured" sightings need re-explaining); TEXTURED STAYS
+    // (with working occlusion) => second drawer paints AND writes depth itself
+    // (vanilla chunk path? stale program? — hunt it next via draw-time prog probe).
     // Same proven mechanism, SOLID-only, self-verifying contains-check.
-    private static final boolean DEBUG_FINAL_VIEW = true;
+    private static final boolean DEBUG_DISCARD_ALL = true;
+
+    // OFF (superseded by DISCARD_ALL above).
+    private static final boolean DEBUG_FINAL_VIEW = false;
 
     // REVERTED 2026-09-11 (was TEMPORARY experiment): the void-terrain premise is
     // dead — FORKCLIP+RED proved opaque renders WITH the discard active. Meanwhile
@@ -87,11 +91,11 @@ public class IrisChunkProgramOverrides {
     // MUST be extended on every behavior change (lesson 2026-09-08: lightmap fix was
     // indistinguishable from the previous build in-log).
     static {
-        Iris.logger.info("[BUILDSTAMP] forkclip={} solidred={}nodiscard={} lmmat=orig lmforce={} glcolor={} camerapos=live greenstore={} texelview={} finalview={}",
+        Iris.logger.info("[BUILDSTAMP] forkclip={} solidred={}nodiscard={} lmmat=orig lmforce={} glcolor={} camerapos=live greenstore={} texelview={} finalview={} discardall={}",
                 EXPERIMENT_FORK_CLIP, DEBUG_SOLID_RED, EXPERIMENT_NO_DISCARD,
                 net.coderbot.iris.pipeline.transform.SodiumTerrainTransformer.FORCE_LMCOORD_ONE,
                 net.coderbot.iris.pipeline.transform.SodiumTerrainTransformer.FORCE_GLCOLOR_ONE,
-                DEBUG_GREEN_STORE, DEBUG_TEXEL_VIEW, DEBUG_FINAL_VIEW);
+                DEBUG_GREEN_STORE, DEBUG_TEXEL_VIEW, DEBUG_FINAL_VIEW, DEBUG_DISCARD_ALL);
     }
 
     private final EnumMap<IrisTerrainPass, ChunkProgram> programs = new EnumMap<>(IrisTerrainPass.class);
@@ -199,6 +203,17 @@ public class IrisChunkProgramOverrides {
         // never reaches MAIN (FBO/DRAWBUFFERS routing fault, color value irrelevant).
         // Contains-check + log line make it self-verifying (BSL's store is
         // `gl_FragData[0] = albedo;` => force inactive there, logged).
+        if (DEBUG_DISCARD_ALL && pass == IrisTerrainPass.GBUFFER_SOLID) {
+            int mainIdx = source.indexOf("void main() {");
+            if (mainIdx >= 0) {
+                source = source.substring(0, mainIdx) + "void main() { discard;"
+                        + source.substring(mainIdx + "void main() {".length());
+                Iris.logger.info("[DISCARDALL] solid terrain fragment discards everything");
+            } else {
+                Iris.logger.info("[DISCARDALL] main NOT FOUND, experiment inactive for this shader");
+            }
+        }
+
         if (DEBUG_FINAL_VIEW && pass == IrisTerrainPass.GBUFFER_SOLID) {
             String target = "color.rgb *= finalDiffuse;";
             if (source.contains(target)) {
