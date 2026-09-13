@@ -2658,7 +2658,7 @@ TRANSLUCENT в shadow-проход намеренно не включён: ка�
 - Следующий кодовый шаг — по исходам: (1) → чиню карту/координаты + возвращаю
   террейн после H1; (2) → чиню аплоад uniform.
 
-## 2026-09-13 — DoLighting-vs-reference + API-seam: uniform SET полон, матрица под подозрением (LMCOORD-VIEW DEPLOYED 14:59:50)
+## 2026-09-13 — NIGHT-перечитка + DRAWPROG-зонд + бриф архитектору (DEPLOYED 15:40:19)
 
 ### Разбор по заказу юзера (источники: fork Transformer/Overrides/XHFP/Uniforms, modern SodiumTransformer/SodiumShader, vanilla EntityRenderer:852, наши Pipeline:141-148/CommonUniforms:50-130)
 
@@ -2881,3 +2881,39 @@ TRANSLUCENT в shadow-проход намеренно не включён: ка�
   обычных координатах нерелевантно; вернуть вместе с lifecycle-фиксом).
 - Протокол: рестарт → `[UNIVAL] cameraPosition=(x,y,z)` + визуал (тени/VL/вода
   должны ожить разом — все ели из cameraPosition).
+
+## 2026-09-13 — NIGHT-перечитка + DRAWPROG-зонд + бриф архитектору (DEPLOYED 15:40:19, основная секция; дубль заголовка на 2661 — LMCOORD-разбор, вердикт здесь)
+
+### NIGHT как ключ (источник: юзер: «на скриншотах ночь»)
+
+- Все «текстурные серые» кадры — НОЧЬ + lmforce-fullbright: это ОЖИДАЕМЫЙ вид
+  (форсированный блочный свет ночью), не парадокс и не второй рисовальщик.
+  Чёрные кадры — день. Убийца зависит от времени суток (sunVisibility2 →
+  shadowTime → GetShadow по H1-пустой карте + хвост) — зафиксировано в Q6
+  (`docs/questions-for-architect.md`).
+- LMCOORD-VIEW (жёлтый) на экране не появился при verified-сессии (рестарт 15:09
+  > деплой 14:59:50, BUILDSTAMP с finalview=true, inserted 4x, 0 NOT FOUND):
+  экран текстурный, ридбек серый 0.45-0.55. Константа не видна => разводка
+  bind→draw под подозрением (DSA-расcинхрон? порядок в
+  `MixinChunkRenderShaderBackend:172-204`?).
+- Ридбек-зонд ВЕРИФИЦИРОВАН: `[TERRAIN FB] attachedTex==colortex0Main`
+  (drawFb 318 tex 80==80; второй набор 323/81=ALT — вероятно TRANSLUCENT-конец
+  того же хука; ping-pong MAIN/ALT при смене пака: эпохи 80/81→65/66).
+  Дампы = PRE-Overrides (vsh:448 оригинальный клип, vsh:155 форс 240 есть).
+### DRAWPROG-зонд (задеплоен 15:40:19)
+
+- `MixinMultidrawChunkRenderBackend`: @Inject в Relictium
+  `MultidrawChunkRenderBackend.render(CommandList,ChunkRenderListIterator,
+  ChunkCameraContext)` (сигнатура от iris-ref), HEAD, remap=false; лог
+  CURRENT_PROGRAM+DRAW_FBO+VAO 1/300 (`[DRAWPROG]`). Relictium сам программ не
+  биндит в render (только `begin:93-123`).
+- Kill: drawn==16 → программа 16 правда рисует (пересмотреть константу);
+  drawn==OTHER → опознать владельца (stale-пак? sodium-default? shadow?).
+- Протокол: рестарт → мир (Complementary, БЕЗ переключения паков!) → 30с ДНЁМ →
+  лог-probe `[DRAWPROG]` + скрин.
+### Бриф архитектору
+
+- `docs/questions-for-architect.md` дописан: Q6 — контекст, проверенное
+  (файлы+строки), 4 открытых вопроса (разводка bind→draw; NOLOC-флипы;
+  0.48-neutral/ping-pong MAIN/ALT; ночь-vs-день + GetShadow по пустой карте),
+  подсказки где смотрел. Читать вместе с evidence-log за 13.09.

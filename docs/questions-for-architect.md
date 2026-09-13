@@ -96,3 +96,78 @@ require=1 задеплоен 17:35:55. Реликт-источник свере�
 картинку не ломает напрямую (FINAL всегда 0); reload-race `DEAD` снят как
 преждевременный; NPE шторм убит init-ом (0 с 16:40); краш 15:46 убит
 делегат-фиксом (`MixinMatrix4f` мёртв, не регистрировать).
+
+## Q6 (2026-09-13, сессия constant-vs-textured): что не могу найти/проверить
+
+### Контекст одной строкой
+
+Complementary-террейн: тексель жив (TEXELVIEW), аккумулятор серый ~0.48
+(FINALVIEW-ридбек), хвост `*= pow2(1-darkness)` + `+= highlight` доводит до 0.
+Чистый билд = чёрный днём. Форсы: lmforce(240)+glcolor(white)+camerapos-live.
+`[TERRAIN PROG]` 30/30: SOLID/CUTOUT/CUTOUT_MIPPED → handle 16, линк чист.
+Константные патчи (green/magenta/darkness/lmCoord-view) в лог вшиваются
+(`inserted`), но экран показывает текстуру. DISCARD-ALL убрал террейн полностью
+=> программа 16 единственный рисовальщик. Парадокс: константа не видна.
+
+### Что проверено (файлы+строки, не повторять)
+
+- Дампы `patched_shaders/105_*` = PRE-Overrides (пост-трансформер): vsh:448
+  оригинальный клип (форк-клип применяется позже строковой заменой в
+  `IrisChunkProgramOverrides.createVertexShader:89-98`), vsh:155 форс 240,
+  fsh:650 `color.rgb *= finalDiffuse`, fsh:777 store, fsh:379 skyColor-цепь,
+  fsh:652 darkness-хвост. Проверено чтением 15:11-дампа (mtime 15:11:47).
+- Единственный создатель terrain-программ:
+  `IrisChunkProgramOverrides.createShader:274-325`, кэш `programs` по
+  `IrisTerrainPass`; `getProgramOverride:333-356` маппит SOLID/CUTOUT/
+  CUTOUT_MIPPED→GBUFFER_SOLID. Второго пути сборки нет (grep
+  `getTerrainFragmentShaderSource` — только Overrides:131,194).
+- Ридбек-зонд читает ПРАВИЛЬНУЮ текстуру: `[TERRAIN FB] attachedTex==
+  colortex0Main` (15:11:01 drawFb=318 tex 80==80; 15:11:50 65==65), err=0,
+  drawBuf0=GL_COLOR_ATTACHMENT0, viewport полный, colorMask все true.
+- Uniform SET террейна полон vs форк (наш `SodiumTerrainPipeline:141-148`,
+  `CommonUniforms:50-130`): screenBrightness/eyeBrightness(ivec2)/Smooth/rain/
+  wetness/skyColor/fogColor/far/eyeAltitude/HardcodedCustom + матрица PER_FRAME
+  (`BuiltinReplacementUniforms:28-36`). Сырые атрибуты 0..240 SHORT (mc-source:
+  World:979 `<<20|<<4`, EntityRenderer:852 матрица (v+8)/256).
+- Пак не гардит darkness (`mainLighting.glsl:574` голый вызов); форк хардкодит
+  `() -> 0.0F` (`ProgramBuilder:1084-1087`); наш `externallyManagedUniform`
+  лишь кладёт имя в мапу (`ProgramUniforms:380-384`), никто не аплоадит.
+- Relictium multidraw: `MultidrawChunkRenderBackend.render:371-417` bind'а
+  программы НЕ делает (bind только в `ChunkRenderShaderBackend.begin:93-123`).
+
+### Что НЕ могу найти (нужна помощь)
+
+1. **Кто рисует текстуру, если программа 16 выводит константу?** Разводка
+   bind(16)→multidraw чиста на бумаге. Подозрение: DSA bind-then-operate
+   оставляет FBO/texture bound (известный рассинхрон), либо порядок
+   begin-bind vs backend-select в `MixinChunkRenderShaderBackend:172-204`
+   (наш HEAD-хук ставит activeProgram=override, тело backend'а биндит).
+   Залит DRAWPROG-зонд (deployed 15:40:19,
+   `MixinMultidrawChunkRenderBackend`: draw-time CURRENT_PROGRAM+FBO+VAO 1/300)
+   — смотри его первым делом.
+2. **UNIVAL NOLOC-флипы**: skyColor live→NOLOC между сессиями при том же паке
+   (`IrisChunkProgram:261-301`, one-shot per NAME — имя общее на пересборки
+   паков!). Не трактовать NOLOC без привязки к хендлу.
+3. **0.48-neutral**: что даёт ровно нейтрально-серый центр при любом времени
+   суток? Не сходится ни с одной веткой DoLighting (все цветные). Может, это
+   CLEAR-цвет/предыдущий кадр ping-pong MAIN/ALT (в [TERRAIN FB] видны эпохи с
+   ALT attached: drawFb 323/62)? Проверь flip-семантику `renderTargets.get(0)`
+   (getMainTexture vs getAltTexture: кто current для composite vs readback?).
+4. **Ночь vs день**: все «текстурные» скрины — ночь + lmforce-fullbright
+   (ожидаемо серые!), чёрные — день. Убийца зависит от времени суток:
+   кандидаты sunVisibility2→shadowTime→GetShadow по H1-пустой карте (entities-
+   only) + хвост. Проверь что сэмплит GetShadow при пустой карте (clear value?)
+   и чему равен shadowMult днём при lmforce.
+
+### Подсказки где смотрел (чтобы не дублировать)
+
+- `105_gbuffers_terrain_sodium.fsh:514-653` DoLighting целиком (lightmapXM,
+  591 `shadowMult *= max(NdotLM*shadowTime)`, 638 scene, 648-652 хвост);
+  `program/gbuffers_terrain.glsl:54` (`glColor=glColorRaw`), `:22` varying;
+  BSL-контроль (`BSL_v8.4.01/program/gbuffers_terrain.glsl:138,476`) — BSL
+  светится тем же движком.
+- UNIVALS: modelScale=4.88e-4, textureScale=3.05e-5 (константы кодировки,
+  BSL доказывает корректность); cameraPosition был (0,0,0) через трекер,
+  переведён на live-риды (`CameraUniforms`, deployed 02:02:58).
+- H1 gate `ShadowRenderer.IRIS_SHADOW_TERRAIN_ENABLED=false` активен (тени
+  террейна выключены диагностически); F3 Shadow Terrain (unavailable).
