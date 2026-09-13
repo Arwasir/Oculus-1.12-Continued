@@ -2658,7 +2658,23 @@ TRANSLUCENT в shadow-проход намеренно не включён: ка�
 - Следующий кодовый шаг — по исходам: (1) → чиню карту/координаты + возвращаю
   террейн после H1; (2) → чиню аплоад uniform.
 
-## 2026-09-13 — GREENSTORE VERDICT: GREEN (routing DEAD, kill в математике) + TEXELVIEW DEPLOYED 13:24:08
+## 2026-09-13 — TEXELVIEW VERDICT: тексель ЖИВ + FINALVIEW DEPLOYED 13:34:09
+
+### Вердикт (источник: скриншоты юзера 13:28, Complementary + TEXELVIEW-билд)
+
+- Террейн ТЕКСТУРНЫЙ, плоский (без затенения): земля, полосы dirt, факелы,
+  стекло/луч маяка. Тексель (textureAF × glColor) жив, варьирующие живы.
+- Sildurs чёрный — ОЖИДАЕМО: якоря `DoLighting(color,` в нём нет, форc
+  не применился (в логе `[TEXELVIEW] ... NOT FOUND`), его чернота — исходный
+  баг без изменений. Тот же метод добьёт его после Complementary.
+### Эксперимент FINALVIEW (билатерал, задеплоен 13:34:09)
+
+- `color.rgb *= finalDiffuse;` -> `gl_FragData[0] = vec4(finalDiffuse, 1.0);
+  return;` (только GBUFFER_SOLID, self-verifying).
+- Kill: ЯРКИЙ аккумулятор → вина в хвосте (единственный убийца там —
+  `*= pow2(1.0 - darknessLightFactor)` при darknessLightFactor=1 → чинить uniform,
+  не форсить); ЧЁРНЫЙ → вина выше (blockLighting/sceneLighting/minLighting/
+  directionShade — следующий шаг просмотр blockLighting).
 
 ### Вердикт (источник: скриншоты юзера 13:20, Complementary)
 
