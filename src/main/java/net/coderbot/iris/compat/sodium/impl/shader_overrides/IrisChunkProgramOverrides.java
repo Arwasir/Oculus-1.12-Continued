@@ -62,17 +62,16 @@ public class IrisChunkProgramOverrides {
     // FINALVIEW below.
     private static final boolean DEBUG_TEXEL_VIEW = false;
 
-    // TEMPORARY-DIAGNOSTIC 2026-09-13 (REVERT after verdict!): supersedes FINALVIEW.
-    // WHY (lesson 13:49): UNIVAL location queries are ambiguous across pack
-    // switches/rebuilds (same program NAME, different compiled bodies — skyColor
-    // NOLOC in a program whose source uses it proves the queried handle was NOT
-    // the drawn program). This instead visualizes the suspect INSIDE the drawn
-    // program: replaces `color.rgb *= finalDiffuse;` with
-    // `gl_FragData[0] = vec4(vec3(pow2(1.0 - darknessLightFactor)), 1.0); return;`
-    // (the exact killer expression from line 652). WHITE terrain => darkness=0
-    // (innocent => hunt NaN in lightHighlight/GGX next); BLACK => darkness=1 =>
-    // find the uploader (nothing in our source uploads it — leak from another
-    // program's uniforms? stale GL state? then force-register 0.0 like the fork).
+    // TEMPORARY-DIAGNOSTIC 2026-09-13 (REVERT after verdict!): supersedes darkness-
+    // view. WHY: 14:15-session proved the paradox — [TERRAIN PROG] binds OUR
+    // patched handle 16 for SOLID/CUTOUT/CUTOUT_MIPPED, no link errors, yet screen
+    // shows TEXTURED terrain and readback non-constant values, while program 16
+    // provably outputs a spatial CONSTANT. A constant program cannot paint texture.
+    // => either program 16 does not draw the visible terrain (second drawer:
+    // vanilla path? stale program? cutout fallback?), or colortex0 is overwritten
+    // post-terrain. MAGENTA is unmistakable (nothing in the scene is magenta):
+    // MAGENTA terrain => program 16 draws it (rethink the constant); TEXTURED stays
+    // => program 16 does NOT draw visible terrain => hunt the second drawer.
     // Same proven mechanism, SOLID-only, self-verifying contains-check.
     private static final boolean DEBUG_FINAL_VIEW = true;
 
@@ -204,8 +203,8 @@ public class IrisChunkProgramOverrides {
             String target = "color.rgb *= finalDiffuse;";
             if (source.contains(target)) {
                 source = source.replace(target,
-                        "gl_FragData[0] = vec4(vec3(pow2(1.0 - darknessLightFactor)), 1.0); return;");
-                Iris.logger.info("[FINALVIEW] darkness expression output inserted");
+                        "gl_FragData[0] = vec4(1.0, 0.0, 1.0, 1.0); return;");
+                Iris.logger.info("[FINALVIEW] magenta marker output inserted");
             } else {
                 Iris.logger.info("[FINALVIEW] finalDiffuse store NOT FOUND, experiment inactive for this shader");
             }
