@@ -62,15 +62,18 @@ public class IrisChunkProgramOverrides {
     // FINALVIEW below.
     private static final boolean DEBUG_TEXEL_VIEW = false;
 
-    // TEMPORARY-DIAGNOSTIC 2026-09-13 (REVERT after verdict!): replace
-    // `color.rgb *= finalDiffuse;` with `gl_FragData[0] = vec4(finalDiffuse, 1.0);
-    // return;` — displays the computed light accumulator. Splits accumulator vs
-    // tail: BRIGHT finalDiffuse => kill in the tail (lightHighlight += is harmless,
-    // so it would be `*= pow2(1.0 - darknessLightFactor)` with darknessLightFactor=1
-    // => then fix that uniform instead of forcing); BLACK => kill above
-    // (blockLighting/sceneLighting/minLighting/directionShade — next: view
-    // blockLighting). Same proven mechanism, same SOLID-only scope, self-verifying
-    // contains-check.
+    // TEMPORARY-DIAGNOSTIC 2026-09-13 (REVERT after verdict!): supersedes FINALVIEW.
+    // WHY (lesson 13:49): UNIVAL location queries are ambiguous across pack
+    // switches/rebuilds (same program NAME, different compiled bodies — skyColor
+    // NOLOC in a program whose source uses it proves the queried handle was NOT
+    // the drawn program). This instead visualizes the suspect INSIDE the drawn
+    // program: replaces `color.rgb *= finalDiffuse;` with
+    // `gl_FragData[0] = vec4(vec3(pow2(1.0 - darknessLightFactor)), 1.0); return;`
+    // (the exact killer expression from line 652). WHITE terrain => darkness=0
+    // (innocent => hunt NaN in lightHighlight/GGX next); BLACK => darkness=1 =>
+    // find the uploader (nothing in our source uploads it — leak from another
+    // program's uniforms? stale GL state? then force-register 0.0 like the fork).
+    // Same proven mechanism, SOLID-only, self-verifying contains-check.
     private static final boolean DEBUG_FINAL_VIEW = true;
 
     // REVERTED 2026-09-11 (was TEMPORARY experiment): the void-terrain premise is
@@ -201,8 +204,8 @@ public class IrisChunkProgramOverrides {
             String target = "color.rgb *= finalDiffuse;";
             if (source.contains(target)) {
                 source = source.replace(target,
-                        "gl_FragData[0] = vec4(finalDiffuse, 1.0); return;");
-                Iris.logger.info("[FINALVIEW] finalDiffuse output inserted");
+                        "gl_FragData[0] = vec4(vec3(pow2(1.0 - darknessLightFactor)), 1.0); return;");
+                Iris.logger.info("[FINALVIEW] darkness expression output inserted");
             } else {
                 Iris.logger.info("[FINALVIEW] finalDiffuse store NOT FOUND, experiment inactive for this shader");
             }

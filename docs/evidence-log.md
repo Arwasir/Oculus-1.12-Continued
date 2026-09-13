@@ -2658,7 +2658,29 @@ TRANSLUCENT в shadow-проход намеренно не включён: ка�
 - Следующий кодовый шаг — по исходам: (1) → чиню карту/координаты + возвращаю
   террейн после H1; (2) → чиню аплоад uniform.
 
-## 2026-09-13 — FINALVIEW VERDICT: accumulator GRAY 0.48 + DARKNESS-READ DEPLOYED 13:46:47
+## 2026-09-13 — darkness: пак не гардит, форк хардкодит 0, наш холдер молчит (DARKNESS-VIEW DEPLOYED 14:05:58)
+
+### Ответ на вопрос юзера (источники: mainLighting.glsl:574, fork ProgramBuilder:1084-1087, наш ProgramUniforms:380-384)
+
+- Complementary НЕ гардит: `color.rgb *= pow2(1.0 - darknessLightFactor);`
+  (lib/lighting/mainLighting.glsl:574) — один голый вызов, без #ifdef. Пак
+  полагается на лоадер.
+- OptiFine 1.12.2: uniform'а не знает (концепт 1.19+, Вардена нет) → никогда не
+  аплоадит → GL default 0.0 → `pow2(1-0)=1` → no-op. «Игнорирование» = дефолт GL.
+- Форк (net.oculus): то же ЯВНО — `case darknessFactor/darknessLightFactor:
+  uniforms.addFloat(name, () -> 0.0F)` (ProgramBuilder:1084-1087) + expression-
+  путь `return 0.0` (CustomUniformExpressionManager:1390-1392).
+- Наш порт: `externallyManagedUniform` лишь кладёт имя в `externalUniformNames`
+  (ProgramUniforms:380-384) — НИКТО не аплоадит (grep подтверждает: только
+  объявление). По статике должен быть GL-default 0 = безвреден. Если в кадре 1 —
+  пишет кто-то вне холдера (алиасинг локаций? stale? — искать после вердикта).
+### Эксперимент DARKNESS-VIEW (билатерал, задеплоен 14:05:58)
+
+- `color.rgb *= finalDiffuse;` -> `gl_FragData[0] =
+  vec4(vec3(pow2(1.0 - darknessLightFactor)), 1.0); return;` — значение из
+  РИСУЮЩЕЙ программы, без location-запросов (урок NOLOC-сессии 13:49).
+- Kill: БЕЛЫЙ террейн → darkness=0, невиновен → охота на NaN (GGX/highlight);
+  ЧЁРНЫЙ → darkness=1 → ищу писателя, затем штатный фикс `() -> 0.0F` как у форка.
 
 ### Вердикт (источник: [READBACK] сессии 13:38, Unbound/Reimagined)
 
