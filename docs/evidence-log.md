@@ -2658,6 +2658,30 @@ TRANSLUCENT в shadow-проход намеренно не включён: ка�
 - Следующий кодовый шаг — по исходам: (1) → чиню карту/координаты + возвращаю
   террейн после H1; (2) → чиню аплоад uniform.
 
+## 2026-09-13 — glColor=0 главный подозреваемый (FORCE_GLCOLOR DEPLOYED 12:45:34)
+
+### Цепочка (источник: 105.fsh:719 + 105.vsh:357,433-435 + MAIN-readback 23:31)
+
+- `105.fsh:719 color.rgb *= glColor.rgb` идёт ДО DoLighting. `glColor <- glColorRaw
+  <- iris_Color` атрибут (`105.vsh:433-435`, `vec4 glColor = vec4(1.0f)` 357).
+- При lmforce математика света ярко-положительна (lightmapXM≈27 × blocklightCol),
+  но MAIN=0. Нулевой glColor — единственная одноточечная причина, совместная с
+  обоими фактами. Нулём даёт либо незадействованный/незаписанный атрибут (GL отдаёт
+  0), либо несовпадение writer/VAO-офсета в нашем XHFP (STRIDE 44).
+- По архивам: биндинги COLOR=1 с обеих сторон, UNSIGNED_BYTE x4 normalized —
+  mismatch НЕТ (iris-ref). Значит если вина подтвердится — дело в нашем
+  writer/VAO, не в точке биндинга. BSL светится (скрин 2) — либо BSL не ест
+  glColor, либо... эксперимент рассудит независимо от этого.
+### Эксперимент (билатерал)
+
+- `SodiumTerrainTransformer.FORCE_GLCOLOR_ONE=true`: `gl_Color->iris_Color`,
+  затем все reference-expressions `iris_Color -> vec4(1,1,1,1)` (только чтения;
+  декларация атрибута и `glColor*` варьирующие пака не тронуты).
+- `[BUILDSTAMP]` расширен: `glcolor={} camerapos=live` (урок: camerapos-билд был
+  неразличим в логе — больше так не делать).
+- Kill: светло → доставка iris_Color=0 (чинить writer/VAO, снимать force);
+  темно → glColor невиновен (следующие: darknessLightFactor, composite).
+
 ## 2026-09-13 — UNIVAL-вердикт: cameraPosition=(0,0,0), остальное sane (FIX DEPLOYED)
 
 ### Факт (источник: [UNIVAL] сессии 01:28, terrain)
