@@ -73,8 +73,13 @@ public class IrisChunkProgramOverrides {
     // drawer (then the "textured" sightings need re-explaining); TEXTURED STAYS
     // (with working occlusion) => second drawer paints AND writes depth itself
     // (vanilla chunk path? stale program? — hunt it next via draw-time prog probe).
-    // Same proven mechanism, SOLID-only, self-verifying contains-check.
-    private static final boolean DEBUG_DISCARD_ALL = true;
+    // VERDICT 2026-09-13 14:42 (screenshots): ЗЕМЛИ НЕТ — небо, облака, парящие
+    // факелы/мобы, розовый луч, хотбар. Программа 16 — ЕДИНСТВЕННЫЙ рисовальщик
+    // террейна. Второй рисовальщик DEAD как гипотеза. Все «текстурные» наблюдения
+    // под константными патчами — stale-билды (игра не перезапускалась: маджента
+    // 14:27 не могла не показаться, если бы билд бежал). УРОК: сначала BUILDSTAMP
+    // из лога, потом трактовка скринов. OFF.
+    private static final boolean DEBUG_DISCARD_ALL = false;
 
     // OFF (superseded by DISCARD_ALL above).
     private static final boolean DEBUG_FINAL_VIEW = false;
