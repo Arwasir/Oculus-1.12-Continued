@@ -59,7 +59,14 @@ public abstract class MixinMultidrawChunkRenderBackend extends ChunkRenderShader
     @Unique
     private static int irisDrawProgCounter = 0;
 
-    @Inject(method = "render(Lme/jellysquid/mods/sodium/client/gl/device/CommandList;Lme/jellysquid/mods/sodium/client/render/chunk/ChunkRenderListIterator;Lme/jellysquid/mods/sodium/client/render/chunk/ChunkCameraContext;)V",
+    // Descriptor verified 2026-09-13 via javap on relictium-1.2.0.jar (NOT source!):
+    // render(CommandList, render.chunk.lists.ChunkRenderListIterator,
+    // render.chunk.ChunkCameraContext). A wrong package here (render.chunk.*)
+    // fails the whole mixin with CriticalInjectionException AND poisons the
+    // class (NoClassDefFoundError on first use -> crash 16:06:29). Lesson:
+    // mixin target descriptors come from javap on the DEPLOYED jar, never from
+    // source trees (they drift: cf. @Shadow pitch/yaw case).
+    @Inject(method = "render(Lme/jellysquid/mods/sodium/client/gl/device/CommandList;Lme/jellysquid/mods/sodium/client/render/chunk/lists/ChunkRenderListIterator;Lme/jellysquid/mods/sodium/client/render/chunk/ChunkCameraContext;)V",
             at = @At("HEAD"), remap = false)
     private void iris$logDrawProgram(Object commandList, Object renders, Object camera, CallbackInfo ci) {
         if ((irisDrawProgCounter++ % 300) == 0) {

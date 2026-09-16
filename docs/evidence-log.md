@@ -2906,7 +2906,27 @@ TRANSLUCENT в shadow-проход намеренно не включён: ка�
 - Протокол шага 0 (см. agent-handoff план): рестарт → Complementary БЕЗ
   переключений, ДНЁМ, 30с → `[DRAWPROG]` + `[FINALVIEW]` + скрин.
 
-## 2026-09-13 — NIGHT-перечитка + DRAWPROG-зонд + бриф архитектору (DEPLOYED 15:40:19, основная секция; дубль заголовка на 2661 — LMCOORD-разбор, вердикт здесь)
+## 2026-09-16 — DRAWPROG-краш 16:06:29: дескриптор из сорса ≠ jar (FIX DEPLOYED 21:49)
+
+### Факт (источник: log-probe сессии 16:05 + javap relictium-1.2.0.jar)
+
+- `Critical injection failure: iris$logDrawProgram could not find targets
+  render(.../gl/device/CommandList;.../render/chunk/ChunkRenderListIterator;...)`
+  → затем `NoClassDefFoundError: MultidrawChunkRenderBackend` → краш-репорт
+  16:06:29. Упавший миксин отравил класс (первое использование после failed
+  apply = NoClassDefFoundError). Сессия мертва целиком (ни BUILDSTAMP, ни
+  TERRAIN PROG, ни SHADOW — только SHADOWCFG из другого конфига).
+- Причина: в дескрипторе пропущен пакет `.lists`:
+  real = `render/chunk/lists/ChunkRenderListIterator`
+  (javap deployed-jar; сорс iris-ref дал имя без пакета — я угадал неверно).
+- УРОК-ПРОЦЕСС (второй случай после @Shadow pitch/yaw): дескрипторы миксин-
+  целей — ТОЛЬКО из javap DEPLOYED jar, никогда из сорс-деревьев (дрейфуют!).
+  Зафиксировано комментом в миксине.
+### Фикс (задеплоен 21:49:22)
+
+- Дескриптор исправлен на `.../render/chunk/lists/ChunkRenderListIterator;`.
+- Протокол: рестарт → мир (Complementary, день, без переключений) → 30с →
+  лог-probe `[DRAWPROG]` + скрин. Отсутствие `Mixin apply failed` = зонд встал.
 
 ### NIGHT как ключ (источник: юзер: «на скриншотах ночь»)
 
