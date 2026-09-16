@@ -2906,6 +2906,25 @@ TRANSLUCENT в shadow-проход намеренно не включён: ка�
 - Протокол шага 0 (см. agent-handoff план): рестарт → Complementary БЕЗ
   переключений, ДНЁМ, 30с → `[DRAWPROG]` + `[FINALVIEW]` + скрин.
 
+## 2026-09-16 — DRAWPROG-краш 22:32: handler-сигнатура Object ≠ descriptor (FIX DEPLOYED 22:40:21)
+
+### Факт (источник: log-probe сессии 22:32)
+
+- `Invalid descriptor on ...iris$logDrawProgram... Expected
+  (L...CommandList;...lists/ChunkRenderListIterator;...ChunkCameraContext;... )V
+  but found (LObject;...)V` → MixinApplyError → то же отравление класса →
+  NoClassDefFoundError → краш (NPE getSkyColorBody в репорте — вторичен, мир
+  рендерился в битом состоянии). Сессия мертва до BUILDSTAMP (ни один зонд).
+- УРОК: при ЯВНОМ method-дескрипторе Mixin 0.8.7 валидирует СИГНАТУРУ ХЕНДЛЕРА
+  против него (Object-расширение НЕ прокатывает — в отличие от match-by-name,
+  где сужение допустимо). Зафиксировано комментом в миксине.
+### Фикс (задеплоен 22:40:21)
+
+- Хендлер на реальных типах (`CommandList`, `lists.ChunkRenderListIterator`,
+  `ChunkCameraContext`, raw generic ok) + импорты.
+- Протокол: рестарт → мир (Complementary, день, без переключений) → 30с →
+  лог-probe: отсутствие `Mixin apply failed` + `[DRAWPROG]` + скрин.
+
 ## 2026-09-16 — DRAWPROG-краш 16:06:29: дескриптор из сорса ≠ jar (FIX DEPLOYED 21:49)
 
 ### Факт (источник: log-probe сессии 16:05 + javap relictium-1.2.0.jar)

@@ -1,9 +1,12 @@
 package net.coderbot.iris.compat.sodium.mixin.vertex_format;
 
 import me.jellysquid.mods.sodium.client.gl.attribute.GlVertexAttributeBinding;
+import me.jellysquid.mods.sodium.client.gl.device.CommandList;
 import me.jellysquid.mods.sodium.client.model.vertex.type.ChunkVertexType;
+import me.jellysquid.mods.sodium.client.render.chunk.ChunkCameraContext;
 import me.jellysquid.mods.sodium.client.render.chunk.backends.multidraw.MultidrawChunkRenderBackend;
 import me.jellysquid.mods.sodium.client.render.chunk.backends.multidraw.MultidrawGraphicsState;
+import me.jellysquid.mods.sodium.client.render.chunk.lists.ChunkRenderListIterator;
 import me.jellysquid.mods.sodium.client.render.chunk.shader.ChunkRenderShaderBackend;
 import net.coderbot.iris.block_rendering.BlockRenderingSettings;
 import net.coderbot.iris.compat.sodium.impl.IrisChunkShaderBindingPoints;
@@ -66,9 +69,13 @@ public abstract class MixinMultidrawChunkRenderBackend extends ChunkRenderShader
     // class (NoClassDefFoundError on first use -> crash 16:06:29). Lesson:
     // mixin target descriptors come from javap on the DEPLOYED jar, never from
     // source trees (they drift: cf. @Shadow pitch/yaw case).
+    // 2026-09-16 fix: with an EXPLICIT method descriptor, Mixin 0.8.7 ALSO
+    // validates the HANDLER signature against it — Object params fail with
+    // "Invalid descriptor ... Expected (L...CommandList;...)V but found
+    // (LObject;...)V" -> same crash (22:32). Handler MUST use the real types.
     @Inject(method = "render(Lme/jellysquid/mods/sodium/client/gl/device/CommandList;Lme/jellysquid/mods/sodium/client/render/chunk/lists/ChunkRenderListIterator;Lme/jellysquid/mods/sodium/client/render/chunk/ChunkCameraContext;)V",
             at = @At("HEAD"), remap = false)
-    private void iris$logDrawProgram(Object commandList, Object renders, Object camera, CallbackInfo ci) {
+    private void iris$logDrawProgram(CommandList commandList, ChunkRenderListIterator renders, ChunkCameraContext camera, CallbackInfo ci) {
         if ((irisDrawProgCounter++ % 300) == 0) {
             try {
                 int prog = org.lwjgl.opengl.GL11.glGetInteger(org.lwjgl.opengl.GL20.GL_CURRENT_PROGRAM);
