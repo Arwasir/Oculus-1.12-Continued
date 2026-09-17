@@ -2906,7 +2906,24 @@ TRANSLUCENT в shadow-проход намеренно не включён: ка�
 - Протокол шага 0 (см. agent-handoff план): рестарт → Complementary БЕЗ
   переключений, ДНЁМ, 30с → `[DRAWPROG]` + `[FINALVIEW]` + скрин.
 
-## 2026-09-16 — DRAWPROG-краш 22:32: handler-сигнатура Object ≠ descriptor (FIX DEPLOYED 22:40:21)
+## 2026-09-16 — Вылет 22:32 разобран: NPE-каскад, НЕ первопричина (FIX VERIFIED 22:49)
+
+### Факт (источники: crash-2026-09-16_22.32.53-client.txt + mc-source World.java)
+
+- Стек: `World.getSkyColorBody:1487 <- WorldProvider.getSkyColor:463 <-
+  EntityRenderer:1723/1273/1259/1062`. Точный NPE: null camera entity
+  (`entityIn.posX`, гарда на параметр нет; mc-source: метод начинается ~1624,
+  дрейф номеров снапшота!). Чисто ванильные фреймы, Mixin-метаданных нет.
+- Это КАСКАД вылета 22:32 (отравленный DRAWPROB-дескриптор → NoClassDefFoundError
+  chunk-бэкенда → полусобранный рендер → кадр с null renderViewEntity → NPE).
+  Не первопричина, отдельного фикса не требует.
+### Верификация фикса (сессия 22:49:41-22:53:01, билд 22:40:21)
+
+- 0 mixin-ошибок, 0 крашей, чистый выход (`Stopping!`). Пак один (Unbound).
+- `[DRAWPROG] draw prog=16 fb=319` ×26 константа — зонд встал, рисует 16.
+- `[TERRAIN PROG]` 30 штатно (16 terrain / 19 water), FORKCLIP replaced,
+  FINALVIEW normalM inserted. `[TERRAIN FB]/[READBACK] err=0/glErr=0`.
+- Следующий шаг — вердикт normalM (экран vs normal-цвета) + §1 (extended switch).
 
 ### Факт (источник: log-probe сессии 22:32)
 
@@ -2918,12 +2935,7 @@ TRANSLUCENT в shadow-проход намеренно не включён: ка�
 - УРОК: при ЯВНОМ method-дескрипторе Mixin 0.8.7 валидирует СИГНАТУРУ ХЕНДЛЕРА
   против него (Object-расширение НЕ прокатывает — в отличие от match-by-name,
   где сужение допустимо). Зафиксировано комментом в миксине.
-### Фикс (задеплоен 22:40:21)
-
-- Хендлер на реальных типах (`CommandList`, `lists.ChunkRenderListIterator`,
-  `ChunkCameraContext`, raw generic ok) + импорты.
-- Протокол: рестарт → мир (Complementary, день, без переключений) → 30с →
-  лог-probe: отсутствие `Mixin apply failed` + `[DRAWPROG]` + скрин.
+## 2026-09-16 — DRAWPROG-краш 22:32: handler-сигнатура Object ≠ descriptor (FIX DEPLOYED 22:40:21, разбор см. выше)
 
 ## 2026-09-16 — DRAWPROG-краш 16:06:29: дескриптор из сорса ≠ jar (FIX DEPLOYED 21:49)
 
