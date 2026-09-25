@@ -47,6 +47,10 @@ public class MixinGlStateManager {
         // their alpha the moment the crosshair touched a block, and why the sun quad showed a
         // hard rectangular seam against the sky. Enabling still sets the flags, so the world pass
         // keeps its samplers; the disable side is what produced the mid-frame regressions.
+        // Restored 2026-09-25: an uncommitted workdir edit had resurrected the flag-clearing
+        // (plus a dead overlay branch — OVERLAY==LIGHTMAP==1, unreachable) and weakened
+        // require to 0, bringing the hover-alpha bug back. This is the fix; do not re-add
+        // clearing on the disable path.
         //
         // The injection itself is kept (rather than deleting the mixin) so the `require = 1`
         // contract still proves the target resolves in production; only the state change is gone.

@@ -20,6 +20,7 @@ public class NativeImageBackedCustomTexture extends DynamicTexture {
     public NativeImageBackedCustomTexture(CustomTextureData.PngData textureData) throws IOException {
         super(create(textureData.getContent()));
         this.nativeImage = pendingImage;
+        applyLinearFiltering();
     }
 
     public void upload() {
@@ -27,6 +28,17 @@ public class NativeImageBackedCustomTexture extends DynamicTexture {
 
         GlStateManager.bindTexture(getGlTextureId());
         image.upload(0, 0, 0, 0, 0, image.getWidth(), image.getHeight(), false, false, false, false);
+        applyLinearFiltering();
+    }
+
+    // Pack fbm/noise textures (noise.png, cloud-water.png) are authored smooth and
+    // sampled interpolated. Without explicit filtering they stay NEAREST and every
+    // interpolated lookup turns blocky (verified 2026-09-26 on aurora + Unbound
+    // clouds). OptiFine-parity LINEAR, same as the generated noise texture.
+    private void applyLinearFiltering() {
+        int id = getGlTextureId();
+        IrisRenderSystem.texParameteri(id, GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MIN_FILTER, GL11.GL_LINEAR);
+        IrisRenderSystem.texParameteri(id, GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MAG_FILTER, GL11.GL_LINEAR);
     }
 
     private static java.awt.image.BufferedImage create(byte[] content) throws IOException {

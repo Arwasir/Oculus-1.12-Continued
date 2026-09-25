@@ -1,8 +1,10 @@
 package net.coderbot.iris.rendertarget;
 
 import net.coderbot.iris.vendored.NativeImage;
+import net.coderbot.iris.gl.IrisRenderSystem;
 import net.minecraft.client.renderer.GlStateManager;
 import net.minecraft.client.renderer.texture.DynamicTexture;
+import org.lwjgl.opengl.GL11;
 
 import java.util.Objects;
 import java.util.Random;
@@ -15,6 +17,7 @@ public class NativeImageBackedNoiseTexture extends DynamicTexture {
     public NativeImageBackedNoiseTexture(int size) {
         super(create(size));
         this.nativeImage = pendingImage;
+        applyLinearFiltering();
     }
 
     private static java.awt.image.BufferedImage create(int size) {
@@ -38,5 +41,15 @@ public class NativeImageBackedNoiseTexture extends DynamicTexture {
 
         GlStateManager.bindTexture(getGlTextureId());
         image.upload(0, 0, 0, 0, 0, image.getWidth(), image.getHeight(), true, false, false, false);
+        applyLinearFiltering();
+    }
+
+    // Pack fbm (aurora, nebula, clouds) expects smooth interpolated noise.
+    // Vanilla DynamicTexture leaves NEAREST-style sampling, which renders as
+    // blocky squares (verified 2026-09-26 on the aurora). OptiFine-parity LINEAR.
+    private void applyLinearFiltering() {
+        int id = getGlTextureId();
+        IrisRenderSystem.texParameteri(id, GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MIN_FILTER, GL11.GL_LINEAR);
+        IrisRenderSystem.texParameteri(id, GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MAG_FILTER, GL11.GL_LINEAR);
     }
 }

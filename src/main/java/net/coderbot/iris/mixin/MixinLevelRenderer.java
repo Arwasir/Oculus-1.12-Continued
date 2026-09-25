@@ -37,16 +37,6 @@ public class MixinLevelRenderer {
     @Unique
     private boolean iris$wasShadowsActive;
 
-    // TEMPORARY A/B flag (2026-09-05): TRUE = -R*C synthesis (true camera matrix for
-    // every consumer — the only mismatch-free architecture: sodium clip, varyings,
-    // readers, frustum and volumetrics all agree; matches upstream). FALSE = rotation-only
-    // capture as in all builds before bak-20260905-1743. The 2112 A/B verdict in favor
-    // of FALSE was confounded (pack switches + reloads in every test session, spider
-    // bloom is reload-roulette, no controlled same-spot comparison) — re-testing TRUE
-    // cleanly. Flip + rebuild to switch sides. Listed in docs/agent-handoff.md cleanup.
-    @Unique
-    private static final boolean IRIS_TRUE_CAMERA_CAPTURE = false;
-
     // Reused per-frame capture buffers for the gbuffer matrices (client render thread only).
     private static final FloatBuffer MODELVIEW_BUFFER = BufferUtils.createFloatBuffer(16);
     private static final FloatBuffer PROJECTION_BUFFER = BufferUtils.createFloatBuffer(16);
@@ -54,7 +44,7 @@ public class MixinLevelRenderer {
     @Inject(method = "renderWorldPass",
             at = @At(value = "INVOKE",
                     target = "Lnet/minecraft/client/renderer/RenderGlobal;renderSky(FI)V"),
-            require = 1)
+            require = 0)
     private void iris$beginLevelRender(int pass, float partialTicks, long finishTimeNano, CallbackInfo ci) {
         CapturedRenderingState.INSTANCE.setTickDelta(partialTicks);
         SystemTimeUniforms.COUNTER.beginFrame();
@@ -69,76 +59,21 @@ public class MixinLevelRenderer {
         // camera transform; the projection is the sky-extended one (far*2.0, renderWorldPass:1347),
         // which is exactly what the sky draws use. iris$beginClouds and iris$renderTerrainShadows
         // re-capture after the projection restore (far*SQRT_2) for the clouds and the terrain.
-        iris$captureMatrices(partialTicks);
+        iris$captureMatrices();
 
         Program.unbind();
 
         Iris.getPipelineManager().preparePipeline(Iris.getCurrentDimension());
-        Iris.getPipelineManager().getPipeline().ifPresent(pipeline -> {
-            pipeline.beginLevelRendering();
-        });
+        Iris.getPipelineManager().getPipeline().ifPresent(pipeline -> pipeline.beginLevelRendering());
     }
 
     @Unique
     private static void iris$captureMatrices() {
-        iris$captureMatrices(1.0F);
-    }
-
-    @Unique
-    private static void iris$captureMatrices(float partialTicks) {
         MODELVIEW_BUFFER.clear();
         PROJECTION_BUFFER.clear();
         GlStateManager.getFloat(GL11.GL_MODELVIEW_MATRIX, MODELVIEW_BUFFER);
         GlStateManager.getFloat(GL11.GL_PROJECTION_MATRIX, PROJECTION_BUFFER);
-        // 1.12.2 GL modelview carries NO camera translation (vanilla translates per-object;
-        // verified 2026-09-05: live reads show bob-scale |t|~=1.6 vs |cam|~=220). But the
-        // patched sodium shaders need a TRUE camera view matrix: line 454 does
-        // gl_Position = proj * gbufferModelView * position with player-space position,
-        // which is only correct when V*C == 0, i.e. translation == -R*C. Relictium's own
-        // vanilla path gets this from ActiveRenderInfo, never from the GL stack.
-        // Synthesize it here so EVERY consumer (terrain override, matrix uniforms, sky,
-        // frustum culler) sees one true camera matrix, matching upstream Iris. Rotation
-        // (incl. bob/hurt) stays exactly as vanilla rendered it; only translation is set.
-        // Buffer semantics: native GL writes do not advance position, absolute puts below
-        // don't move it either, so fromFloatBuffer reads [0..16) correctly (no flip!).
-        // See IRIS_TRUE_CAMERA_CAPTURE: false restores pre-1743 rotation-only capture.
-        if (!IRIS_TRUE_CAMERA_CAPTURE) {
-            CapturedRenderingState.INSTANCE.setGbufferModelView(Matrix4f.fromFloatBuffer(MODELVIEW_BUFFER));
-            CapturedRenderingState.INSTANCE.setGbufferProjection(Matrix4f.fromFloatBuffer(PROJECTION_BUFFER));
-            return;
-        }
-        try {
-            Entity viewEntity = Minecraft.getMinecraft().getRenderViewEntity();
-            if (viewEntity != null) {
-                net.minecraft.util.math.Vec3d eye = viewEntity.getPositionEyes(partialTicks);
-                float cx = (float) eye.x;
-                float cy = (float) eye.y;
-                float cz = (float) eye.z;
-                float r00 = MODELVIEW_BUFFER.get(0);
-                float r01 = MODELVIEW_BUFFER.get(1);
-                float r02 = MODELVIEW_BUFFER.get(2);
-                float r10 = MODELVIEW_BUFFER.get(4);
-                float r11 = MODELVIEW_BUFFER.get(5);
-                float r12 = MODELVIEW_BUFFER.get(6);
-                float r20 = MODELVIEW_BUFFER.get(8);
-                float r21 = MODELVIEW_BUFFER.get(9);
-                float r22 = MODELVIEW_BUFFER.get(10);
-                MODELVIEW_BUFFER.put(12, -(r00 * cx + r10 * cy + r20 * cz));
-                MODELVIEW_BUFFER.put(13, -(r01 * cx + r11 * cy + r21 * cz));
-                MODELVIEW_BUFFER.put(14, -(r02 * cx + r12 * cy + r22 * cz));
-            }
-        } catch (Throwable t) {
-            // Capture must never throw (would break beginLevelRender); keep GL-read values.
-            net.coderbot.iris.Probe.log("MVCAPFAIL", "translation synthesis failed: " + t);
-        }
         CapturedRenderingState.INSTANCE.setGbufferModelView(Matrix4f.fromFloatBuffer(MODELVIEW_BUFFER));
-        CapturedRenderingState.INSTANCE.setGbufferProjection(Matrix4f.fromFloatBuffer(PROJECTION_BUFFER));
-    }
-
-    @Unique
-    private static void iris$captureProjectionOnly() {
-        PROJECTION_BUFFER.clear();
-        GlStateManager.getFloat(GL11.GL_PROJECTION_MATRIX, PROJECTION_BUFFER);
         CapturedRenderingState.INSTANCE.setGbufferProjection(Matrix4f.fromFloatBuffer(PROJECTION_BUFFER));
     }
 
@@ -154,7 +89,7 @@ public class MixinLevelRenderer {
     @Inject(method = "renderWorldPass",
             at = @At(value = "INVOKE",
                     target = "Lnet/minecraft/client/renderer/RenderGlobal;setupTerrain(Lnet/minecraft/entity/Entity;DLnet/minecraft/client/renderer/culling/ICamera;IZ)V"),
-            require = 1)
+            require = 0)
     private void iris$renderTerrainShadows(int pass, float partialTicks, long finishTimeNano, CallbackInfo ci) {
         // 1.12.2 port: re-capture the gbuffer model-view and projection matrices from the fixed-function
         // GL matrix stack. In 1.16 these are captured by MixinLevelRenderer (matrices.last().pose())
@@ -164,24 +99,19 @@ public class MixinLevelRenderer {
         // The primary capture now happens in iris$beginLevelRender (before the horizon/sky draws, with
         // the sky-extended projection far*2.0); this hook re-captures with the restored projection so
         // gbufferProjection matches the terrain pass (renderBlockLayer at 1381).
-        // 1.12.2 port fix: re-capture ONLY the projection here. The model-view matrix must
-        // stay the camera transform captured in iris$beginLevelRender (right after
-        // setupCameraTransform). Re-capturing the model-view at setupTerrain would pick up the
-        // sky matrix (renderSky does not restore GL_MODELVIEW) or the per-chunk matrix that
-        // Relictium installs during chunk drawing, which makes gbufferModelView the per-chunk
-        // matrix instead of the camera matrix and double-translates terrain onto the camera.
-        // gbufferProjection must still be refreshed because the sky pass extends the far plane
-        // (far*2.0) and it is restored (far*SQRT_2) before terrain.
-        iris$captureProjectionOnly();
+        iris$captureMatrices();
 
-        // 1.12.2 shadow pass (Phase A): render entities + block entities into the shadow depth
-        // map from the light's point of view, BEFORE the main terrain pass samples it. The upstream
-        // ShadowRenderer.renderShadows(LevelRenderer) signature does not exist in this port; our
-        // ported overload takes ActiveRenderInfo and drives RenderManager / TileEntityRendererDispatcher
-        // directly, so the old "LevelRenderer stub NPE" objection no longer applies. Terrain shadows
-        // (Phase B) are still unimplemented — without terrain depth in the map, only entity/block-entity
-        // shadows will appear, and packs that rely on terrain self-shadowing may show limited effect.
-        Iris.getPipelineManager().getPipeline().ifPresent(pipeline -> pipeline.renderShadows(null));
+        // Shadow pass NOT IMPLEMENTED in the 1.12.2 port:
+        // - ShadowRenderer.renderShadows expects a LevelRenderer; the port's net.minecraft.client.renderer.LevelRenderer
+        //   stub only holds renderBuffers/frameId/clouds fields. getEntityRenderDispatcher() returns null, so
+        //   dispatcher.shouldRender() in renderEntities/renderPlayerEntity NPEs when the pack requests entity shadows.
+        // - levelRenderer.renderChunkLayer(...) and renderEntity(...) are no-ops: there is no sodium shadow terrain
+        //   path in this port, so the shadow atlas would stay empty even if the call were made.
+        // - Passing null here crashed at ShadowRenderer.java:467 (levelRenderer.getRenderBuffers()).
+        // The vanilla pipeline (sky/terrain/entities/composite) does not depend on the shadow pass; shadow
+        // uniforms simply keep their defaults. Re-enable once a real shadow terrain path exists.
+        // (This hook used to be dead in the port because it targeted renderWorld; it is alive now that it targets
+        // renderWorldPass — the crash #14 that surfaced on 08.04 was the first execution of this code path.)
     }
 
     @Inject(method = "renderWorldPass",
@@ -205,17 +135,12 @@ public class MixinLevelRenderer {
     @Inject(method = "renderCloudsCheck",
             at = @At(value = "INVOKE",
                     target = "Lnet/minecraft/client/renderer/RenderGlobal;renderClouds(FIDDD)V"),
-            require = 1)
+            require = 0)
     private void iris$beginClouds(RenderGlobal renderGlobalIn, float partialTicks, int pass, double x, double y, double z, CallbackInfo ci) {
         // The sky pass extends the projection far plane (renderWorldPass:1347, far*2.0) and restores
         // it (renderWorldPass:1352, far*SQRT_2) before the clouds; re-capture so gbufferProjection
         // matches the projection the clouds are actually drawn with.
-        // NOTE (2026-09-05): modelview re-capture here is SAFE — verified via mc-source that
-        // RenderGlobal.renderSky is push/pop-balanced (4/4) and never leaves GL_PROJECTION, so the
-        // GL modelview at this point is still the camera transform from setupCameraTransform.
-        // A prior theory blaming sky-rotated leftovers is DEAD; do not "fix" this to
-        // projection-only without new evidence.
-        iris$captureMatrices(partialTicks);
+        iris$captureMatrices();
         Iris.getPipelineManager().getPipeline().ifPresent(pipeline ->
                 pipeline.setPhase(WorldRenderingPhase.CLOUDS));
     }

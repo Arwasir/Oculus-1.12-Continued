@@ -281,23 +281,17 @@ public class IrisRenderSystem {
 
     public static void disableBufferBlend(int buffer) {
         //// RenderSystem.assertThread(RenderSystem::isOnRenderThreadOrInit);
-        if (supportsBufferBlending()) {
-            GL30.glDisablei(GL11.GL_BLEND, buffer);
-        }
+        GL30.glDisablei(GL11.GL_BLEND, buffer);
     }
 
     public static void enableBufferBlend(int buffer) {
         //// RenderSystem.assertThread(RenderSystem::isOnRenderThreadOrInit);
-        if (supportsBufferBlending()) {
-            GL30.glEnablei(GL11.GL_BLEND, buffer);
-        }
+        GL30.glEnablei(GL11.GL_BLEND, buffer);
     }
 
     public static void blendFuncSeparatei(int buffer, int srcRGB, int dstRGB, int srcAlpha, int dstAlpha) {
         //// RenderSystem.assertThread(RenderSystem::isOnRenderThreadOrInit);
-        if (supportsBufferBlending()) {
-            GL40.glBlendFuncSeparatei(buffer, srcRGB, dstRGB, srcAlpha, dstAlpha);
-        }
+        GL40.glBlendFuncSeparatei(buffer, srcRGB, dstRGB, srcAlpha, dstAlpha);
     }
 
     public static void bindTextureToUnit(int unit, int texture) {

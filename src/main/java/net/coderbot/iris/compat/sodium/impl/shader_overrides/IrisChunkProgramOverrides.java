@@ -26,95 +26,22 @@ import java.util.Optional;
 public class IrisChunkProgramOverrides {
     private static final ShaderConstants EMPTY_CONSTANTS = ShaderConstants.builder().build();
 
-    // PERMANENT (verdict 2026-09-10, ex-TEMPORARY): route SOLID clip through
-    // Relictium's own u_ModelViewProjectionMatrix. The V-chain alternative
-    // (proj * gbufferModelView * pair) double-counts the camera for our
+    // PERMANENT (verdict 2026-09-10, ex-TEMPORARY; restored 2026-09-25, re-restored
+    // 2026-09-26 after the block vanished from the workdir a second time): route
+    // SOLID clip through Relictium's own u_ModelViewProjectionMatrix. The V-chain
+    // alternative (proj * gbufferModelView * pair) double-counts the camera for our
     // player-relative vertices; the fork formula is vanilla-proven every frame.
+    // WITHOUT this block the vertex falls back to the V-chain form proven unusable
+    // at runtime 2026-09-06 (total clip, zero fragments). DO NOT REMOVE.
     private static final boolean EXPERIMENT_FORK_CLIP = true;
 
-    // TEMPORARY DEBUG (transparent-terrain hunt, 2026-09-06; REVERT after verdict!):
-    // Reverted 2026-09-08 (2nd time): RED re-run PROVED color transport live
-    // (vivid red reaches screen, graded to pink/white by distance) but the
-    // short-circuit bypasses atlas sampling AND lighting, so real-albedo state
-    // stays unverified — real textures decide next (see evidence-log).
-    private static final boolean DEBUG_SOLID_RED = false;
-
-    // TEMPORARY-DIAGNOSTIC 2026-09-13 (REVERT after verdict!): see createFragmentShader
-    // GREENSTORE block. Splits "DoLighting math kills color" vs "FragData[0] never
-    // reaches MAIN". BSL unaffected (different store string, logged NOT FOUND).
-    // VERDICT 2026-09-13 13:20 (screenshots): terrain GREEN => routing WORKS,
-    // `color` itself computes to 0. Routing/FBO/DRAWBUFFERS branch DEAD (Q1 for
-    // terrain closed). Superseded by TEXELVIEW below.
-    private static final boolean DEBUG_GREEN_STORE = false;
-
-    // TEMPORARY-DIAGNOSTIC 2026-09-13 (REVERT after verdict!): insert
-    // `gl_FragData[0] = vec4(color.rgb, 1.0); return;` BEFORE the DoLighting call,
-    // displaying the pre-light texel (textureAF x glColor). Splits texture-fetch
-    // vs light-math: LIT textures => texel path fine, kill inside DoLighting
-    // (next: view finalDiffuse); BLACK => texel itself black (textureAF/LOD,
-    // texCoord, atlas content on THIS pack's path — BSL uses the same transformer
-    // formula, so a black texel here means pack-specific sampling, not delivery).
-    // Anchor `DoLighting(color,` is unique to the call (definition is
-    // `void DoLighting(`); other packs without it log NOT FOUND (self-verifying).
-    // VERDICT 2026-09-13 13:28 (screenshots): террейн ТЕКСТУРНЫЙ (земля, полосы
-    // dirt, факелы, стекло маяка) => тексель (textureAF x glColor) ЖИВ. Убийца
-    // строго внутри DoLighting (после чтения текселя, до store). Superseded by
-    // FINALVIEW below.
-    private static final boolean DEBUG_TEXEL_VIEW = false;
-
-    // TEMPORARY-DIAGNOSTIC 2026-09-13 (REVERT after verdict!): supersedes magenta.
-    // WHY (MAGENTA VERDICT 14:30-14:31, Unbound+Reimagined screenshots): NO magenta
-    // anywhere — terrain TEXTURED on both packs, beam pink-normal, torches/lava
-    // normal. Program 16 (bound per [TERRAIN PROG], linked clean, magenta-patched)
-    // does NOT paint the visible terrain. Second drawer CONFIRMED (existence).
-    // This test identifies whether it is INDEPENDENT: `void main() { discard;`
-    // kills ALL program-16 fragments incl. depth writes. VANISHING terrain (sky
-    // through terrain-shaped holes + DEPTHCOV frac->0) => program 16 was the only
-    // drawer (then the "textured" sightings need re-explaining); TEXTURED STAYS
-    // (with working occlusion) => second drawer paints AND writes depth itself
-    // (vanilla chunk path? stale program? — hunt it next via draw-time prog probe).
-    // VERDICT 2026-09-13 14:42 (screenshots): ЗЕМЛИ НЕТ — небо, облака, парящие
-    // факелы/мобы, розовый луч, хотбар. Программа 16 — ЕДИНСТВЕННЫЙ рисовальщик
-    // террейна. Второй рисовальщик DEAD как гипотеза. Все «текстурные» наблюдения
-    // под константными патчами — stale-билды (игра не перезапускалась: маджента
-    // 14:27 не могла не показаться, если бы билд бежал). УРОК: сначала BUILDSTAMP
-    // из лога, потом трактовка скринов. OFF.
-    private static final boolean DEBUG_DISCARD_ALL = false;
-
-    // TEMPORARY-DIAGNOSTIC 2026-09-13 (REVERT after verdict!): supersedes lmCoord-view.
-    // WHY: BSL renders LIT through the same engine => base attributes (incl.
-    // LIGHT_COORD slot 3) provably flow => lmCoord-view is redundant. The open
-    // question is the EXTENDED block (slots 5-9: normal/tangent/midTex/entity/
-    // midBlock), which BSL does not need but Complementary dies without
-    // (NdotLM=0 => day-black via mainLighting:591; architect §1). This outputs the
-    // lighting normal: `gl_FragData[0] = vec4(normalM * 0.5 + 0.5, 1.0); return;`
-    // (normalM = the value DoLighting actually uses; varying/file-scope, visible
-    // at the anchor inside DoLighting).
-    // NORMAL-MAP COLORS (face-dependent) => extended block ALIVE (§1 DEAD, hunt
-    // the tail: darkness/NaN); BLACK => normal=0 => extended block DEAD => fix
-    // the switch (descriptor verified matching, defaultRequire=1 registered —
-    // then ordering/writer per architect §1 steps 3-4).
-    // Same proven mechanism, SOLID-only, self-verifying contains-check.
-    // NOTE (restart discipline): interpret ONLY after BUILDSTAMP check.
-    private static final boolean DEBUG_FINAL_VIEW = true;
-
-    // REVERTED 2026-09-11 (was TEMPORARY experiment): the void-terrain premise is
-    // dead — FORKCLIP+RED proved opaque renders WITH the discard active. Meanwhile
-    // the removed discard hurts: cutout foliage (leaves!) writes BLACK transparent
-    // texels + DEPTH (depthMask true, blend off) = black canopy + depth-poisoned
-    // background. Restoring pack-authored cutout; FORKCLIP keeps positions.
-    private static final boolean EXPERIMENT_NO_DISCARD = false;
-
-    // TEMPORARY build stamp (one-shot per JVM run): identifies EXACTLY which experiment
-    // flags this build carries, ending all build-identity confusion from bare timestamps.
-    // MUST be extended on every behavior change (lesson 2026-09-08: lightmap fix was
-    // indistinguishable from the previous build in-log).
+    // TEMPORARY build stamp (one-shot per JVM run): identifies EXACTLY which
+    // experiment flags this build carries. MUST be extended on every behavior
+    // change (lessons 2026-09-08, 2026-09-13: builds indistinguishable in-log).
     static {
-        Iris.logger.info("[BUILDSTAMP] forkclip={} solidred={}nodiscard={} lmmat=orig lmforce={} glcolor={} camerapos=live greenstore={} texelview={} finalview={} discardall={}",
-                EXPERIMENT_FORK_CLIP, DEBUG_SOLID_RED, EXPERIMENT_NO_DISCARD,
-                net.coderbot.iris.pipeline.transform.SodiumTerrainTransformer.FORCE_LMCOORD_ONE,
-                net.coderbot.iris.pipeline.transform.SodiumTerrainTransformer.FORCE_GLCOLOR_ONE,
-                DEBUG_GREEN_STORE, DEBUG_TEXEL_VIEW, DEBUG_FINAL_VIEW, DEBUG_DISCARD_ALL);
+        Iris.logger.info("[BUILDSTAMP] forkclip={} debugview={}",
+                EXPERIMENT_FORK_CLIP,
+                Iris.getIrisConfig() == null ? "cfg-null" : Iris.getIrisConfig().getDebugTerrainView());
     }
 
     private final EnumMap<IrisTerrainPass, ChunkProgram> programs = new EnumMap<>(IrisTerrainPass.class);
@@ -140,12 +67,13 @@ public class IrisChunkProgramOverrides {
             return null;
         }
 
-        // PERMANENT (verdict 2026-09-10): force the SOLID vertex clip through
-        // Relictium's own u_ModelViewProjectionMatrix (ActiveRenderInfo-fed,
-        // always correct — vanilla proves it every frame) instead of
-        // the gbufferModelView pair chain. Same inputs (pos/scale/offset), same
-        // varyings, same fragment. Bilateral kill RESOLVED: red/visible terrain
-        // landed -> the V-chain was the problem, fork formula is the fix.
+        // PERMANENT (verdict 2026-09-10, re-restored 2026-09-26): force the SOLID
+        // vertex clip through Relictium's own u_ModelViewProjectionMatrix
+        // (ActiveRenderInfo-fed, always correct — vanilla proves it every frame)
+        // instead of the gbufferModelView pair chain. Same inputs (pos/scale/
+        // offset), same varyings, same fragment. Bilateral kill RESOLVED 2026-09-06:
+        // red/visible terrain landed -> the V-chain was the problem, fork formula
+        // is the fix.
         if (EXPERIMENT_FORK_CLIP && pass == IrisTerrainPass.GBUFFER_SOLID) {
             String target = "gl_Position = gl_ProjectionMatrix * gbufferModelView * position;";
             if (source.contains(target)) {
@@ -203,76 +131,41 @@ public class IrisChunkProgramOverrides {
             return null;
         }
 
-        if (DEBUG_SOLID_RED && pass == IrisTerrainPass.GBUFFER_SOLID) {
-            int mainIdx = source.indexOf("void main() {");
-            if (mainIdx >= 0) {
-                source = source.substring(0, mainIdx) + "void main() { gl_FragData[0] = vec4(1.0, 0.0, 0.0, 1.0); return;"
-                        + source.substring(mainIdx + "void main() {".length());
-                Iris.logger.info("[DEBUGRED] solid terrain fragment short-circuited to red");
-            }
-        }
-
-        // TEMPORARY-DIAGNOSTIC 2026-09-13 (REVERT after verdict!): replace the final
-        // `gl_FragData[0] = color;` store with constant GREEN + return. The proven RED
-        // experiment short-circuited main() start (vertex->fragment varyings never ran);
-        // vertex forces (lm/glcolor) change nothing while BSL renders LIT through the
-        // same engine => the Complementary kill is EITHER inside DoLighting math OR in
-        // FragData[0]->MAIN routing. This splits them: GREEN on screen => routing works,
-        // `color` itself computes to 0 (bisect the math next); BLACK => FragData[0]
-        // never reaches MAIN (FBO/DRAWBUFFERS routing fault, color value irrelevant).
-        // Contains-check + log line make it self-verifying (BSL's store is
-        // `gl_FragData[0] = albedo;` => force inactive there, logged).
-        if (DEBUG_DISCARD_ALL && pass == IrisTerrainPass.GBUFFER_SOLID) {
-            int mainIdx = source.indexOf("void main() {");
-            if (mainIdx >= 0) {
-                source = source.substring(0, mainIdx) + "void main() { discard;"
-                        + source.substring(mainIdx + "void main() {".length());
-                Iris.logger.info("[DISCARDALL] solid terrain fragment discards everything");
+        // Two modes (re-restored 2026-09-26):
+        //   "solid" — DECISIVE PROBE, pack-independent. Injects a constant magenta
+        //     write at the very START of main() and returns: depends on NO pack
+        //     variable, NO store statement and NO lighting math.
+        //   "normals" — replaces the final gl_FragData[0] store with DoLighting's
+        //     normalM. Pack-specific (needs "gl_FragData[0] = color;" in main).
+        // Applied to GBUFFER_SOLID only.
+        //
+        // MUST hook the store in main(), NOT a line inside DoLighting(): that
+        // function returns void, so a trailing "return;" exits only DoLighting
+        // and main() then overwrites gl_FragData[0] (2026-09-22: this exact bug
+        // made every FINALVIEW/DEBUGVIEW probe a silent no-op while logging success).
+        String debugView = Iris.getIrisConfig() == null ? "off"
+                : Iris.getIrisConfig().getDebugTerrainView();
+        if (pass == IrisTerrainPass.GBUFFER_SOLID && !"off".equalsIgnoreCase(debugView)) {
+            if ("solid".equalsIgnoreCase(debugView)) {
+                java.util.regex.Matcher mainMatcher = java.util.regex.Pattern
+                        .compile("void\\s+main\\s*\\(\\s*(?:void)?\\s*\\)\\s*\\{")
+                        .matcher(source);
+                if (mainMatcher.find()) {
+                    source = mainMatcher.replaceFirst(mainMatcher.group() + "\n    gl_FragData[0] = vec4(1.0, 0.0, 1.0, 1.0); return;\n");
+                    Iris.logger.info("[DEBUGVIEW] solid view active on GBUFFER_SOLID");
+                } else {
+                    Iris.logger.warn("[DEBUGVIEW] solid view requested but main() not found; rendering normally");
+                }
             } else {
-                Iris.logger.info("[DISCARDALL] main NOT FOUND, experiment inactive for this shader");
-            }
-        }
-
-        if (DEBUG_FINAL_VIEW && pass == IrisTerrainPass.GBUFFER_SOLID) {
-            String target = "color.rgb *= finalDiffuse;";
-            if (source.contains(target)) {
-                source = source.replace(target,
-                        "gl_FragData[0] = vec4(normalM * 0.5 + 0.5, 1.0); return;");
-                Iris.logger.info("[FINALVIEW] normalM output inserted");
-            } else {
-                Iris.logger.info("[FINALVIEW] finalDiffuse store NOT FOUND, experiment inactive for this shader");
-            }
-        }
-
-        if (DEBUG_TEXEL_VIEW && pass == IrisTerrainPass.GBUFFER_SOLID) {
-            String target = "DoLighting(color, shadowMult, playerPos, viewPos, lViewPos,";
-            if (source.contains(target)) {
-                source = source.replace(target,
-                        "gl_FragData[0] = vec4(color.rgb, 1.0); return; DoLighting(color, shadowMult, playerPos, viewPos, lViewPos,");
-                Iris.logger.info("[TEXELVIEW] pre-light texel output inserted before DoLighting");
-            } else {
-                Iris.logger.info("[TEXELVIEW] DoLighting call NOT FOUND, experiment inactive for this shader");
-            }
-        }
-
-        if (DEBUG_GREEN_STORE && pass == IrisTerrainPass.GBUFFER_SOLID) {
-            String target = "gl_FragData[0] = color;";
-            if (source.contains(target)) {
-                source = source.replace(target,
-                        "gl_FragData[0] = vec4(0.0, 1.0, 0.0, 1.0); return;");
-                Iris.logger.info("[GREENSTORE] final color store replaced with green");
-            } else {
-                Iris.logger.info("[GREENSTORE] target store NOT FOUND, experiment inactive for this shader");
-            }
-        }
-
-        if (EXPERIMENT_NO_DISCARD && pass == IrisTerrainPass.GBUFFER_SOLID) {
-            String target = "if (color.a <= 1.0E-5f) discard;";
-            if (source.contains(target)) {
-                source = source.replace(target, "");
-                Iris.logger.info("[NODISCARD] alpha-discard removed from solid terrain fragment");
-            } else {
-                Iris.logger.info("[NODISCARD] target line NOT FOUND, experiment inactive for this shader");
+                java.util.regex.Matcher storeMatcher = java.util.regex.Pattern
+                        .compile("gl_FragData\\s*\\[\\s*0\\s*\\]\\s*=\\s*color\\s*;")
+                        .matcher(source);
+                if (storeMatcher.find()) {
+                    source = storeMatcher.replaceAll("gl_FragData[0] = vec4(normalM * 0.5 + 0.5, 1.0);");
+                    Iris.logger.info("[DEBUGVIEW] normals view active on GBUFFER_SOLID");
+                } else {
+                    Iris.logger.warn("[DEBUGVIEW] normals view requested but store anchor not found; rendering normally");
+                }
             }
         }
 

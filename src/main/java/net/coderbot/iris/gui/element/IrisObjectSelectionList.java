@@ -25,6 +25,15 @@ public class IrisObjectSelectionList<E extends ObjectSelectionList.Entry<E>> ext
         return width - 6;
     }
 
+    protected int getScrollBarX() {
+        return this.width - 6;
+    }
+
+    @Override
+    public int getListWidth() {
+        return getRowWidth();
+    }
+
     public void select(int entry) {
         setSelected(this.getEntry(entry));
     }

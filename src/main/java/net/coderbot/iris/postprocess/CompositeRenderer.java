@@ -3,12 +3,9 @@ package net.coderbot.iris.postprocess;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
 import com.google.common.collect.ImmutableSet;
-import net.coderbot.iris.Probe;
 import net.minecraft.client.renderer.GlStateManager;
 import it.unimi.dsi.fastutil.objects.Object2ObjectMap;
 import net.coderbot.iris.gl.IrisRenderSystem;
-import net.coderbot.iris.gl.blending.BlendModeOverride;
-import net.coderbot.iris.gl.blending.BlendModeStorage;
 import net.coderbot.iris.gl.framebuffer.GlFramebuffer;
 import net.coderbot.iris.gl.program.*;
 import net.coderbot.iris.gl.sampler.SamplerLimits;
@@ -42,10 +39,6 @@ public class CompositeRenderer {
     private final CenterDepthSampler centerDepthSampler;
     private final Object2ObjectMap<String, IntSupplier> customTextureIds;
     private final ImmutableSet<Integer> flippedAtLeastOnceFinal;
-    // TEMPORARY [COMPPASS] probe throttle (sweep every ~1.5s). Listed in
-    // docs/agent-handoff.md cleanup. Guarded counter avoids per-frame glGetError
-    // sync stalls (perf lesson 2026-09-02).
-    private int compErrorProbeFrames = 0;
 
     public CompositeRenderer(PackDirectives packDirectives, ProgramSource[] sources, ComputeSource[][] computes, RenderTargets renderTargets,
                              IntSupplier noiseTexture, FrameUpdateNotifier updateNotifier,
@@ -201,12 +194,6 @@ public class CompositeRenderer {
 
         FullScreenQuadRenderer.INSTANCE.begin();
 
-        compErrorProbeFrames++;
-        int passIdx = 0;
-        // Sweep accumulator: allocate only on sweep frames. All failing passes go
-        // into ONE log line so the single-tag 5s window cannot mask later passes.
-        StringBuilder compErrSweep = ((compErrorProbeFrames % 90) == 0) ? new StringBuilder() : null;
-
         for (Pass renderPass : passes) {
             boolean ranCompute = false;
             for (ComputeProgram computeProgram : renderPass.computes) {
@@ -235,13 +222,6 @@ public class CompositeRenderer {
                 }
             }
 
-            // Per-pass state setup (matches upstream Iris): restore the saved blend state,
-            // then disable blend. Without this, stale blend state from a previous composite
-            // pass or from the terrain pass carries into the next composite pass, causing
-            // GL_INVALID_OPERATION (1282) on every frame.
-            BlendModeStorage.restoreBlend();
-            GlStateManager.disableBlend();
-
             float scaledWidth = renderPass.viewWidth * renderPass.viewportScale;
             float scaledHeight = renderPass.viewHeight * renderPass.viewportScale;
             GlStateManager.viewport(0, 0, (int) scaledWidth, (int) scaledHeight);
@@ -250,27 +230,6 @@ public class CompositeRenderer {
             renderPass.program.use();
 
             FullScreenQuadRenderer.INSTANCE.renderQuad();
-
-            // TEMPORARY [COMPPASS] probe: isolates which composite pass first
-            // generates 1282. Whole sweep accumulates into ONE line (see above) so
-            // later passes stay visible. Kills the "unknown generator" either way.
-            // NOTE: on sweep frames this drains errors before the end-of-frame
-            // [COMPOSITE] check, so periodic [COMPOSITE] err=0 lines are a probe
-            // artifact, not a fix.
-            if (compErrSweep != null) {
-                int compErr = GL11.glGetError();
-                if (compErr != 0) {
-                    compErrSweep.append(passIdx).append(':').append(compErr).append(' ');
-                }
-            }
-            passIdx++;
-
-            // Per-pass state teardown: restore blend state after each draw.
-            BlendModeOverride.restore();
-        }
-
-        if (compErrSweep != null && compErrSweep.length() > 0) {
-            Probe.log("COMPPASS", "errs " + compErrSweep);
         }
 
         FullScreenQuadRenderer.end();
@@ -404,9 +363,6 @@ public class CompositeRenderer {
 
         protected void destroy() {
             this.program.destroy();
-            if (this.framebuffer != null) {
-                this.framebuffer.destroy();
-            }
             for (ComputeProgram compute : this.computes) {
                 if (compute != null) {
                     compute.destroy();
@@ -418,9 +374,6 @@ public class CompositeRenderer {
     private class ComputeOnlyPass extends Pass {
         @Override
         protected void destroy() {
-            if (this.framebuffer != null) {
-                this.framebuffer.destroy();
-            }
             for (ComputeProgram compute : this.computes) {
                 if (compute != null) {
                     compute.destroy();

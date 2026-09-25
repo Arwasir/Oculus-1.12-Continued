@@ -28,6 +28,7 @@ import net.coderbot.iris.gl.texture.DepthBufferFormat;
 import net.coderbot.iris.gui.option.IrisVideoSettings;
 import net.coderbot.iris.layer.GbufferPrograms;
 import net.coderbot.iris.mixin.GlStateManagerAccessor;
+import net.minecraft.client.renderer.LevelRenderer;
 import net.minecraft.client.renderer.OpenGlHelper;
 import net.coderbot.iris.pipeline.transform.PatchShaderType;
 import net.coderbot.iris.pipeline.transform.TransformPatcher;
@@ -49,7 +50,6 @@ import net.coderbot.iris.texture.format.TextureFormatLoader;
 import net.coderbot.iris.texture.pbr.PBRTextureHolder;
 import net.coderbot.iris.texture.pbr.PBRTextureManager;
 import net.coderbot.iris.texture.pbr.PBRType;
-import net.coderbot.iris.uniforms.CameraUniforms;
 import net.coderbot.iris.uniforms.CapturedRenderingState;
 import net.coderbot.iris.uniforms.CommonUniforms;
 import net.coderbot.iris.uniforms.FrameUpdateNotifier;
@@ -150,14 +150,6 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
         this.shouldRenderVignette = programs.getPackDirectives().vignette();
         this.shouldRenderSun = programs.getPackDirectives().shouldRenderSun();
         this.shouldRenderMoon = programs.getPackDirectives().shouldRenderMoon();
-        // One-shot pack config log (runs once per pipeline creation, no throttle needed).
-        // Closes the pack-config question in-log: toggle defaults, entity shadow flags.
-        Iris.logger.info("[PACKCFG] sun={} moon={} shadowEntities={} shadowPlayer={} shadowBlockEntities={} shadowDist={}",
-                shouldRenderSun, shouldRenderMoon,
-                programs.getPackDirectives().getShadowDirectives().shouldRenderEntities(),
-                programs.getPackDirectives().getShadowDirectives().shouldRenderPlayer(),
-                programs.getPackDirectives().getShadowDirectives().shouldRenderBlockEntities(),
-                programs.getPackDirectives().getShadowDirectives().getDistance());
         this.shouldWriteRainAndSnowToDepthBuffer = programs.getPackDirectives().rainDepth();
         this.shouldRenderParticlesBeforeDeferred = programs.getPackDirectives().areParticlesBeforeDeferred();
         this.allowConcurrentCompute = programs.getPackDirectives().getConcurrentCompute();
@@ -354,15 +346,6 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
             this.shadowClearPassesFull = ImmutableList.of();
             this.shadowRenderer = null;
         }
-
-        // One-shot shadow handle map (no throttle needed). Lets [SHADOWPROG] readings
-        // be identified: shadow program vs gbuffer-entity program vs fixed-function (0).
-        Pass shadowPassForLog = table.match(RenderCondition.SHADOW, new InputAvailability(true, true, true));
-        Program shadowProgForLog = shadowPassForLog != null ? shadowPassForLog.getProgram() : null;
-        Iris.logger.info("[SHADOWCFG] prog={} fb={} targetsNull={}",
-                shadowProgForLog != null ? shadowProgForLog.getProgramId() : -1,
-                (shadowRenderTargets != null) ? shadowRenderTargets.getDepthSourceFb().getId() : -1,
-                shadowRenderTargets == null);
 
         this.clearPassesFull = ClearPassCreator.createClearPasses(renderTargets, true,
                 programs.getPackDirectives().getRenderTargetDirectives());
@@ -605,18 +588,7 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
     }
 
     private void matchPass() {
-        // NOTE: previously gated on !isMainBound, but isMainBound is set by MixinRenderTarget which only
-        // observes net.minecraft.client.shader.Framebuffer binds. The gbuffer is a GlFramebuffer bound via a
-        // raw GL call, so the mixin never reports it as bound -> the gbuffer program was permanently suppressed
-        // during terrain rendering (terrain wrote black into colortex0). Gate on world rendering instead; the
-        // gbuffer program is (un)bound by beginPass and by setIsMainBound when the screen is bound.
-        //
-        // 1.12.2 shadow fix: during the shadow pass the shadow FBO is already bound by
-        // ShadowRenderer.renderShadows().  If matchPass runs here it selects a gbuffer
-        // pass whose Pass.use() rebinds the gbuffer FBO — entities that were drawn with
-        // the shadow modelview land in the main framebuffer ("2 windows" / tilted mobs).
-        // Skip entirely while isRenderingShadow is true; the shadow FBO stays bound.
-        if (!isRenderingWorld || isRenderingFullScreenPass || isPostChain || isRenderingShadow) {
+        if (!isRenderingWorld || isRenderingFullScreenPass || isPostChain || !isMainBound) {
             return;
         }
 
@@ -638,10 +610,6 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
         }
 
         current = pass;
-        // The gbuffer is a GlFramebuffer bound via a raw GL call that MixinRenderTarget cannot observe, so
-        // isMainBound can never be derived from the bound FBO. Instead derive it from the active pass: a real
-        // world pass (gbuffers_*) means we are NOT on the main screen; pass==null (finalize) means we are.
-        isMainBound = (pass != null);
 
         if (pass != null) {
             pass.use();
@@ -828,23 +796,6 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
         // Destroy custom textures and the static samplers (normals, specular, and noise)
         customTextureManager.destroy();
         whitePixel.deleteGlTexture();
-
-        // Destroy the color space converter (program + FBO + texture).
-        // Without this, GL resources leak across shader reloads → crash after ~6 reloads.
-        colorSpaceConverter.destroy();
-
-        // Reset GL state to prevent stale handles from persisting after pipeline teardown.
-        // Without this, the deleted program handles remain bound (GL_CURRENT_PROGRAM) and
-        // deleted textures remain on texture units → GL_INVALID_OPERATION cascade on first
-        // frame of the new pipeline, causing bloom corruption, entity texture bleeding, etc.
-        net.coderbot.iris.gl.program.Program.unbind();
-        for (int i = 0; i < 16; i++) {
-            org.lwjgl.opengl.GL13.glActiveTexture(org.lwjgl.opengl.GL13.GL_TEXTURE0 + i);
-            org.lwjgl.opengl.GL11.glBindTexture(org.lwjgl.opengl.GL11.GL_TEXTURE_2D, 0);
-        }
-        org.lwjgl.opengl.GL13.glActiveTexture(org.lwjgl.opengl.GL13.GL_TEXTURE0);
-        org.lwjgl.opengl.GL11.glDisable(GL11.GL_BLEND);
-        org.lwjgl.opengl.GL11.glDisable(GL11.GL_ALPHA_TEST);
     }
 
     private void prepareRenderTargets() {
@@ -1094,58 +1045,8 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
         }
     }
 
-    // TEMPORARY DEBUG: count how many pixels in depthtex0 have depth < 1.0 after the terrain
-    // pass. If the count is 0, terrain produced ZERO fragments (empty/degenerate geometry or a
-    // failing depth test) -> that is why the composite sees depth=1.0 and renders sky there.
-    // If the count is >0, terrain did rasterize and the problem is elsewhere (wrong attachment /
-    // composite reading the wrong buffer).
-    private void debugDepthCoverage(String label, int textureId, int width, int height) {
-        if (debugStageFrameCounter % 30 != 0) {
-            return;
-        }
-        int drawBinding = GlStateManager.glGetInteger(GL30.GL_DRAW_FRAMEBUFFER_BINDING);
-        int readBinding = GlStateManager.glGetInteger(GL30.GL_READ_FRAMEBUFFER_BINDING);
-        GlFramebuffer fb = null;
-        try {
-            fb = new GlFramebuffer();
-            fb.addDepthAttachment(textureId);
-            fb.bindAsReadBuffer();
-            int total = width * height;
-            float[] buf = new float[total];
-            IrisRenderSystem.readPixels(0, 0, width, height, GL11.GL_DEPTH_COMPONENT, GL11.GL_FLOAT, buf);
-            int err = GlStateManager.glGetError();
-            int count = 0;
-            for (int i = 0; i < total; i++) {
-                if (buf[i] < 0.999f) {
-                    count++;
-                }
-            }
-            Iris.logger.info("[DEPTHCOV] " + label + " total=" + total + " depthLt1=" + count
-                    + " frac=" + (total == 0 ? 0.0f : (float) count / total) + " glErr=" + err);
-        } catch (Exception e) {
-            Iris.logger.error("[DEPTHCOV] " + label + " failed", e);
-        } finally {
-            OpenGlHelper.glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, drawBinding);
-            OpenGlHelper.glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, readBinding);
-            if (fb != null) {
-                fb.destroy();
-            }
-        }
-    }
-
-    // TEMPORARY DEBUG: localize GL errors. Rate-limited to every 300 frames to avoid
-    // GPU pipeline stalls (glGetError is a sync point).
-    private void debugGlError(String tag) {
-        if (debugStageFrameCounter % 300 != 0) return;
-        int e = GlStateManager.glGetError();
-        if (e != 0) {
-            Iris.logger.info("[GLERR] " + tag + " = " + e);
-        }
-    }
-
     @Override
     public void beginTranslucents() {
-        debugGlError("beginTranslucents");
         isBeforeTranslucent = false;
 
         // We need to copy the current depth texture so that depthtex1 can contain the depth values for
@@ -1188,7 +1089,7 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
     }
 
     @Override
-    public void renderShadows(ActiveRenderInfo playerCamera) {
+    public void renderShadows(LevelRenderer levelRenderer, ActiveRenderInfo playerCamera) {
         if (shouldRenderPrepareBeforeShadow) {
             isRenderingFullScreenPass = true;
 
@@ -1200,15 +1101,7 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
         if (shadowRenderer != null) {
             isRenderingShadow = true;
 
-            // Wire up the shadow entity program binder. ShadowRenderer calls this before
-            // rg.renderEntities() to bind the shadow program (shadow.vsh/fsh) so entities
-            // render with the correct shader into the shadow FBO. Without this, matchPass()
-            // returns early (isRenderingShadow guard) and no program is bound.
-            shadowRenderer.setShadowEntityProgramBinder(() -> {
-                beginPass(table.match(RenderCondition.SHADOW, new InputAvailability(true, true, true)));
-            });
-
-            shadowRenderer.renderShadows(playerCamera);
+            shadowRenderer.renderShadows(levelRenderer, playerCamera);
 
             // needed to remove blend mode overrides and similar
             beginPass(null);
@@ -1291,7 +1184,6 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
 
     @Override
     public void finalizeLevelRendering() {
-        debugGlError("finalizeLevelRendering");
         checkWorld();
 
         if (!isRenderingWorld) {
@@ -1392,35 +1284,11 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
                     sodiumTerrainRendering, phase, overridePhase, inputs, current);
             syncCallCount++;
         }
-        // TEMPORARY DEBUG [SKYPROBE]: confirm whether the sky program receives a valid skyColor
-        // and gbufferProjection. A zero skyColor (or a non-perspective projection) explains the
-        // black/gray funnel sky. Throttled to ~5s to avoid log flood.
-        if ((phase == WorldRenderingPhase.CUSTOM_SKY || phase == WorldRenderingPhase.SKY)
-                && System.currentTimeMillis() - lastSkyProbe > 5000) {
-            lastSkyProbe = System.currentTimeMillis();
-            Vector3d sky = CommonUniforms.getSkyColor();
-            Vector3d campos = CameraUniforms.getUnshiftedCameraPosition();
-            net.coderbot.iris.compat.sodium.wrapper.math.Matrix4f proj = CapturedRenderingState.INSTANCE.getGbufferProjection();
-            net.coderbot.iris.vendored.joml.Matrix4f pd = proj != null ? proj.getDelegate() : null;
-            Iris.logger.info("[SKYPROBE] skyColor=({} {} {}) campos=({} {} {}) worldNull={} rveNull={} isMainBound={} projNull={} m00/11/22/23={} {} {} {}",
-                    f2(sky.x), f2(sky.y), f2(sky.z), f2(campos.x), f2(campos.y), f2(campos.z),
-                    Minecraft.getMinecraft().world == null, Minecraft.getMinecraft().getRenderViewEntity() == null,
-                    isMainBound, proj == null,
-                    pd != null ? f2(pd.get(0, 0)) : -1, pd != null ? f2(pd.get(1, 1)) : -1,
-                    pd != null ? f2(pd.get(2, 2)) : -1, pd != null ? f2(pd.get(2, 3)) : -1);
-        }
         matchPass();
-    }
-
-    private static long lastSkyProbe = 0;
-
-    private static float f2(double v) {
-        return (float) v;
     }
 
     @Override
     public void beginSodiumTerrainRendering() {
-        debugGlError("beginSodiumTerrainRendering");
         sodiumTerrainRendering = true;
         syncProgram();
 
@@ -1428,7 +1296,6 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
 
     @Override
     public void endSodiumTerrainRendering() {
-        debugGlError("endSodiumTerrainRendering");
         sodiumTerrainRendering = false;
         current = null;
         syncProgram();
@@ -1436,9 +1303,7 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
         // TEMPORARY DEBUG: read colortex0 immediately after the terrain pass, before the
         // deferred passes overwrite it. Distinguishes "terrain wrote black" from
         // "composite turned good terrain data black".
-        // Throttled to every 300 frames (~5s): the readbacks allocate direct buffers
-        // and stall the GPU pipeline, which caused stutter at %30 (2026-09-04).
-        if (debugStageFrameCounter % 300 == 0) {
+        if (debugStageFrameCounter % 30 == 0) {
             int drawFb = GlStateManager.glGetInteger(GL30.GL_DRAW_FRAMEBUFFER_BINDING);
             int fbStatus = OpenGlHelper.glCheckFramebufferStatus(GL30.GL_DRAW_FRAMEBUFFER);
             int err = GlStateManager.glGetError();
@@ -1479,8 +1344,6 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
                     renderTargets.getCurrentWidth(), renderTargets.getCurrentHeight(),
                     renderTargets.getCurrentWidth() / 2, renderTargets.getCurrentHeight() * 3 / 4);
             debugDepthReadback("after-terrain depthtex0", renderTargets.getDepthTexture(),
-                    renderTargets.getCurrentWidth(), renderTargets.getCurrentHeight());
-            debugDepthCoverage("after-terrain depthtex0 coverage", renderTargets.getDepthTexture(),
                     renderTargets.getCurrentWidth(), renderTargets.getCurrentHeight());
         }
     }
@@ -1551,6 +1414,7 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
 
     @Override
     public void end(BlockRenderPass pass) {
+        // Called by Relictium's ChunkRenderShaderBackend.end() instead of Sodium's default shader teardown.
         if (current != null) {
             current.stopUsing();
             current = null;

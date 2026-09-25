@@ -35,12 +35,22 @@ public class IrisConfig {
      * If the update notification should be disabled or not.
      */
     private boolean disableUpdateMessage;
+    /**
+     * Terrain debug view selector for the sodium terrain path: "off", "solid"
+     * (constant magenta at main() start, pack-independent) or "normals".
+     * Reconstructed 2026-09-25: the uncommitted field/getter/setter was lost when
+     * this file was reverted to HEAD ~20:43, breaking OculusConfigGui and
+     * IrisChunkProgramOverrides. Persisted as the "debugTerrainView" property
+     * (the live oculus.properties already carries debugTerrainView=solid).
+     */
+    private String debugTerrainView;
 
     public IrisConfig(Path propertiesPath) {
         shaderPackName = null;
         enableShaders = true;
         enableDebugOptions = false;
         disableUpdateMessage = false;
+        debugTerrainView = "off";
         this.propertiesPath = propertiesPath;
     }
 
@@ -102,6 +112,21 @@ public class IrisConfig {
         return disableUpdateMessage;
     }
 
+    /**
+     * Returns the terrain debug view selector ("off", "solid", "normals").
+     */
+    public String getDebugTerrainView() {
+        return debugTerrainView == null ? "off" : debugTerrainView;
+    }
+
+    /**
+     * Sets the terrain debug view selector. Unknown values fall back to "off"
+     * at the use site (equalsIgnoreCase checks).
+     */
+    public void setDebugTerrainView(String view) {
+        this.debugTerrainView = view;
+    }
+
     public void setDebugEnabled(boolean enabled) {
         enableDebugOptions = enabled;
     }
@@ -133,6 +158,7 @@ public class IrisConfig {
         enableShaders = !"false".equals(properties.getProperty("enableShaders"));
         enableDebugOptions = "true".equals(properties.getProperty("enableDebugOptions"));
         disableUpdateMessage = "true".equals(properties.getProperty("disableUpdateMessage"));
+        debugTerrainView = properties.getProperty("debugTerrainView", "off");
         try {
             IrisVideoSettings.shadowDistance = Integer.parseInt(properties.getProperty("maxShadowRenderDistance", "32"));
             IrisVideoSettings.colorSpace = ColorSpace.valueOf(properties.getProperty("colorSpace", "SRGB"));
@@ -161,6 +187,7 @@ public class IrisConfig {
         properties.setProperty("enableShaders", enableShaders ? "true" : "false");
         properties.setProperty("enableDebugOptions", enableDebugOptions ? "true" : "false");
         properties.setProperty("disableUpdateMessage", disableUpdateMessage ? "true" : "false");
+        properties.setProperty("debugTerrainView", getDebugTerrainView());
         properties.setProperty("maxShadowRenderDistance", String.valueOf(IrisVideoSettings.shadowDistance));
         properties.setProperty("colorSpace", IrisVideoSettings.colorSpace.name());
         // NB: This uses ISO-8859-1 with unicode escapes as the encoding

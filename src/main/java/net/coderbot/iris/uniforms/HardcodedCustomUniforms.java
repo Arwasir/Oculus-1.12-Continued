@@ -48,6 +48,22 @@ public class HardcodedCustomUniforms {
         holder.uniform1f(UniformUpdateFrequency.PER_FRAME, "isDry", new SmoothedFloat(20, 10, () -> getRawPrecipitation() == 0 ? 1 : 0, updateNotifier));
         holder.uniform1f(UniformUpdateFrequency.PER_FRAME, "isRainy", new SmoothedFloat(20, 10, () -> getRawPrecipitation() == 1 ? 1 : 0, updateNotifier));
         holder.uniform1f(UniformUpdateFrequency.PER_FRAME, "isSnowy", new SmoothedFloat(20, 10, () -> getRawPrecipitation() == 2 ? 1 : 0, updateNotifier));
+        // Complementary r5.x "in" biome set (added 2026-09-25): newer naming for the
+        // same precipitation state above, plus the Nether-biome fog mixer
+        // (netherColorMixer = inNetherWastes + inCrimsonForest + ... in gbuffers).
+        // 1.12.2 has a single Nether biome, so only inNetherWastes (dimension -1)
+        // can go live; the Nether-update biomes never occur here and stay 0.
+        holder.uniform1f(UniformUpdateFrequency.PER_FRAME, "inDry", new SmoothedFloat(20, 10, () -> getRawPrecipitation() == 0 ? 1 : 0, updateNotifier));
+        holder.uniform1f(UniformUpdateFrequency.PER_FRAME, "inRainy", new SmoothedFloat(20, 10, () -> getRawPrecipitation() == 1 ? 1 : 0, updateNotifier));
+        holder.uniform1f(UniformUpdateFrequency.PER_FRAME, "inSnowy", new SmoothedFloat(20, 10, () -> getRawPrecipitation() == 2 ? 1 : 0, updateNotifier));
+        holder.uniform1f(UniformUpdateFrequency.PER_FRAME, "inNetherWastes", new SmoothedFloat(20, 10, HardcodedCustomUniforms::getInNetherWastes, updateNotifier));
+        holder.uniform1f(UniformUpdateFrequency.ONCE, "inCrimsonForest", () -> 0.0f);
+        holder.uniform1f(UniformUpdateFrequency.ONCE, "inWarpedForest", () -> 0.0f);
+        holder.uniform1f(UniformUpdateFrequency.ONCE, "inSoulValley", () -> 0.0f);
+        holder.uniform1f(UniformUpdateFrequency.ONCE, "inBasaltDeltas", () -> 0.0f);
+        // Declared but never read by the terrain shaders (verified in the 105 dump);
+        // OptiFine-compatible default.
+        holder.uniform1i(UniformUpdateFrequency.ONCE, "currentRenderedItemId", () -> 0);
         holder.uniform1f(UniformUpdateFrequency.PER_FRAME, "isEyeInCave", () -> CommonUniforms.isEyeInWater() == 0 ? eyeInCave.getAsFloat() : 0);
         holder.uniform1f(UniformUpdateFrequency.PER_FRAME, "velocity", () -> getVelocity(tracker));
         holder.uniform1f(UniformUpdateFrequency.PER_FRAME, "starter", getStarter(tracker, updateNotifier));
@@ -176,6 +192,13 @@ public class HardcodedCustomUniforms {
 
     private static SmoothedFloat rainStrengthS(FrameUpdateNotifier updateNotifier, float halfLifeUp, float halfLifeDown) {
         return new SmoothedFloat(halfLifeUp, halfLifeDown, CommonUniforms::getRainStrength, updateNotifier);
+    }
+
+    private static float getInNetherWastes() {
+        if (client.world == null) {
+            return 0.0f;
+        }
+        return client.world.provider.getDimension() == -1 ? 1.0f : 0.0f;
     }
 
     private static float getRawPrecipitation() {

@@ -44,11 +44,6 @@ import org.apache.commons.lang3.tuple.Pair;
 import org.jetbrains.annotations.NotNull;
 import org.lwjgl.input.Keyboard;
 import org.lwjgl.opengl.Display;
-import org.lwjgl.opengl.GL11;
-import net.minecraft.client.renderer.GlStateManager;
-import net.minecraft.client.renderer.OpenGlHelper;
-import net.coderbot.iris.gbuffer_overrides.state.StateTracker;
-import net.coderbot.iris.shadows.ShadowRenderingState;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -519,23 +514,6 @@ public class Iris {
         // https://github.com/IrisShaders/Iris/issues/1330
         if (Minecraft.getMinecraft().world != null) {
             Iris.getPipelineManager().preparePipeline(Iris.getCurrentDimension());
-
-            // A reload runs mid-frame, so the GL state left by the last pass of the OLD
-            // pipeline survives the swap. A leaked additive blend makes entities glow; a
-            // leaked active texture unit makes the player body black or flicker; drawing
-            // into a target the same frame still samples produces the stacked bloom layers.
-            // Restore the vanilla defaults rather than inheriting whatever was current.
-            GlStateManager.disableBlend();
-            GlStateManager.blendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
-            GlStateManager.enableDepth();
-            GlStateManager.depthFunc(GL11.GL_LEQUAL);
-            GlStateManager.depthMask(true);
-            GlStateManager.enableCull();
-            GlStateManager.enableAlpha();
-            GlStateManager.alphaFunc(GL11.GL_GREATER, 0.1F);
-            GlStateManager.color(1.0F, 1.0F, 1.0F, 1.0F);
-            OpenGlHelper.setActiveTexture(OpenGlHelper.defaultTexUnit);
-            Minecraft.getMinecraft().getFramebuffer().bindFramebuffer(false);
         }
     }
 
@@ -546,15 +524,6 @@ public class Iris {
         currentPack = null;
 
         getPipelineManager().destroyPipeline();
-
-        // These are static and outlive destroyPipeline(). Left alone, the new pipeline
-        // inherits the sampler state of whichever frame phase the reload happened in, which
-        // is what made reload results non-deterministic. Baseline for the world pass: atlas
-        // and lightmap present, overlay untracked on 1.12.2.
-        StateTracker.INSTANCE.albedoSampler = true;
-        StateTracker.INSTANCE.lightmapSampler = true;
-        StateTracker.INSTANCE.overlaySampler = false;
-        ShadowRenderingState.resetDirectives();
 
         // Close the zip filesystem that the shaderpack was loaded from
         //

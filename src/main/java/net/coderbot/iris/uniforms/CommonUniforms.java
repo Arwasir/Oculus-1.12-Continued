@@ -10,6 +10,7 @@ import net.coderbot.iris.mixin.GlStateManagerAccessor;
 import net.coderbot.iris.mixin.statelisteners.BooleanStateAccessor;
 import net.coderbot.iris.shaderpack.IdMap;
 import net.coderbot.iris.shaderpack.PackDirectives;
+import net.coderbot.iris.shadows.ShadowRenderTargets;
 import net.coderbot.iris.texture.TextureInfoCache;
 import net.coderbot.iris.texture.TextureInfoCache.TextureInfo;
 import net.coderbot.iris.texture.TextureTracker;
@@ -126,7 +127,13 @@ public final class CommonUniforms {
                 .uniform1f(PER_TICK, "rainStrength", CommonUniforms::getRainStrength)
                 .uniform1f(PER_TICK, "wetness", new SmoothedFloat(directives.getWetnessHalfLife(), directives.getDrynessHalfLife(), CommonUniforms::getRainStrength, updateNotifier))
                 .uniform3d(PER_FRAME, "skyColor", CommonUniforms::getSkyColor)
-                .uniform3d(PER_FRAME, "fogColor", CapturedRenderingState.INSTANCE::getFogColor);
+                .uniform3d(PER_FRAME, "fogColor", CapturedRenderingState.INSTANCE::getFogColor)
+                // OptiFine-standard shadow/config uniforms (added 2026-09-25 for
+                // pack parity; Complementary hardcodes distance/resolution as consts,
+                // but other packs read these live).
+                .uniform1f(PER_FRAME, "sunPathRotation", () -> directives.getSunPathRotation())
+                .uniform1f(PER_FRAME, "shadowDistance", () -> directives.getShadowDirectives().getDistance())
+                .uniform1i(PER_FRAME, "shadowMapResolution", ShadowRenderTargets::getCurrentResolution);
     }
 
     private static boolean isOnGround() {
@@ -173,7 +180,7 @@ public final class CommonUniforms {
         }
     }
 
-    public static Vector3d getSkyColor() {
+    private static Vector3d getSkyColor() {
         if (client.world == null || client.getRenderViewEntity() == null) {
             return ZERO_VECTOR_3d;
         }

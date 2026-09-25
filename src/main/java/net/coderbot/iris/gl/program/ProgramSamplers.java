@@ -3,7 +3,6 @@ package net.coderbot.iris.gl.program;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableSet;
 import it.unimi.dsi.fastutil.objects.Object2ObjectMap;
-import net.coderbot.iris.Iris;
 import net.coderbot.iris.gl.IrisRenderSystem;
 import net.coderbot.iris.gl.sampler.SamplerBinding;
 import net.coderbot.iris.gl.sampler.SamplerHolder;
@@ -23,7 +22,6 @@ import java.util.function.IntSupplier;
 
 public class ProgramSamplers {
     private static ProgramSamplers active;
-    private static int atUnitProbeCount = 0;
     private final ImmutableList<SamplerBinding> samplerBindings;
     private final ImmutableList<ValueUpdateNotifier> notifiersToReset;
     private List<GlUniform1iCall> initializer;
@@ -71,26 +69,11 @@ public class ProgramSamplers {
         // in the middle of RenderType setup, bad things will happen.
         int activeTexture = GlStateManagerAccessor.getActiveTexture();
 
-        // [ATUNIT] probe: confirm the hazard hypothesis for Cluster A (bugs 1/4/5).
-        // Vanilla entity/item/particle/blob-shadow bind their color texture with
-        // bindTexture() and rely on the active unit being 0 (mc-source confirmed none
-        // of those paths call setActiveTexture first). If a prior path left the unit
-        // non-zero, the color binds to the wrong unit and the gbuffer program samples
-        // the wrong texture (white/solid squares, mob-atlas shadow).
-        if (activeTexture != OpenGlHelper.defaultTexUnit && atUnitProbeCount < 5) {
-            Iris.logger.info("[ATUNIT] non-zero active unit before sampler restore: {}", activeTexture);
-            atUnitProbeCount++;
-        }
-
         for (SamplerBinding samplerBinding : samplerBindings) {
             samplerBinding.update();
         }
 
-        // Force the active texture unit back to the default (0) after binding samplers.
-        // Restoring to the saved value would re-leak a non-zero unit left by a prior
-        // path; forcing 0 guarantees the next vanilla bindTexture lands on unit 0 where
-        // the gbuffer "texture" sampler reads. No-op when the unit was already 0.
-        OpenGlHelper.setActiveTexture(OpenGlHelper.defaultTexUnit);
+        OpenGlHelper.setActiveTexture(GL13.GL_TEXTURE0 + activeTexture);
     }
 
     public void removeListeners() {

@@ -11,7 +11,6 @@ import net.coderbot.iris.gl.texture.InternalTextureFormat;
 import net.coderbot.iris.rendertarget.DepthTexture;
 import net.coderbot.iris.rendertarget.RenderTarget;
 import net.coderbot.iris.shaderpack.PackShadowDirectives;
-import net.minecraft.client.renderer.OpenGlHelper;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL30;
 
@@ -28,6 +27,15 @@ public class ShadowRenderTargets {
 
     private final List<GlFramebuffer> ownedFramebuffers;
     private final int resolution;
+
+    // Last constructed shadow map resolution, backing the "shadowMapResolution"
+    // uniform (added 2026-09-25). Targets are rebuilt on pipeline (re)creation,
+    // so the newest value is always the live one.
+    private static volatile int currentResolution = 0;
+
+    public static int getCurrentResolution() {
+        return currentResolution;
+    }
 
     private boolean fullClearRequired;
     private boolean translucentDepthDirty;
@@ -62,6 +70,7 @@ public class ShadowRenderTargets {
         }
 
         this.resolution = resolution;
+        currentResolution = resolution;
 
         this.ownedFramebuffers = new ArrayList<>();
 
@@ -96,12 +105,6 @@ public class ShadowRenderTargets {
         }
 
         noTranslucents.destroy();
-
-        // These are owned by ShadowRenderTargets but were not previously cleaned up,
-        // causing GL resource leaks across shader reloads (FBO + texture per reload).
-        mainDepth.destroy();
-        depthSourceFb.destroy();
-        noTranslucentsDestFb.destroy();
     }
 
     public int getRenderTargetCount() {
@@ -284,32 +287,5 @@ public class ShadowRenderTargets {
 
     public IntList getBuffersToBeCleared() {
         return buffersToBeCleared;
-    }
-
-    /**
-     * TEMPORARY: clears the shadow depth textures to 1.0 (far / "fully lit").
-     *
-     * <p>The shadow pass is not implemented on 1.12.2 (see ShadowRenderer.renderShadows),
-     * so these depth textures are never rendered into and stay at 0 / undefined. With
-     * sampler2DShadow + COMPARE_REF_TO_TEXTURE(LESS), a stored depth of 0 makes every
-     * fragment compare as "in shadow" (ref &lt;= 0 is false) and the terrain shader outputs
-     * black. Clearing to 1.0 makes every fragment read as fully lit, which is the correct
-     * interim behaviour until the real shadow pass populates these textures.</p>
-     *
-     * <p>Remove this once ShadowRenderer.renderShadows actually renders the scene depth
-     * from the light's point of view.</p>
-     */
-    public void clearDepthToLit() {
-        int prevFb = GL11.glGetInteger(GL30.GL_DRAW_FRAMEBUFFER_BINDING);
-        GL11.glClearDepth(1.0);
-        GL11.glDepthMask(true);
-
-        depthSourceFb.bind();
-        GL11.glClear(GL11.GL_DEPTH_BUFFER_BIT);
-
-        noTranslucentsDestFb.bind();
-        GL11.glClear(GL11.GL_DEPTH_BUFFER_BIT);
-
-        OpenGlHelper.glBindFramebuffer(GL30.GL_FRAMEBUFFER, prevFb);
     }
 }

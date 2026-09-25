@@ -11,26 +11,7 @@ import io.github.douira.glsl_transformer.ast.transform.ASTParser;
 /**
  * Does the sodium terrain transformations using glsl-transformer AST.
  */
-public class SodiumTerrainTransformer {
-    // TEMPORARY-DIAGNOSTIC 2026-09-12 (issue #2, Nether-proof; REVERT after verdict!):
-    // force lmCoord=1 in the sodium vertex path. NOTE the matrix (v+8)/256 is built
-    // for RAW 0..240 attributes (like the entities' fullbright const (240,240)), so
-    // forcing means feeding 240, NOT 1.0 (1.0 maps to 0.004 ~= the bug itself;
-    // first attempt with 1.0 was miscalibrated and proved nothing).
-    // Bilateral kill: Nether/night fully lit = fragment/deferred/transport alive,
-    // fault is attribute-or-matrix (next: passthrough to split those); still black
-    // = light dies downstream of the vertex stage. Revert to false after verdict.
-    public static final boolean FORCE_LMCOORD_ONE = true;
-    private static final String FORCED_LMCOORD = "vec4(240.0, 240.0, 0.0, 1.0)";
-    // TEMPORARY-DIAGNOSTIC 2026-09-13 (REVERT after verdict!): force the builtin
-    // gl_Color read to white in the sodium vertex path. Mechanism: 105.fsh:719 does
-    // `color.rgb *= glColor.rgb` BEFORE DoLighting, where glColor <- iris_Color
-    // attribute (renamed gl_Color). With lmforce the fragment light math is provably
-    // bright, yet MAIN readback is 0 — a zero glColor is the only single-point kill
-    // consistent with both. Bilateral: lit => iris_Color attribute delivers 0
-    // (binding/writer/VAO fault — fix delivery); still black => glColor innocent,
-    // pivot to post-DoLighting killers (darknessLightFactor) or composite.
-    public static final boolean FORCE_GLCOLOR_ONE = true;
+class SodiumTerrainTransformer {
     private static final AutoHintedMatcher<Expression> glTextureMatrix0 = new AutoHintedMatcher<>(
             "gl_TextureMatrix[0]", Matcher.expressionPattern);
     private static final String lightmapCoordsExpression = "iris_LightCoord";
@@ -83,16 +64,10 @@ public class SodiumTerrainTransformer {
         root.replaceReferenceExpressions(t, "gl_MultiTexCoord0",
                 "vec4(iris_TexCoord * u_TextureScale, 0.0, 1.0)");
         root.replaceReferenceExpressions(t, "gl_MultiTexCoord1",
-                FORCE_LMCOORD_ONE ? FORCED_LMCOORD : "iris_LightTexCoord");
+                "iris_LightTexCoord");
         root.replaceReferenceExpressions(t, "gl_MultiTexCoord2",
-                FORCE_LMCOORD_ONE ? FORCED_LMCOORD : "iris_LightTexCoord");
+                "iris_LightTexCoord");
         root.rename("gl_Color", "iris_Color");
-        if (FORCE_GLCOLOR_ONE) {
-            // Applied AFTER the rename above (rename runs first so pack-declared
-            // `glColor`/`glColorRaw` varyings are untouched; only the builtin
-            // attribute read — now named iris_Color — is forced to white).
-            root.replaceReferenceExpressions(t, "iris_Color", "vec4(1.0, 1.0, 1.0, 1.0)");
-        }
         root.rename("gl_Normal", "iris_Normal");
         root.rename("ftransform", "iris_ftransform");
     }

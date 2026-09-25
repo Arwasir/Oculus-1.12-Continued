@@ -44,15 +44,13 @@ public class MixinRenderGlobal {
                 phase = WorldRenderingPhase.TERRAIN_SOLID;
                 break;
         }
-        Iris.getPipelineManager().getPipeline().ifPresent(pipeline -> {
-            pipeline.setPhase(phase);
-        });
+        Iris.getPipelineManager().getPipeline().ifPresent(pipeline -> pipeline.setPhase(phase));
     }
 
     @Inject(method = "renderBlockLayer(Lnet/minecraft/util/BlockRenderLayer;DILnet/minecraft/entity/Entity;)I",
             at = @At("RETURN"), require = 0)
     private void iris$endTerrainLayer(BlockRenderLayer layer, double partialTicks, int pass, Entity entity,
-                                        CallbackInfoReturnable<Integer> cir) {
+                                      CallbackInfoReturnable<Integer> cir) {
         Iris.getPipelineManager().getPipeline().ifPresent(pipeline -> pipeline.setPhase(WorldRenderingPhase.NONE));
     }
 }

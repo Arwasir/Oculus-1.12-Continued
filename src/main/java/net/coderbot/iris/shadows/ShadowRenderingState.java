@@ -16,6 +16,11 @@ import net.minecraft.entity.Entity;
  * <p>The fork (net.oculus) gates <b>every</b> downstream mixin on
  * {@link #areShadowsCurrentlyBeingRendered()}; this port replicates the same gating
  * by delegating to {@link ShadowRenderer#ACTIVE}.</p>
+ *
+ * <p>Restored 2026-09-25: an uncommitted workdir edit had stripped the whole
+ * entity-filtering block below, breaking the committed callers
+ * (MixinRenderManager, MixinTileEntityRendererDispatcher) and the build.
+ * This is the HEAD content; do not strip again.</p>
  */
 public class ShadowRenderingState {
     // --- Shadow pass active flag (delegates to ShadowRenderer.ACTIVE) ---
