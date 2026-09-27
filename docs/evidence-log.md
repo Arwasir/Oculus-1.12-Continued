@@ -208,3 +208,10 @@ warnings: Tessellator.end unmappable), `fabulous/MixinDisableFabulousGraphics`.
 - Следствие: если симптом 'наведение → эффекты теряют альфу' жив, утечка — не флаг, а ПОБОЧНЫЙ ЭФФЕКТ промежуточного ре-матча: MixinGlStateManager:35-47 гасит albedoSampler + setInputs (ре-матч программы) ВНУТРИ вызова; что-то из этого персистит (подмена текущей программы без возврата? кэш?). Читать setInputs/StateTracker, не зонды.
 - Фикса в коде НЕТ: оба хука (enable:20-32, disable:35-47) на месте; 10.09 чинили reload-недетерминированность (StateTracker reset), не это. Статус механизма: частично verified (флаг невиновен), утечка открыта.
 
+
+## 2026-09-27 ~13:00 — catch-up (записи 26.09 съедены вайпом, восстановлено кратко)
+- 26.09 verified: маджента-террейн (FORKCLIP держит, solid), LINEAR шумов (облака BSL/Sildur's гладкие), Mods-Config (guiFactory), normals no-op на Sildur's/BSL (якорь `= color` Complementary-специфичен), Unbound+normals=NormalM-чёрный (подозрение: currentNormalTexture=0, зонд PBRBIND), Unbound+normals-active 00:02:53 скомпилилось; BSL рисует реально, Sildur's/Compl чёрные; белый лабиринт 01:14 (режим неизвестен); флуд 1282 355k с 00:51.
+- ВАЙП 27.09 12:26:04-05: ~600 файлов src+resources перезаписаны старым содержимым за 2с (метки пакетом; .git цел). Съедены: 11 файлов до pre-b2e622b7 + 2 свежие правки + эти самые записи evidence. Восстановлено: 11 файлов из b2e622b7 дословно + guiFactory/SOLIDUMP/PBRBIND; трио перепроверено после повторного затирания (метки совпали до секунды — вайпер бил дважды). Пересборка зелёная, jar побайтово верен.
+- ДЕПЛОЙ 12:58:53 (игра закрыта, javaw=лаунчер): mods-jar содержит PBRBIND+guiFactory+SOLIDUMP+FORKCLIP (проверено по 3 классам). IMPORTANT-коммит 84e3196d6.
+- Дальше: запуск + Unbound + минута → `[PBRBIND]` вердикт (нет строк = хук биндов мёртв; curNormal=0 = holder-путь).
+
