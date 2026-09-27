@@ -133,6 +133,8 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
     private SpecialCondition special = null;
     private boolean shouldBindPBR;
     private int currentNormalTexture;
+    // TEMPORARY counter for the [PBRBIND] probe (2026-09-27). Remove with it.
+    private static int pbrProbeCount = 0;
     private int currentSpecularTexture;
     private final PackDirectives packDirectives;
     private ColorSpace currentColorSpace;
@@ -1382,6 +1384,20 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
 
     @Override
     public void onBindTexture(int id) {
+        // TEMPORARY probe (2026-09-27, cleanup with the PBR-black verdict): the
+        // Unbound normals view shows pure black with alpha intact, i.e. normalM
+        // == (-1,-1,-1) on every face. Only an all-black `normals` sample does
+        // that; the prime suspect is currentNormalTexture stuck at 0 because the
+        // texture.MixinGlStateManager bind hook (require=0) missed in production
+        // and TextureTracker never notified the pipeline. KILLER: these lines
+        // ABSENT from the log = hook dead upstream; PRESENT with curNormal=0
+        // forever = holder path broken downstream. First 12 only, no throttle
+        // discipline needed.
+        if (pbrProbeCount < 12) {
+            Iris.logger.info("[PBRBIND] id={} shouldBindPBR={} inWorld={} curNormal={} curSpec={}", id,
+                    shouldBindPBR, isRenderingWorld, currentNormalTexture, currentSpecularTexture);
+            pbrProbeCount++;
+        }
         if (shouldBindPBR && isRenderingWorld) {
             PBRTextureHolder pbrHolder = PBRTextureManager.INSTANCE.getOrLoadHolder(id);
               currentNormalTexture = pbrHolder.getNormalTexture().getGlTextureId();

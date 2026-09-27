@@ -169,6 +169,34 @@ public class IrisChunkProgramOverrides {
             }
         }
 
+        // TEMPORARY probe (2026-09-26, cleanup with the Sildur's-dark investigation):
+        // Sildur's packs show shaded-DARK terrain while [DEBUGVIEW] solid-active is
+        // logged and Complementary shows magenta in the same session. Dump the FINAL
+        // post-override solid fragment source so we can see whether the magenta
+        // landed in the real main() or in a comment/dead copy. One file per reload,
+        // user-paced, no throttle needed. KILLER: magenta at real main() start =>
+        // override program is correct and the dark pixels come from another path;
+        // magenta missing/misplaced => fix the injection anchor.
+        if (pass == IrisTerrainPass.GBUFFER_SOLID) {
+            try {
+                java.nio.file.Path out = net.minecraft.client.Minecraft.getMinecraft().gameDir.toPath()
+                        .resolve("patched_shaders/9xx_debug_final_solid.fsh");
+                java.nio.file.Files.write(out,
+                        source.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                java.util.regex.Matcher m = java.util.regex.Pattern
+                        .compile("void\\s+main\\s*\\([^)]*\\)\\s*\\{[^\\{]{0,300}")
+                        .matcher(source);
+                if (m.find()) {
+                    Iris.logger.info("[SOLIDUMP] wrote {} chars, main head: {}", source.length(),
+                            m.group().replace('\n', '|'));
+                } else {
+                    Iris.logger.info("[SOLIDUMP] wrote {} chars, NO main() found", source.length());
+                }
+            } catch (Exception e) {
+                Iris.logger.warn("[SOLIDUMP] dump failed: {}", e.toString());
+            }
+        }
+
         return new GlShader(device, ShaderType.FRAGMENT, new ResourceLocation("iris",
                 "sodium-terrain-" + pass.toString().toLowerCase(Locale.ROOT) + ".fsh"), source, EMPTY_CONSTANTS);
     }

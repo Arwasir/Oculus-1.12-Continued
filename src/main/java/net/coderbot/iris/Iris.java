@@ -58,7 +58,7 @@ import java.util.zip.ZipError;
 import java.util.zip.ZipException;
 
 @ExtensionMethod({TextComponentExtension.class})
-@Mod(modid = Iris.MODID)
+@Mod(modid = Iris.MODID, guiFactory = "net.coderbot.iris.gui.OculusGuiFactory")
 public class Iris {
     public static final String MODID = "oculus";
 

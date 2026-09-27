@@ -145,6 +145,51 @@ warnings: Tessellator.end unmappable), `fabulous/MixinDisableFabulousGraphics`.
 - Checkpoint commit (по просьбе юзера): terrain renders + hover-alpha + GUI layout. Дальше по плану в handoff.
 
 
+## 2026-09-26 ~17:00 — Mods-вкладка (Config) + Sildur's-dark, сессия 16:33
+- Кнопки Config не было потому что `@Mod(modid)` без `guiFactory` (Iris.java:61); фабрика `OculusGuiFactory` существовала, но Forge о ней не знал — javadoc врал про 'wired'. Фикс одной строкой: `guiFactory="net.coderbot.iris.gui.OculusGuiFactory"` (byte-check: строка в Iris.class). В сборке, ждёт деплоя (игра запущена).
+- Дампы `patched_shaders/101_*` — это PRE-override исходники (дампер `PatchedShaderPrinter` пишет выход пайплайна, FORKCLIP/solid ложатся позже в `IrisChunkProgramOverrides`). Вывод 'solid не в дампе => не применился' НЕВАЛИДЕН. Смотреть только лог: `[FORKCLIP] replaced` + `[DEBUGVIEW] solid active` Friedman 16:41:02-28 на КАЖДОЙ перезагрузке.
+- Противоречие сессии: Complementary/BSL/Unbound = маджента, Sildur's Vibrant/Fabulous = тёмный ШЕЙДЖЕННЫЙ (вариации света => реальный выход пака, не грейдинг мадженты) — при зажжённом solid на всех перезагрузках. `[TERRAIN PROG]` 16:35: SOLID/CUTOUT/CUTOUT_MIPPED→handle=17, TRANSLUCENT→20, null нет (но бюджет 30 исчерпан на старте — для Sildur's маршрутизации нет).
+- Гипотеза: маджента села не в настоящий main() (коммент/мёртвая копия в Sildur's) либо тёмные пиксели идут мимо GBUFFER_SOLID. Зонд `[SOLIDUMP]` (TEMPORARY): пишет ФИНАЛЬНЫЙ solid-fsh в `patched_shaders/9xx_debug_final_solid.fsh` + main-head в лог на каждой перезагрузке. Киллер сформулирован в комментарии зонда. В сборке, ждёт деплоя.
+- Облака на BSL/Sildur's 16:41 гладкие (квадраты ушли) — LINEAR пак-шума `verified 2026-09-26` по скриншотам; Reimagined-диттер — собственный пак. Жду подверждения юзера.
+- Sildur's-тёмный = реальный чёрный выход DoLighting (pack-independent remediation всё ещё впереди): solid OFF → чернота означает бисект DoLighting остаётся планом.
+
+
+## 2026-09-27 ~00:05 — normals no-op объяснён; Unbound normals ACTIVE; натуральный рендер 00:00
+- Жалоба 'normals ничего не меняет' ПОДТВЕРЖДЕНА логом: 00:01:22-00:01:46 `normals view requested but store anchor not found; rendering normally` на Sildur's Vibrant и BSL — их fsh пишут НЕ `gl_FragData[0] = color;` (Sildur's: `= cAlbedo`), якорь Complementary-специфичен (так и задокументировано в комментарии). Это silent no-op by design, не баг рантайма.
+- 00:02:51 Unbound → `normals view ACTIVE` + НЕТ ошибок компиляции → `normalM` в scope main'а Unbound, инжекция валидна. Проверка 9xx-файла (114334 chars, Unbound-final): мадженты нет (режим normals), стор заменён на `gl_FragData[0] = vec4(normalM * 0.5 + 0.5, 1.0);`. `[SOLIDUMP]` main-heads: BSL (18305) `albedo = texture2D(texture, texCoord) * vec4(color.rgb, 1.0f); vec3 newNormal = normal;`, Unbound (114334) `vec4 color = textureAF(tex, texCoord);`.
+- Кадры 00:00-00:01: НАТУРАЛЬНЫЙ текстурный+освещённый террейн (трава/земля/лава/деревья) — пак до 00:00:53 неизвестен (лог начинается 00:00:00; в 00:00:53 Reimagined). Если это Complementary-семья с debug off/missing-anchor → DoLighting ТАМ РАБОТАЕТ, чёрен только Sildur's. Жду от юзера: пак + debugView=off на Unbound.
+- Новая сессия (~23:xx 26.09) на НОВОМ jar: `[SOLIDUMP]` шьётся (guiFactory+зонд в деле). BUILDSTAMP grep дал пусто — проверить шаблон поиска, не jar (SOLIDUMP доказывает новый код).
+
+
+## 2026-09-27 ~00:10 — BSL renders / Sildur's+Complementary black (со слов юзера)
+- Исключено по коду: имена атлас-сэмплеров (`tex/texture/gtexture` все биндятся `IrisSamplers.addLevelSamplers:135-138`); `glColor` течёт (`105 vsh: glColorRaw = iris_Color`, BSL тем же `color` работает); `viewWidth/viewHeight/aspectRatio` подаются (`ViewportUniforms` в `CommonUniforms:53`, PER_FRAME).
+- `glColorRaw` нет в нашем коде — это код пака (vsh пишет, fsh читает `in vec4`), цепочка цела.
+- Остаток подозреваемых для Unbound-черноты: входы расчёта света (lightmap/shadow/skyLight/normalM), НЕ геометрия/текстура/вьюпорт.
+- Развилка ждёт ответа юзера: что видно на Unbound+normals-active (00:02:53, скомпилилось без ошибок). Цветные нормали = виноват только свет; чернота = сломан и normalM (vsh-путь нормалей) — разные ветки чинить.
+- Sildur's-финал всё ещё нужен: 9xx сейчас Unbound (114334). Просьба юзеру: Sildur's + reload → читаю посадку мадженты.
+
+
+## 2026-09-27 ~00:30 — Unbound+normals = ЧЁРНЫЙ с живой альфой → дело normalM=(-1,-1,-1), зонд [PBRBIND]
+- Кадр 00:23: листва вырезана (discard/alpha живы — наша программа рисует: дискард раньше стора выполняется), небо сквозь дыры, факел цветной, террейн чисто чёрный. Наш стор `vec4(normalM*0.5+0.5, 1.0)` => normalM == (-1,-1,-1) на ВСЕХ гранях. Единственный производитель точного (-1,-1,-1): семпл `normals` (0,0,0)*2-1.
+- Исключено: `normal`-varying пишется (`105 vsh:442 normal = normalize(iris_NormalMatrix * iris_Normal)`), iris_Normal течёт (BSL тем же путём освещён верно), дефолт PBR flat корректен (`PBRType.NORMAL 0x7F7FFFFF` = 127,127,255 + upload в `DynamicTexture`-ctor; `init()` вызывается `Iris.onRenderSystemInit:108`; `defaultHolder` ссылается на поля, не снапшоты).
+- Остался один путь к чёрному: `currentNormalTexture == 0` (юнит без текстуры семплит (0,0,0,1)). Подозреваемый: `texture.MixinGlStateManager.iris$onBindTexture` (require=0!) молча мимо в проде → `TextureTracker` мёртв → pipeline не уведомлён. Refmap запись ЕСТЬ (`bindTexture -> func_179144_i(I)V`), но require=0 прощает промах — валидность SRG не подтверждена (mc-source недоступен: сабагенты down).
+- Зонд `[PBRBIND]` (TEMPORARY, в `onBindTexture`, первые 12): `id/shouldBindPBR/inWorld/curNormal/curSpec`. Киллер: строк НЕТ вообще = хук мёртв выше по течению; есть с curNormal=0 навсегда = сломан holder-путь ниже. Собран (BUILD SUCCESSFUL 43s, byte-check PBRBIND=True), ждёт деплоя (игра запущена).
+
+
+## 2026-09-27 ~01:20 — БЕЛЫЙ ЛАБИРИНТ на чёрном (кадры 01:14-01:15, Reimagined→Unbound, режим на момент кадров НЕИЗВЕСТЕН)
+- Белые угловатые линии, перспективно-корректны на блоках; факел красный, небо сепия, хотбар норма.
+- Жёсткое ограничение: через normals-математику (`texel*2-1`, нормализация) crisp white НЕВОЗМОЖЕН (1,1,1 -> 0.79 grey; 0,0,0 -> black). Белое = либо ненормализованный (1,1,1), либо кадры сняты НЕ в normals (real output: атлас/семплер битый), либо composite.
+- Кандидаты: контаминация `normals`-юнита чужим id (шрифт? но математика не даёт white — слабый); битый атлас на фоне флуда 1282 (355k @ Post render с 00:51 — возможно, GL-состояние плывёт); POM Unbound с битым height (режим off?).
+- Не гадаю: нужны режим на 01:14 (off/normals/solid), повторяется ли сейчас + на каком паке. Деплой PBRBIND всё ещё заблокирован (игра запущена, в логе PBRBIND=0 — старый jar).
+
+
+## 2026-09-27 ~01:30 — ДЕПЛОЙ PBRBIND + IMPORTANT-коммит (игра закрыта 01:16:29)
+- Сессия завершена 01:16:29 (`SoundSystem shutting down`); зомби javaw 18152 висит, копию не блокирует (паттерн подтверждён в 4-й раз).
+- Деплой `build/libs` → mods (бэкап `.bak-<stamp>`), byte-check ДЕПЛОЙНОГО jar по трём классам: `DeferredWorldRenderingPipeline: PBRBIND=True`, `Iris: guiFactory=True`, `Overrides: SOLIDUMP=True, FORKCLIP=True`.
+- Флуд `GL ERROR 1282 @ Post render` 355k строк с 00:51:35 — открыт, после PBR-вердикта. Возможно связан с порчей текстур (лабиринт).
+- IMPORTANT-коммит (по просьбе юзера): небо (sun/moon-тоггл на RenderGlobal, lens-flare сужен), ховер-альфа (disable-сторона не чистит флаги), конфиг через Mods (guiFactory), паритет юниформов, LINEAR шумов, зонды SOLIDUMP+PBRBIND. Открыто: PBR-чернота (Unbound/Sildur's), белый лабиринт, 1282-флуд.
+
+
 ## 2026-09-25 ~23:10 — квадрат у солнца: сужено до lens-flare/директив, убито 4 версии (verified чтением дампов+кода)
 - Убито: ванильный sun-quad как таковой (ftransform во всех sky-вершинниках + маленький корректный диск присутствует); ванильные облака (пак душит сам: discard + gl_Position=vec4(-1) в program/gbuffers_clouds.glsl, проверено в zip); спрайт шейдера (все свечения/туманности в Complementary — процедурный fullscreen в deferred/composite: GetNightNebula и т.д., мировых quad-спрайтов нет); garbage-террейн (позиция привязана к солнцу, вето юзера).
 - Карта фаз ПОЛНАЯ: getCondition покрывает CLOUDS/SUN/MOON/STARS (sun/moon quads идут SKY-программой — корректно для Complementary, ей нужны ванильные диски). PackDirectives sun/moon default true — тоггл для Complementary no-op by design.
