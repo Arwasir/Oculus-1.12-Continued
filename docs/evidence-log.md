@@ -216,6 +216,11 @@ warnings: Tessellator.end unmappable), `fabulous/MixinDisableFabulousGraphics`.
 - Дальше: запуск + Unbound + минута → `[PBRBIND]` вердикт (нет строк = хук биндов мёртв; curNormal=0 = holder-путь).
 
 
+## 2026-09-28 ~23:25 — texture-хуки require 0→1 (по требованию юзера), деплой
+- `texture.MixinGlStateManager`: bindTexture/glTexImage2D/deleteTexture переведены на require=1 + доктрина fail-fast (молчаливый промах = чёрные нормали навсегда). Сборка без clean зелёная 51с; refmap ПОЛНЫЙ (37546, все 5 записей); DEPLOY 23:25 (игры нет).
+- Если старт упадёт — краш-репорт назовёт точный таргет (доктрина CloudsOverride-14:04). Дальше: запуск + Unbound → `[PBRBIND]` + цвет террейна.
+
+
 ## 2026-09-27 ~20:15 — краш старта (пустой refmap) + ФЛАППИНГ дерева доказан
 - Краш 14:04: `MixinOptions_CloudsOverride` не нашёл `shouldRenderClouds`: refmap в деплойном jar = 34 байта (пустой) против 37026 у рабочего. Причина: инкрементальная сборка без clean не перегенерила refmap (ловушка AGENTS.md; директива 'без clean' для этого случая отменена — refmap всегда только через clean). Метод ванильный, живой (MCP GameSettings:1352), миксин старый — виноват только артефакт сборки.
 - Флаппинг: в ~19:5x файл Overrides на диске содержал TEXEL-эру (мой Read + `error: unmappable character Cp1251` из javac + маркеры свежего jar: TEXEL=True/SOLIDUMP=False), а в 19:55:38 — уже корректный (mtime; кем — неизвестно, не я). Хэши до/после 5-минутной пересборки идентичны — во время сборки не флапало.
