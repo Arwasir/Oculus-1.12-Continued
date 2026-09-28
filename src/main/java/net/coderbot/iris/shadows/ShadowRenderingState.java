@@ -13,6 +13,11 @@ import net.minecraft.entity.Entity;
  * {@link #shouldRenderEntity}/{@link #shouldRenderBlockEntities} to skip entities
  * that the pack doesn't want in the shadow map.
  *
+ * <p>Restored 2026-09-27 (R2): callers are {@code MixinRenderManager} (top-level)
+ * and {@code MixinTileEntityRendererDispatcher}, plus the
+ * {@code beginEntityFiltering} publish/reset calls in
+ * {@code ShadowRenderer.renderShadows}.</p>
+ *
  * <p>The fork (net.oculus) gates <b>every</b> downstream mixin on
  * {@link #areShadowsCurrentlyBeingRendered()}; this port replicates the same gating
  * by delegating to {@link ShadowRenderer#ACTIVE}.</p>

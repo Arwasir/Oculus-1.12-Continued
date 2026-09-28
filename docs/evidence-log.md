@@ -222,3 +222,8 @@ warnings: Tessellator.end unmappable), `fabulous/MixinDisableFabulousGraphics`.
 - Пересборка clean (5м05с, без ошибок) + хэш-контроль: jar верен (FORKCLIP+SOLIDUMP+PBRBIND, TEXEL=False, refmap 37026 с CloudsOverride). ДЕПЛОЙ 20:12:47 (игра упала — процессов нет).
 - Урок: `git status` чист ≠ правда при флаппинге в пределах гранулярности меток (racy-clean); проверять только `git hash-object` vs index + побайтовый jar.
 
+
+## 2026-09-27 ~21:00 — R1–R7 внедрены, сборка без clean зелёная (верификация, без деплоя)
+- R1: сброс GL/StateTracker/resetDirectives в reload() (импорты + 2 ханка). R2: фильтр теней в топ-MixinRenderManager (таргеты сверены с декомпилом RenderManager:349/435) + вызовы begin/reset в renderShadows + регистрация диспетчера в json + javadoc. R3: 5× require 0→1 в MixinSodiumWorldRenderer + доктрина (таргеты Relictium на месте). R4: setActiveTexture(0) в renderEntities. R5: destroy() интерфейса + обоих конвертеров + вызов. R7: цикл destroy shadowComputes. R6: 3× GL_DEBUG_OUTPUT.
+- Сборка compileJava reobfJar без clean: SUCCESSFUL 2м10с, без ошибок. Refmap ПОЛНЫЙ (37546, entries renderEntityStatic/renderMultipass/shouldRenderClouds/TileEntityDispatcher есть; updateChunks/drawChunkLayer отсутствуют by design — remap=false, имена Relictium стабильны). guiFactory на месте. Деплоя нет (только проверка).
+

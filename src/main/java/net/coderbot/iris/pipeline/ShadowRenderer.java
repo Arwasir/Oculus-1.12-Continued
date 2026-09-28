@@ -349,6 +349,13 @@ public class ShadowRenderer {
     }
 
     private void renderEntities(LevelRenderer levelRenderer, Frustum frustum, MultiBufferSource.BufferSource bufferSource, PoseStack modelView, double cameraX, double cameraY, double cameraZ, float tickDelta) {
+        // 67dee97d Cluster-A-leak fix (restored 2026-09-27, R4): vanilla entity
+        // rendering binds textures assuming the active unit is 0 (mc-source: none
+        // of those paths call setActiveTexture first). The shadow pass inherits
+        // whatever unit the main pass left behind, so reset it here before the
+        // shadow entity loop. Dropped from the tree before the b2e622b73 snapshot.
+        GlStateManager.setActiveTexture(GL13.GL_TEXTURE0);
+
         RenderManager dispatcher = levelRenderer.getEntityRenderDispatcher();
 
         int shadowEntities = 0;
@@ -574,6 +581,14 @@ public class ShadowRenderer {
 
         MultiBufferSource.BufferSource bufferSource = buffers.bufferSource();
 
+        // Publish per-entity filtering flags for the shadow pass (restored
+        // 2026-09-27, R2): the top-level MixinRenderManager and
+        // MixinTileEntityRendererDispatcher read these to skip entities that
+        // the shader pack doesn't want in the shadow map. Without this call
+        // the flags stay at their defaults and pack culling is ignored.
+        net.coderbot.iris.shadows.ShadowRenderingState.beginEntityFiltering(
+                shouldRenderEntities, shouldRenderPlayer, shouldRenderBlockEntities);
+
         if (shouldRenderEntities) {
             renderEntities(levelRenderer, entityShadowFrustum, bufferSource, modelView, cameraX, cameraY, cameraZ, tickDelta);
         } else if (shouldRenderPlayer) {
@@ -583,6 +598,11 @@ public class ShadowRenderer {
         if (shouldRenderBlockEntities) {
             renderBlockEntities(bufferSource, modelView, cameraX, cameraY, cameraZ, tickDelta, hasEntityFrustum);
         }
+
+        // Reset filtering flags (good hygiene; areShadowsCurrentlyBeingRendered()
+        // is false by this point so the mixin gates wouldn't fire, but keep state
+        // clean — statics outlive the pipeline, see R1).
+        net.coderbot.iris.shadows.ShadowRenderingState.beginEntityFiltering(true, true, true);
 
         profiler.startSection("draw entities");
 

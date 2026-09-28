@@ -30,6 +30,7 @@
     "MixinParticleManager",
     "MixinRenderTarget",
     "MixinTheEndPortalRenderer",
+    "MixinTileEntityRendererDispatcher",
     "MixinTitleScreen",
     "entity_render_context.MixinBlockRenderManager",
     "shadows.ChunkInfoAccessor",

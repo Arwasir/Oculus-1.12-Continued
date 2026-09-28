@@ -68,4 +68,11 @@ public class ColorSpaceComputeConverter implements ColorSpaceConverter {
         IrisRenderSystem.memoryBarrier(GL42.GL_SHADER_IMAGE_ACCESS_BARRIER_BIT | GL42.GL_TEXTURE_FETCH_BARRIER_BIT);
         ComputeProgram.unbind();
     }
+
+    @Override
+    public void destroy() {
+        if (program != null) {
+            program.destroy();
+        }
+    }
 }

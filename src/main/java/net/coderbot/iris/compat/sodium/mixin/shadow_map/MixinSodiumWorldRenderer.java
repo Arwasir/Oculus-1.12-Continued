@@ -21,6 +21,15 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  * <p>
  * Also ensures that the visibility graph is always rebuilt in the shadow pass, since the shadow camera is generally
  * always moving.
+ *
+ * <p>2026-09-12 doctrine (restored 2026-09-27, R3): the injections below that swap
+ * chunk-visibility state between the main and shadow passes are load-bearing and stay
+ * {@code require = 1}. Without the swap, the shadow frustum's visibility overwrites the
+ * main pass's list and chunks disappear behind the camera. At {@code require = 0} a
+ * target that no longer matches Relictium fails silently and looks like a culling bug.
+ * If the game refuses to start with a MixinApplyError naming one of these, that IS the
+ * answer: update the target descriptor against Relictium's current source — do not
+ * set it back to 0.</p>
  */
 @Mixin(value = SodiumWorldRenderer.class, remap = false)
 public class MixinSodiumWorldRenderer {
@@ -81,7 +90,7 @@ public class MixinSodiumWorldRenderer {
         }
     }
 
-    @Inject(method = "updateChunks", at = @At("RETURN"), require = 0)
+    @Inject(method = "updateChunks", at = @At("RETURN"), require = 1)
     private void iris$captureVisibleBlockEntities(Frustum frustum, float ticks, boolean hasForcedFrustum, int frame, boolean spectator, CallbackInfo ci) {
         if (ShadowRenderingState.areShadowsCurrentlyBeingRendered()) {
             ShadowRenderer.visibleBlockEntities.addAll(this.chunkRenderManager.getVisibleBlockEntities());
@@ -91,7 +100,7 @@ public class MixinSodiumWorldRenderer {
     @Inject(method = "scheduleTerrainUpdate()V", remap = false,
             at = @At(value = "INVOKE",
                     target = "me/jellysquid/mods/sodium/client/render/chunk/ChunkRenderManager.markDirty ()V",
-                    remap = false), require = 0)
+                    remap = false), require = 1)
     private void iris$ensureStateSwappedBeforeMarkDirty(CallbackInfo ci) {
         iris$ensureStateSwapped();
     }
@@ -102,7 +111,7 @@ public class MixinSodiumWorldRenderer {
             at = @At(value = "FIELD",
                     target = "me/jellysquid/mods/sodium/client/render/SodiumWorldRenderer.lastCameraX : D",
                     ordinal = 0,
-                    remap = false), require = 0)
+                    remap = false), require = 1)
     private void iris$ensureStateSwappedInUpdateChunks(Frustum frustum, float ticks, boolean hasForcedFrustum, int frame, boolean spectator, CallbackInfo ci) {
         iris$ensureStateSwapped();
     }
@@ -111,7 +120,7 @@ public class MixinSodiumWorldRenderer {
             at = @At(value = "FIELD",
                     target = "me/jellysquid/mods/sodium/client/render/SodiumWorldRenderer.lastCameraX : D",
                     ordinal = 0,
-                    remap = false), require = 0)
+                    remap = false), require = 1)
     private double iris$forceChunkGraphRebuildInShadowPass(SodiumWorldRenderer worldRenderer) {
         if (ShadowRenderingState.areShadowsCurrentlyBeingRendered()) {
             // Returning NaN forces the comparison with the current camera to return false, making SodiumWorldRenderer
@@ -125,7 +134,7 @@ public class MixinSodiumWorldRenderer {
         }
     }
 
-    @Inject(method = "drawChunkLayer", remap = false, at = @At("HEAD"), require = 0)
+    @Inject(method = "drawChunkLayer", remap = false, at = @At("HEAD"), require = 1)
     private void iris$beforeDrawChunkLayer(BlockRenderLayer renderLayer, double x, double y, double z, CallbackInfo ci) {
         iris$ensureStateSwapped();
     }

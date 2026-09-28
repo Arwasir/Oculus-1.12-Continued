@@ -797,6 +797,24 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
 
         // Destroy custom textures and the static samplers (normals, specular, and noise)
         customTextureManager.destroy();
+
+        // Destroy the color space converter (program + FBO + texture).
+        // Restored 2026-09-27 (R5): without this call every shader reload leaks
+        // one program, one framebuffer and one texture. Dropped from the tree
+        // before the b2e622b73 snapshot (along with the destroy() methods below).
+        colorSpaceConverter.destroy();
+
+        // Destroy shadow compute programs (2026-09-27, R7): owned GL programs
+        // that outlive the targets above; without this every reload leaks one
+        // program per shadow compute stage (Complementary ships shadowcomp.csh).
+        if (shadowComputes != null) {
+            for (ComputeProgram computeProgram : shadowComputes) {
+                if (computeProgram != null) {
+                    computeProgram.destroy();
+                }
+            }
+        }
+
         whitePixel.deleteGlTexture();
     }
 

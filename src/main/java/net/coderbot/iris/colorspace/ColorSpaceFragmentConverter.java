@@ -79,6 +79,20 @@ public class ColorSpaceFragmentConverter implements ColorSpaceConverter {
         this.program = builder.build();
     }
 
+    @Override
+    public void destroy() {
+        if (program != null) {
+            program.destroy();
+        }
+        if (framebuffer != null) {
+            framebuffer.destroy();
+        }
+        if (swapTexture != 0) {
+            GlStateManager.deleteTexture(swapTexture);
+            swapTexture = 0;
+        }
+    }
+
     public void process(int targetImage) {
         if (colorSpace == ColorSpace.SRGB) return;
 
