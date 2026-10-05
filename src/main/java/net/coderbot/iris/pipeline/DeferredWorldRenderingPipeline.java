@@ -966,7 +966,19 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
                 IrisSamplers.addRenderTargetSamplers(customTextureSamplerInterceptor, flipped, renderTargets, false);
                 IrisImages.addRenderTargetImages(builder, flipped, renderTargets);
 
-                IrisSamplers.addLevelSamplers(customTextureSamplerInterceptor, this, whitePixel, new InputAvailability(true, true, false));
+            IrisSamplers.addLevelSamplers(customTextureSamplerInterceptor, this, whitePixel, new InputAvailability(true, true, false));
+
+            // 2026-10-05 (PBRBIND verdict): the sodium terrain program samples the
+            // PBR `normals` / `specular` maps, but shouldBindPBR was only ever set
+            // in createPassInner (composite path) — which never sees those samplers,
+            // and even there the check runs BEFORE addLevelSamplers. Result: the
+            // flag stayed false forever, onBindTexture skipped the holder update,
+            // currentNormalTexture stayed 0 and every PBR-sampling pack rendered
+            // black terrain (BSL never samples them, so it worked). This MUST run
+            // AFTER addLevelSamplers, which registers both names unconditionally.
+            if (!shouldBindPBR) {
+                shouldBindPBR = IrisSamplers.hasPBRSamplers(customTextureSamplerInterceptor);
+            }
 
                 IrisSamplers.addNoiseSampler(customTextureSamplerInterceptor, customTextureManager.getNoiseTexture());
 
@@ -1412,8 +1424,9 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
         // while rendering the world. KILLER: id==atlas + curNormal==atlas holder
         // = correct feed (look elsewhere); font/foreign id or flipping curNormal
         // = contamination (white-maze suspect); permanent 0 = holder path broken
-        // (black suspect). First 12 world-phase binds only.
-        if (isRenderingWorld && pbrProbeCount < 12) {
+        // (black suspect). Gate changed 2026-10-05: fire only once shouldBindPBR
+        // is true (first 12), so the startup budget-burn can't repeat.
+        if (shouldBindPBR && pbrProbeCount < 12) {
             Iris.logger.info("[PBRBIND] id={} shouldBindPBR={} inWorld={} curNormal={} curSpec={}", id,
                     shouldBindPBR, isRenderingWorld, currentNormalTexture, currentSpecularTexture);
             pbrProbeCount++;
