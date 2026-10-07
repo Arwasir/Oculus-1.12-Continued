@@ -160,9 +160,16 @@ public class IrisChunkProgramOverrides {
                 java.util.regex.Matcher storeMatcher = java.util.regex.Pattern
                         .compile("gl_FragData\\s*\\[\\s*0\\s*\\]\\s*=\\s*color\\s*;")
                         .matcher(source);
+                // BISECT 2026-10-05: show the RAW vertex normal (`normal`), NOT the
+                // post-DoLighting `normalM`. With the `normals`-texture feed fixed
+                // (flat, PBRBIND-proven) Unbound still shows black — so either the
+                // vertex normal itself is bad (attribute/matrix) or DoLighting mangles
+                // it (bump/TBN/inverse/NaN). KILLER: COLORS here = vertex path fine,
+                // mangle is inside DoLighting; BLACK here = `normal` varying itself
+                // is broken (iris_Normal attribute or iris_NormalMatrix upload).
                 if (storeMatcher.find()) {
-                    source = storeMatcher.replaceAll("gl_FragData[0] = vec4(normalM * 0.5 + 0.5, 1.0);");
-                    Iris.logger.info("[DEBUGVIEW] normals view active on GBUFFER_SOLID");
+                    source = storeMatcher.replaceAll("gl_FragData[0] = vec4(normal * 0.5 + 0.5, 1.0);");
+                    Iris.logger.info("[DEBUGVIEW] normals(raw) view active on GBUFFER_SOLID");
                 } else {
                     Iris.logger.warn("[DEBUGVIEW] normals view requested but store anchor not found; rendering normally");
                 }

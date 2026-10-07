@@ -237,3 +237,9 @@ warnings: Tessellator.end unmappable), `fabulous/MixinDisableFabulousGraphics`.
 - R1: сброс GL/StateTracker/resetDirectives в reload() (импорты + 2 ханка). R2: фильтр теней в топ-MixinRenderManager (таргеты сверены с декомпилом RenderManager:349/435) + вызовы begin/reset в renderShadows + регистрация диспетчера в json + javadoc. R3: 5× require 0→1 в MixinSodiumWorldRenderer + доктрина (таргеты Relictium на месте). R4: setActiveTexture(0) в renderEntities. R5: destroy() интерфейса + обоих конвертеров + вызов. R7: цикл destroy shadowComputes. R6: 3× GL_DEBUG_OUTPUT.
 - Сборка compileJava reobfJar без clean: SUCCESSFUL 2м10с, без ошибок. Refmap ПОЛНЫЙ (37546, entries renderEntityStatic/renderMultipass/shouldRenderClouds/TileEntityDispatcher есть; updateChunks/drawChunkLayer отсутствуют by design — remap=false, имена Relictium стабильны). guiFactory на месте. Деплоя нет (только проверка).
 
+
+## 2026-10-05 ~22:48 — PBRBIND-вердикт ч.2: shouldBindPBR=true, curNormal=6/curSpec=7 СТАБИЛЬНО (фикс работает)
+- Сессия 22:45 (деплой с фиксом): 12 строк world-фазы — первая `shouldBindPBR=true/cur=0` (переходный), остальные `curNormal=6 curSpec=7` на id 39/43/21/10/44/96/95 БЕЗ флипа. Контаминации шрифтом в этом окне нет; holder-путь отдаёт стабильные текстуры (ваниль без _n → flat-дефолт, как и должно).
+- Ошибок нет (только benign block-ID warnings). FORKCLIP+normals-active шьются на перезагрузках (Reimagined 126054, Unbound 114334 chars).
+- Остался один datum: картинка. Юзер гоняет паки (Unbound→Vibrant→Reimagined→Unbound 22:45–22:48) — жду скрины: Unbound+normals должен дать ЦВЕТНЫЕ нормали, Sildur's-real — освещённый террейн.
+
