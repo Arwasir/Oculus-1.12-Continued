@@ -239,7 +239,7 @@ public class IrisChunkProgramOverrides {
                 builder.attachShader(geomShader);
             }
 
-            return builder.attachShader(vertShader)
+            ChunkProgram builtProgram = builder.attachShader(vertShader)
                     .attachShader(fragShader)
                     .bindAttribute("iris_Pos", ChunkShaderBindingPoints.POSITION)
                     .bindAttribute("iris_Color", ChunkShaderBindingPoints.COLOR)
@@ -250,7 +250,6 @@ public class IrisChunkProgramOverrides {
                     .bindAttribute("mc_midTexCoord", IrisChunkShaderBindingPoints.MID_TEX_COORD)
                     .bindAttribute("mc_Entity", IrisChunkShaderBindingPoints.BLOCK_ID)
                     .bindAttribute("at_midBlock", IrisChunkShaderBindingPoints.MID_BLOCK)
-                    .bindAttribute("iris_ModelOffset", ChunkShaderBindingPoints.MODEL_OFFSET)
                     .build((program, name) -> {
                         ProgramUniforms uniforms = pipeline.initUniforms(name);
                         ProgramSamplers samplers;
@@ -266,6 +265,25 @@ public class IrisChunkProgramOverrides {
 
                         return new IrisChunkProgram(device, program, name, uniforms, samplers, images);
                     });
+
+            // TEMPORARY probe (2026-10-08, remove with the terrain-normal verdict):
+            // NORMAL FEED proved CPU-side normals sane, TERRAIN FEED proved
+            // override+XHFP+extended+det=1, yet the shader reads zero normals.
+            // Reads back the LINKED locations. KILLER: iris_Normal==5 =>
+            // program side fine, VAO pointer guilty; anything else => our
+            // bindAttribute did not take effect and the attribute floats
+            // unbound (reads 0,0,0,1 => normalize(0) => black/NaN).
+            try {
+                int locN = org.lwjgl.opengl.GL20.glGetAttribLocation(builtProgram.handle(), "iris_Normal");
+                int locP = org.lwjgl.opengl.GL20.glGetAttribLocation(builtProgram.handle(), "iris_Pos");
+                int locT = org.lwjgl.opengl.GL20.glGetAttribLocation(builtProgram.handle(), "at_tangent");
+                Iris.logger.info("[ATTRIB LOC] pass={} iris_Normal={} iris_Pos={} at_tangent={} (expect 5/<pos>/6)",
+                        pass, locN, locP, locT);
+            } catch (Exception e) {
+                Iris.logger.info("[ATTRIB LOC] pass={} query failed: {}", pass, e.toString());
+            }
+
+            return builtProgram;
         } finally {
             vertShader.delete();
             if (geomShader != null) {

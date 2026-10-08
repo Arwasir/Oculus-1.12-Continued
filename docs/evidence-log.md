@@ -265,3 +265,8 @@ warnings: Tessellator.end unmappable), `fabulous/MixinDisableFabulousGraphics`.
 - Геометрия при этом корректна, а она идёт через тот же `setup()` (`iris_ModelViewMatrix` из того же кода загрузки) — значит механизм аплоада матриц жив, матрица sane. Остаток: нули в атрибуте `iris_Normal` на стороне GPU при живых данных writer'а — или нули уже в writer'е.
 - Зонд `[NORMAL FEED]` (первые 3 квада: normal xyz + packed hex + q0 xyz) собран и задеплоен 22:44, бэкап `.bak-20261008-2244`. Киллер: нули здесь = сломан writer/quad; sane здесь = VAO/binding теряет данные между буфером и шейдером.
 
+
+## 2026-10-08 ~22:57 — NORMAL FEED вердикт: CPU-нормали sane (writer невиновен)
+- `[NORMAL FEED] n=2 normal=(0.0,1.0,0.0) packed=0x7f00`, `n=3 normal=(-0.0,1.0,0.0) packed=0x7f00`, `n=3 normal=(1.0,-0.0,0.0) packed=0x7f` — writer пишет корректные нормали в XHFP-буфер (позиции тех же квадов sane). Плюс VSH объявляет `attribute vec3 iris_Normal` (105:10), программа биндит его на 5, VAO держит array 5 enabled (ATLAS BIND nrm=5).
+- Итого цепочка цела везде, кроме последнего звена: linked-location атрибута в GL-программе vs VAO-указатель. Зонд `[ATTRIB LOC]` (glGetAttribLocation после линка: iris_Normal/iris_Pos/at_tangent) собран и задеплоен 22:57, бэкап `.bak-20261008-2257`. Киллер: iris_Normal==5 = виноват VAO-указатель; иначе = bindAttribute не сработал и атрибут висит непривязанным (читает 0,0,0,1 → normalize(0) → чернота/NaN).
+
