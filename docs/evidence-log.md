@@ -243,3 +243,12 @@ warnings: Tessellator.end unmappable), `fabulous/MixinDisableFabulousGraphics`.
 - Ошибок нет (только benign block-ID warnings). FORKCLIP+normals-active шьются на перезагрузках (Reimagined 126054, Unbound 114334 chars).
 - Остался один datum: картинка. Юзер гоняет паки (Unbound→Vibrant→Reimagined→Unbound 22:45–22:48) — жду скрины: Unbound+normals должен дать ЦВЕТНЫЕ нормали, Sildur's-real — освещённый террейн.
 
+
+## 2026-10-08 — Unbound+normals black при solid-magenta: PBR снят с подозрения, открыт normal-matrix (unverified fix, ждёт картинки)
+- Живой конфиг `config/oculus.properties` (21:35:58): `shaderPack=ComplementaryUnbound_r5.2.2.zip`, `debugTerrainView=normals`. Симптом юзера: normals = чёрный террейн, solid = цвет/маджента.
+- Развилка закрыта для этого симптома: solid инжектит константу в начале `main()` и доказывает только растеризацию/вызов фрагмента; `normals(raw)` не семплит PBR-текстуру и не выполняет DoLighting. Значит чёрный raw при валидном анкоре = плох сам varying `normal`, а не normal-map binding.
+- Частично overturn `evidence-log:174`: вывод «iris_Normal течёт» был косвенным (BSL освещён) и не покрывает текущий Unbound+normals кейс. PBR-фикс (`curNormal=6/7`) остаётся в силе как механизм, но он НЕ объясняет этот симптом.
+- Fix (unverified, собран/задеплоен): `IrisChunkProgram.setup()` больше не читает живой GL modelview в момент chunk-setup; берёт захваченный `CapturedRenderingState.getGbufferModelView()` с fallback на GL при null. Та же матрица кормит `iris_ModelViewMatrix` и `iris_NormalMatrix`.
+- Киллер: Unbound + normals + R должен дать ЦВЕТНЫЕ нормали; если останется чёрным — гипотеза матрицы мертва, открываю фид атрибута `iris_Normal`/VAO/ребилд чанков.
+- GUI-текст `OculusConfigGui:145` устарел: говорит про DoLighting-нормали, код показывает raw vertex normal. Править отдельно, не в этом срезе.
+

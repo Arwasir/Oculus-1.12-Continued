@@ -7,6 +7,7 @@ import net.coderbot.iris.gl.IrisRenderSystem;
 import net.coderbot.iris.gl.program.ProgramImages;
 import net.coderbot.iris.gl.program.ProgramSamplers;
 import net.coderbot.iris.gl.program.ProgramUniforms;
+import net.coderbot.iris.uniforms.CapturedRenderingState;
 import net.minecraft.util.ResourceLocation;
 import org.jetbrains.annotations.Nullable;
 import org.lwjgl.BufferUtils;
@@ -54,9 +55,19 @@ public class IrisChunkProgram extends ChunkProgram {
             irisProgramImages.update();
         }
 
-        java.nio.FloatBuffer fb = BufferUtils.createFloatBuffer(16);
-        org.lwjgl.opengl.GL11.glGetFloat(org.lwjgl.opengl.GL11.GL_MODELVIEW_MATRIX, fb);
-        net.coderbot.iris.vendored.joml.Matrix4f modelViewMatrix = new net.coderbot.iris.vendored.joml.Matrix4f().set(fb);
+        // Prefer the gbuffer model-view captured before terrain rendering. Reading the
+        // live GL matrix stack here is timing-fragile under the Sodium backend and can
+        // feed iris_ModelViewMatrix/iris_NormalMatrix a stale or degenerate matrix.
+        // Fall back to the GL stack only if no captured matrix exists yet.
+        net.coderbot.iris.vendored.joml.Matrix4f modelViewMatrix;
+        if (CapturedRenderingState.INSTANCE.getGbufferModelView() != null) {
+            modelViewMatrix = new net.coderbot.iris.vendored.joml.Matrix4f(
+                    CapturedRenderingState.INSTANCE.getGbufferModelView().getDelegate());
+        } else {
+            java.nio.FloatBuffer fb = BufferUtils.createFloatBuffer(16);
+            org.lwjgl.opengl.GL11.glGetFloat(org.lwjgl.opengl.GL11.GL_MODELVIEW_MATRIX, fb);
+            modelViewMatrix = new net.coderbot.iris.vendored.joml.Matrix4f().set(fb);
+        }
         net.coderbot.iris.vendored.joml.Matrix4f normalMatrix = new net.coderbot.iris.vendored.joml.Matrix4f(modelViewMatrix);
         normalMatrix.invert();
         normalMatrix.transpose();
