@@ -10,7 +10,9 @@ import me.jellysquid.mods.sodium.client.render.chunk.passes.BlockRenderPass;
 import me.jellysquid.mods.sodium.client.render.chunk.shader.ChunkProgram;
 import me.jellysquid.mods.sodium.client.render.chunk.shader.ChunkRenderShaderBackend;
 import net.coderbot.iris.Iris;
+import net.coderbot.iris.block_rendering.BlockRenderingSettings;
 import net.coderbot.iris.compat.sodium.impl.shader_overrides.IrisChunkProgramOverrides;
+import net.coderbot.iris.uniforms.CapturedRenderingState;
 import net.coderbot.iris.compat.sodium.impl.vertex_format.IrisModelVertexFormats;
 import net.coderbot.iris.gl.program.ProgramSamplers;
 import net.coderbot.iris.gl.program.ProgramUniforms;
@@ -52,6 +54,16 @@ public class MixinChunkRenderShaderBackend {
     private ChunkProgram override;
     @Unique
     private static int irisDebugCount = 0;
+    // TEMPORARY probe (2026-10-08, remove with the terrain-normal verdict): the
+    // captured-matrix fix is deployed and active, yet Unbound+normals(raw) is
+    // still black with a valid anchor. Remaining input is the iris_Normal
+    // attribute feed. One global 5s throttle (per instrumentation discipline).
+    // KILLER: gbufferDet~=0/NaN => captured matrix degenerate (matrix still
+    // suspect); det~=1 + vertexType=XHFP + extended=true => attribute/VAO data
+    // path broken deeper; vertexType!=XHFP or extended=false => format
+    // selection/order is the bug.
+    @Unique
+    private static long irisFeedProbeLastTime = 0;
 
     private static String getShaderPath(ResourceLocation name) {
         return String.format("/assets/%s/shaders/%s", name.getNamespace(), name.getPath());
@@ -150,6 +162,25 @@ public class MixinChunkRenderShaderBackend {
             Iris.logger.info("[TERRAIN PROG] pass={} override={} handle={}", pass, this.override,
                     this.override == null ? -1 : this.override.handle());
             irisDebugCount++;
+        }
+
+        long irisFeedNow = System.currentTimeMillis();
+        if (irisFeedNow - irisFeedProbeLastTime > 5000) {
+            irisFeedProbeLastTime = irisFeedNow;
+            float irisFeedDet = Float.NaN;
+            try {
+                if (CapturedRenderingState.INSTANCE.getGbufferModelView() != null) {
+                    irisFeedDet = CapturedRenderingState.INSTANCE.getGbufferModelView().getDelegate().determinant();
+                }
+            } catch (Exception e) {
+                irisFeedDet = Float.NaN;
+            }
+            Iris.logger.info("[TERRAIN FEED] pass={} override={} vertexType={} extended={} gbufferDet={}",
+                    pass,
+                    this.override == null ? "null" : this.override.getClass().getSimpleName(),
+                    this.vertexType == null ? "null" : this.vertexType.getClass().getSimpleName(),
+                    BlockRenderingSettings.INSTANCE.shouldUseExtendedVertexFormat(),
+                    irisFeedDet);
         }
 
         // Relictium's begin(pass) binds and sets up the active program even when a pipeline is

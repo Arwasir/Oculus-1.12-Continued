@@ -252,3 +252,10 @@ warnings: Tessellator.end unmappable), `fabulous/MixinDisableFabulousGraphics`.
 - Киллер: Unbound + normals + R должен дать ЦВЕТНЫЕ нормали; если останется чёрным — гипотеза матрицы мертва, открываю фид атрибута `iris_Normal`/VAO/ребилд чанков.
 - GUI-текст `OculusConfigGui:145` устарел: говорит про DoLighting-нормали, код показывает raw vertex normal. Править отдельно, не в этом срезе.
 
+
+## 2026-10-08 ~20:30 — normal-matrix DEAD (verified): Unbound+normals black на активном фиксе
+- Деплой матрикс-фикса 19:55 < старт игры 20:05:55 — новый jar точно активен. 20:12:30 BUILDSTAMP debugview=off, natural render чёрный (кадр 20:14). 20:26:18 reload, 20:26:21 `normals(raw) view active` + SOLIDUMP 114333 — raw-нормали чёрные (кадр 20:26). Анкор валиден, ошибок компиляции нет.
+- Вердикт: замена источника modelview на captured gbuffer modelview НЕ изменила картину. Гипотеза матрицы мертва по kill-критерию. PBR тоже вне подозрения для этого симптома (raw-путь не семплит текстуры).
+- Остаток: фид атрибута `iris_Normal` (VAO/binding/ребилд чанков). Зонд `[TERRAIN FEED]` (vertexType/extended/gbufferDet, throttle 5с) собран и задеплоен 21:34 — жду одну R-сессию.
+- Вайп №3 в реальном времени: ~22 файла откачены к b2e622b73/старше (11 — побайтово b2e622b73, та же сигнатура что 12:26), плюс мои правки частично съедены; коммит и деплойный jar целы. Юзер откатил 22 файла к HEAD своей рукой (мой checkout запрещён policy), дерево проверено: HEAD + зонд. Пересборка clean зелёная, redeploy с бэкапом, хэши совпали.
+
