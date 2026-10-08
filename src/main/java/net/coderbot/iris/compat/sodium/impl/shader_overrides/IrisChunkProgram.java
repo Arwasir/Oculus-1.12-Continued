@@ -6,6 +6,7 @@ import me.jellysquid.mods.sodium.client.render.chunk.shader.ChunkShaderFogCompon
 import net.coderbot.iris.gl.IrisRenderSystem;
 import net.coderbot.iris.gl.program.ProgramImages;
 import net.coderbot.iris.gl.program.ProgramSamplers;
+import net.coderbot.iris.Iris;
 import net.coderbot.iris.gl.program.ProgramUniforms;
 import net.coderbot.iris.uniforms.CapturedRenderingState;
 import net.minecraft.util.ResourceLocation;
@@ -19,6 +20,8 @@ public class IrisChunkProgram extends ChunkProgram {
     // Uniform variable binding indexes
     private final int uModelViewMatrix;
     private final int uNormalMatrix;
+    // TEMPORARY probe counter for [UNIFORM RB] (2026-10-08). Remove with it.
+    private static int irisUniformProbeCount = 0;
 
     @Nullable
     private final ProgramUniforms irisProgramUniforms;
@@ -74,6 +77,27 @@ public class IrisChunkProgram extends ChunkProgram {
 
         uniformMatrix(uModelViewMatrix, modelViewMatrix);
         uniformMatrix(uNormalMatrix, normalMatrix);
+
+        // TEMPORARY probe (2026-10-08, remove with the terrain-normal verdict):
+        // Everything upstream of the shader reads sane (writer/VAO/matrix), yet
+        // raw normals are black. Reads the uniform VALUE back from the driver.
+        // KILLER: det~=1 => upload works, matrix truly exonerated, remaining
+        // suspect is the VAO array-5 pointer state; det~=0/identity or loc=-1
+        // => the upload never lands (wrong location or unbound program).
+        if (irisUniformProbeCount < 3) {
+            irisUniformProbeCount++;
+            try {
+                java.nio.FloatBuffer rb = BufferUtils.createFloatBuffer(16);
+                org.lwjgl.opengl.GL20.glGetUniform(this.handle(), uNormalMatrix, rb);
+                net.coderbot.iris.vendored.joml.Matrix4f readback =
+                        new net.coderbot.iris.vendored.joml.Matrix4f().set(rb);
+                Iris.logger.info("[UNIFORM RB] n={} loc={} det={} m00={} m11={} m22={}",
+                        irisUniformProbeCount, uNormalMatrix, readback.determinant(),
+                        readback.m00(), readback.m11(), readback.m22());
+            } catch (Exception e) {
+                Iris.logger.info("[UNIFORM RB] n={} failed: {}", irisUniformProbeCount, e.toString());
+            }
+        }
     }
 
     @Override
