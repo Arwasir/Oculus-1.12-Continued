@@ -259,3 +259,9 @@ warnings: Tessellator.end unmappable), `fabulous/MixinDisableFabulousGraphics`.
 - Остаток: фид атрибута `iris_Normal` (VAO/binding/ребилд чанков). Зонд `[TERRAIN FEED]` (vertexType/extended/gbufferDet, throttle 5с) собран и задеплоен 21:34 — жду одну R-сессию.
 - Вайп №3 в реальном времени: ~22 файла откачены к b2e622b73/старше (11 — побайтово b2e622b73, та же сигнатура что 12:26), плюс мои правки частично съедены; коммит и деплойный jar целы. Юзер откатил 22 файла к HEAD своей рукой (мой checkout запрещён policy), дерево проверено: HEAD + зонд. Пересборка clean зелёная, redeploy с бэкапом, хэши совпали.
 
+
+## 2026-10-08 ~22:44 — TERRAIN FEED вердикт: override+XHFP+extended+det=1, нормали всё равно чёрные
+- `[TERRAIN FEED] pass=* override=IrisChunkProgram vertexType=XHFPModelVertexType extended=true gbufferDet=1.0` — стабильно по всем проходам (SOLID/CUTOUT/CUTOUT_MIPPED/TRANSLUCENT). При этом Unbound+normals(raw) active (22:14:51, 22:14:55) — террейн чёрный.
+- Геометрия при этом корректна, а она идёт через тот же `setup()` (`iris_ModelViewMatrix` из того же кода загрузки) — значит механизм аплоада матриц жив, матрица sane. Остаток: нули в атрибуте `iris_Normal` на стороне GPU при живых данных writer'а — или нули уже в writer'е.
+- Зонд `[NORMAL FEED]` (первые 3 квада: normal xyz + packed hex + q0 xyz) собран и задеплоен 22:44, бэкап `.bak-20261008-2244`. Киллер: нули здесь = сломан writer/quad; sane здесь = VAO/binding теряет данные между буфером и шейдером.
+

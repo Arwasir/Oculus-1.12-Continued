@@ -4,6 +4,7 @@ import me.jellysquid.mods.sodium.client.model.vertex.buffer.VertexBufferView;
 import me.jellysquid.mods.sodium.client.model.vertex.buffer.VertexBufferWriterNio;
 import me.jellysquid.mods.sodium.client.render.chunk.format.ModelVertexSink;
 import me.jellysquid.mods.sodium.client.render.chunk.format.ModelVertexUtil;
+import net.coderbot.iris.Iris;
 import net.coderbot.iris.compat.sodium.impl.block_context.BlockContextHolder;
 import net.coderbot.iris.compat.sodium.impl.block_context.ContextAwareVertexWriter;
 import net.coderbot.iris.compat.sodium.impl.vertex_format.IrisModelVertexFormats;
@@ -24,6 +25,12 @@ public class XHFPModelVertexBufferWriterNio extends VertexBufferWriterNio implem
     private int vertexCount;
     private float uSum;
     private float vSum;
+    // TEMPORARY probe (2026-10-08, remove with the terrain-normal verdict):
+    // TERRAIN FEED proved override + XHFP + extended + det=1, yet raw normals
+    // are black. Logs the first quads' CPU-side normal data. KILLER: zeros
+    // here => writer/quad data broken; sane values here => GPU-side
+    // VAO/binding drops the data between buffer and shader.
+    private static int irisNormalProbeCount = 0;
 
     public XHFPModelVertexBufferWriterNio(VertexBufferView backingBuffer) {
         super(backingBuffer, IrisModelVertexFormats.MODEL_VERTEX_XHFP);
@@ -125,6 +132,13 @@ public class XHFPModelVertexBufferWriterNio extends VertexBufferWriterNio implem
             quad.setup(buffer, i, STRIDE);
             NormalHelper.computeFaceNormal(normal, quad);
             int packedNormal = NormalHelper.packNormal(normal, 0.0f);
+
+            if (irisNormalProbeCount < 3) {
+                irisNormalProbeCount++;
+                Iris.logger.info("[NORMAL FEED] n={} normal=({},{},{}) packed=0x{} q0=({},{},{})",
+                        irisNormalProbeCount, normal.x, normal.y, normal.z,
+                        Integer.toHexString(packedNormal), quad.x(0), quad.y(0), quad.z(0));
+            }
 
             buffer.putInt(i + 32, packedNormal);
             buffer.putInt(i + 32 - STRIDE, packedNormal);
