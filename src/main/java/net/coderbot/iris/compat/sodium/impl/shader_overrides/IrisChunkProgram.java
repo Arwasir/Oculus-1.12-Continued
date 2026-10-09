@@ -62,6 +62,14 @@ public class IrisChunkProgram extends ChunkProgram {
         // live GL matrix stack here is timing-fragile under the Sodium backend and can
         // feed iris_ModelViewMatrix/iris_NormalMatrix a stale or degenerate matrix.
         // Fall back to the GL stack only if no captured matrix exists yet.
+        //
+        // 2026-10-09 (ROOT CAUSE FIX): [UNIFORM RB] proved the driver-side value
+        // of iris_NormalMatrix stays ZERO despite a sane upload value — i.e. our
+        // program is not bound when uniformMatrix runs (the iris updates above
+        // leave another/no program bound), so both matrix uploads go nowhere
+        // (and feed the 1282 flood). Re-bind explicitly: harmless if already
+        // bound, required if not.
+        this.bind();
         net.coderbot.iris.vendored.joml.Matrix4f modelViewMatrix;
         if (CapturedRenderingState.INSTANCE.getGbufferModelView() != null) {
             modelViewMatrix = new net.coderbot.iris.vendored.joml.Matrix4f(

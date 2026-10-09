@@ -270,3 +270,10 @@ warnings: Tessellator.end unmappable), `fabulous/MixinDisableFabulousGraphics`.
 - `[NORMAL FEED] n=2 normal=(0.0,1.0,0.0) packed=0x7f00`, `n=3 normal=(-0.0,1.0,0.0) packed=0x7f00`, `n=3 normal=(1.0,-0.0,0.0) packed=0x7f` — writer пишет корректные нормали в XHFP-буфер (позиции тех же квадов sane). Плюс VSH объявляет `attribute vec3 iris_Normal` (105:10), программа биндит его на 5, VAO держит array 5 enabled (ATLAS BIND nrm=5).
 - Итого цепочка цела везде, кроме последнего звена: linked-location атрибута в GL-программе vs VAO-указатель. Зонд `[ATTRIB LOC]` (glGetAttribLocation после линка: iris_Normal/iris_Pos/at_tangent) собран и задеплоен 22:57, бэкап `.bak-20261008-2257`. Киллер: iris_Normal==5 = виноват VAO-указатель; иначе = bindAttribute не сработал и атрибут висит непривязанным (читает 0,0,0,1 → normalize(0) → чернота/NaN).
 
+
+## 2026-10-09 — ROOT CAUSE: аплоад матриц в IrisChunkProgram.setup уходит в пустоту
+- `[UNIFORM RB] n=1..3 loc=8 det=0.0 m00=0.0 m11=0.0 m22=0.0` — driver-side значение `iris_NormalMatrix` ВСЕ НУЛИ сразу после аплоада sane-матрицы (det=1). Location валиден (8), значение не ложится.
+- Механизм: к моменту наших `uniformMatrix` в `setup()` наша программа уже не забиндена (iris-апдейты выше оставляют чужую/никакую) — аплоады уходят в void + 1282. Геометрия выживает, потому что Relictium- uniforms из `super.setup()` грузятся раньше, пока программа ещё забиндена.
+- Один корень объясняет сразу три симптома: чёрные raw-нормали (нулевая матрица → normalize(0)), чёрный natural-террейн (нулевая modelview → position-мусор → свет NaN/чёрный), флуд 1282 (glUniform без программы).
+- Fix (unverified, собран/задеплоен 18:53, бэкап `.bak-20261009-1853`): явный `this.bind()` перед загрузкой матриц в `setup()`. Безвредно если уже забиндена, обязательно если нет. Верификация: `[UNIFORM RB]` должен показать det~=1; raw-нормали — цвет; natural — свет.
+
