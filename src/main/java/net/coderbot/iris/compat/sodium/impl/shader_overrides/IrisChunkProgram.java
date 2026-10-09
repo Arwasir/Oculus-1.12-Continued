@@ -91,9 +91,16 @@ public class IrisChunkProgram extends ChunkProgram {
                 org.lwjgl.opengl.GL20.glGetUniform(this.handle(), uNormalMatrix, rb);
                 net.coderbot.iris.vendored.joml.Matrix4f readback =
                         new net.coderbot.iris.vendored.joml.Matrix4f().set(rb);
-                Iris.logger.info("[UNIFORM RB] n={} loc={} det={} m00={} m11={} m22={}",
+                // KILLER-2: which program is actually bound right now? If bound
+                // != handle(), every uniformMatrix call in setup() went nowhere
+                // (hence the 1282 flood) and both matrices stayed zero — while
+                // geometry survives via Relictium's own MVP uniforms.
+                int boundNow = org.lwjgl.opengl.GL11.glGetInteger(
+                        org.lwjgl.opengl.GL20.GL_CURRENT_PROGRAM);
+                Iris.logger.info("[UNIFORM RB] n={} loc={} det={} m00={} m11={} m22={} handle={} bound={}",
                         irisUniformProbeCount, uNormalMatrix, readback.determinant(),
-                        readback.m00(), readback.m11(), readback.m22());
+                        readback.m00(), readback.m11(), readback.m22(),
+                        this.handle(), boundNow);
             } catch (Exception e) {
                 Iris.logger.info("[UNIFORM RB] n={} failed: {}", irisUniformProbeCount, e.toString());
             }
