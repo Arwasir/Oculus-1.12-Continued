@@ -140,7 +140,14 @@ public class IrisChunkProgram extends ChunkProgram {
 
         FloatBuffer buffer = BufferUtils.createFloatBuffer(16);
         matrix.get(buffer);
-        buffer.flip();
+        // NB (2026-10-09, black-terrain root cause): JOML get() performs
+        // ABSOLUTE puts and never advances the position, so flip() would set
+        // limit=0 and upload ZERO floats — leaving the driver-side uniform at
+        // its default zeros forever. rewind() keeps limit=16. This exact bug
+        // zeroed iris_ModelViewMatrix/iris_NormalMatrix on every terrain draw
+        // (UNIFORM RB proved det=0.0 in-driver). The pack-side matrix path
+        // (MatrixUniform/JomlMatrixUniform) already uses rewind() correctly.
+        buffer.rewind();
 
         IrisRenderSystem.uniformMatrix4fv(location, false, buffer);
     }

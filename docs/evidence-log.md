@@ -277,3 +277,10 @@ warnings: Tessellator.end unmappable), `fabulous/MixinDisableFabulousGraphics`.
 - Один корень объясняет сразу три симптома: чёрные raw-нормали (нулевая матрица → normalize(0)), чёрный natural-террейн (нулевая modelview → position-мусор → свет NaN/чёрный), флуд 1282 (glUniform без программы).
 - Fix (unverified, собран/задеплоен 18:53, бэкап `.bak-20261009-1853`): явный `this.bind()` перед загрузкой матриц в `setup()`. Безвредно если уже забиндена, обязательно если нет. Верификация: `[UNIFORM RB]` должен показать det~=1; raw-нормали — цвет; natural — свет.
 
+
+## 2026-10-10 — ROOT CAUSE CONFIRMED + FIXED: flip() после JOML-get обнулял аплоад матриц
+- Вендорный `Matrix4f.get(FloatBuffer)` пишет ABSOLUTE (`MemUtil.put(this, buffer.position(), buffer)`), position не двигается. `uniformMatrix` делал `matrix.get(buffer)` (pos=0) + `buffer.flip()` → limit=0 → `glUniformMatrix4` получал пустой буфер и ничего не грузил. Driver-side `iris_ModelViewMatrix`/`iris_NormalMatrix` навсегда оставались нулевыми (UNIFORM RB: det=0.0).
+- Это один корень трёх симптомов: чёрные raw-нормали (normalize(0)), чёрный natural-террейн (position через нулевую modelview), вклад в 1282-флуд.
+- Fix (автор — юзер, в workdir; собран/задеплоен, бэкап `.bak-20261010-1629`): `flip()` → `rewind()` в `IrisChunkProgram.uniformMatrix`. Остальные 6 `flip()` в коде проверены — все после относительных `put()`, корректны. Баг был в единственном месте.
+- Верификация следующим запуском: `[UNIFORM RB]` det~=1; Unbound+normals цветные; natural освещён; 1282-флуд должен заметно поредеть.
+
