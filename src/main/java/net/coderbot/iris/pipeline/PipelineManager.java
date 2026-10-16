@@ -5,6 +5,7 @@ import me.jellysquid.mods.sodium.client.gl.shader.ShaderPipelineManager;
 import net.minecraft.client.renderer.GlStateManager;
 import net.coderbot.iris.Iris;
 import net.coderbot.iris.block_rendering.BlockRenderingSettings;
+import net.coderbot.iris.gl.sampler.SamplerLimits;
 import net.coderbot.iris.shaderpack.materialmap.NamespacedId;
 import net.coderbot.iris.uniforms.SystemTimeUniforms;
 import net.minecraft.client.Minecraft;
@@ -151,7 +152,11 @@ public class PipelineManager {
         // issues elsewhere.
         //
         // Without this code, there will be weird issues when reloading certain shaderpacks.
-        for (int i = 0; i < 8; i++) {
+        // Restored from the build-2156 reference (F2): use the driver's real texture unit
+        // limit. The hardcoded 8 left every higher unit untouched by a reload.
+        int maxUnits = SamplerLimits.get().getMaxTextureUnits();
+
+        for (int i = 0; i < maxUnits; i++) {
             GlStateManager.setActiveTexture(GL13.GL_TEXTURE0 + i);
             GlStateManager.bindTexture(0);
         }

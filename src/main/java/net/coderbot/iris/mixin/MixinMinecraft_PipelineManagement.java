@@ -1,6 +1,8 @@
 package net.coderbot.iris.mixin;
 
 import net.coderbot.iris.Iris;
+import net.coderbot.iris.shaderpack.DimensionId;
+import net.coderbot.iris.shaderpack.materialmap.NamespacedId;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.WorldClient;
 import org.spongepowered.asm.mixin.Mixin;
@@ -24,7 +26,23 @@ public class MixinMinecraft_PipelineManagement {
     private void iris$resetPipeline(WorldClient worldClientIn, CallbackInfo ci) {
         Iris.getPipelineManager().destroyPipeline();
         if (worldClientIn != null) {
-            Iris.getPipelineManager().preparePipeline(Iris.getCurrentDimension());
+            Iris.getPipelineManager().preparePipeline(iris$dimensionOf(worldClientIn));
+        }
+    }
+
+    // Restored from the build-2156 reference: the pipeline to prepare is decided by the
+    // incoming world's dimension, not by the (already left) current world's.
+    private static NamespacedId iris$dimensionOf(WorldClient world) {
+        int dimId = world.provider.getDimension();
+
+        if (dimId == 0) {
+            return DimensionId.OVERWORLD;
+        } else if (dimId == -1) {
+            return DimensionId.NETHER;
+        } else if (dimId == 1) {
+            return DimensionId.END;
+        } else {
+            return new NamespacedId("minecraft", world.provider.getDimensionType().getName());
         }
     }
 }

@@ -21,7 +21,6 @@ import org.lwjgl.opengl.GL12;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
-import java.util.Objects;
 import java.util.function.IntSupplier;
 
 public class CenterDepthSampler {
@@ -33,6 +32,34 @@ public class CenterDepthSampler {
     private boolean hasFirstSample;
     private boolean everRetrieved;
     private boolean destroyed;
+
+    // 2026-10-13 (nether-exit kill): the 2nd+ pipeline creation in a session
+    // deterministically NPE'd here — getResourceAsStream("/centerDepth.fsh")
+    // returned null even though the entry is in the jar and the 1st creation
+    // (same JVM, same loader) loaded it fine. Cause of the flip is unknown;
+    // what matters is creations must not depend on repeat lookups. So the
+    // sources are read once, at first successful creation, and reused after.
+    private static String cachedFsh = null;
+    private static String cachedVsh = null;
+
+    private static synchronized String[] loadCenterDepthSources() {
+        if (cachedFsh == null || cachedVsh == null) {
+            java.io.InputStream fshStream = CenterDepthSampler.class.getResourceAsStream("/centerDepth.fsh");
+            java.io.InputStream vshStream = CenterDepthSampler.class.getResourceAsStream("/centerDepth.vsh");
+            if (fshStream == null || vshStream == null) {
+                throw new IllegalStateException("centerDepth shader missing from jar (fsh=" + (fshStream != null)
+                        + ", vsh=" + (vshStream != null) + ", loader="
+                        + CenterDepthSampler.class.getClassLoader() + ")");
+            }
+            try {
+                cachedFsh = new String(IOUtils.toByteArray(fshStream), StandardCharsets.UTF_8);
+                cachedVsh = new String(IOUtils.toByteArray(vshStream), StandardCharsets.UTF_8);
+            } catch (IOException e) {
+                throw new RuntimeException(e);
+            }
+        }
+        return new String[] {cachedFsh, cachedVsh};
+    }
 
     public CenterDepthSampler(IntSupplier depthSupplier, float halfLife) {
         this.texture = GlStateManager.generateTexture();
@@ -48,21 +75,18 @@ public class CenterDepthSampler {
         this.framebuffer.addColorAttachment(0, texture);
         ProgramBuilder builder;
 
-        try {
-            String fsh = new String(IOUtils.toByteArray(Objects.requireNonNull(getClass().getResourceAsStream("/centerDepth.fsh"))), StandardCharsets.UTF_8);
+        String[] sources = loadCenterDepthSources();
+        String fsh = sources[0];
 
-            if (GLContext.getCapabilities().OpenGL32) {
-                fsh = fsh.replace("VERSIONPLACEHOLDER", "150 compatibility");
-            } else {
-                fsh = fsh.replace("#define IS_GL3", "");
-                fsh = fsh.replace("VERSIONPLACEHOLDER", "120");
-            }
-            String vsh = new String(IOUtils.toByteArray(Objects.requireNonNull(getClass().getResourceAsStream("/centerDepth.vsh"))), StandardCharsets.UTF_8);
-
-            builder = ProgramBuilder.begin("centerDepthSmooth", vsh, null, fsh, ImmutableSet.of(0, 1, 2));
-        } catch (IOException e) {
-            throw new RuntimeException(e);
+        if (GLContext.getCapabilities().OpenGL32) {
+            fsh = fsh.replace("VERSIONPLACEHOLDER", "150 compatibility");
+        } else {
+            fsh = fsh.replace("#define IS_GL3", "");
+            fsh = fsh.replace("VERSIONPLACEHOLDER", "120");
         }
+        String vsh = sources[1];
+
+        builder = ProgramBuilder.begin("centerDepthSmooth", vsh, null, fsh, ImmutableSet.of(0, 1, 2));
 
         builder.addDynamicSampler(depthSupplier, "depth");
         builder.addDynamicSampler(() -> altTexture, "altDepth");

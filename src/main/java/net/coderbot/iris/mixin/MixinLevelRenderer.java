@@ -3,6 +3,8 @@ package net.coderbot.iris.mixin;
 import net.coderbot.iris.Iris;
 import net.coderbot.iris.compat.sodium.wrapper.math.Matrix4f;
 import net.coderbot.iris.gl.program.Program;
+import net.coderbot.iris.gbuffer_overrides.matching.InputAvailability;
+import net.coderbot.iris.pipeline.PendingScreenOverlays;
 import net.coderbot.iris.pipeline.WorldRenderingPhase;
 import net.coderbot.iris.uniforms.CapturedRenderingState;
 import net.coderbot.iris.uniforms.SystemTimeUniforms;
@@ -10,15 +12,18 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.particle.ParticleManager;
 import net.minecraft.client.renderer.EntityRenderer;
 import net.minecraft.client.renderer.GlStateManager;
+import net.minecraft.client.renderer.ItemRenderer;
 import net.minecraft.client.renderer.RenderGlobal;
 import net.minecraft.entity.Entity;
 import org.lwjgl.BufferUtils;
 import org.lwjgl.opengl.GL11;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import org.lwjgl.util.glu.Project;
 
 import java.nio.FloatBuffer;
 
@@ -34,6 +39,9 @@ import java.nio.FloatBuffer;
  */
 @Mixin(EntityRenderer.class)
 public class MixinLevelRenderer {
+    @Shadow
+    public ItemRenderer itemRenderer;
+
     @Unique
     private boolean iris$wasShadowsActive;
 
@@ -84,6 +92,40 @@ public class MixinLevelRenderer {
             pipeline.finalizeLevelRendering();
         });
         Program.unbind();
+
+        // Deferred overlays (see MixinScreenEffectRenderer): the mid-hand call was
+        // cancelled because our gbuffer was bound; re-run now that finalize put the
+        // composite output into the vanilla main framebuffer. Context replicates the
+        // vanilla overlay site (EntityRenderer.renderHand: perspective 0.05 x far*2,
+        // camera modelview without bobbing/hurt tilt — vanilla pops those before
+        // overlays). Depth is cleared: the overlay quads are NDC and must not test
+        // against composite leftovers. Fire leaves depthFunc(ALWAYS); restore LEQUAL
+        // so GUI depth behaves (matches the R1 reload baseline).
+        // beginReplay/endReplay: without the flag, the renderOverlays call below would
+        // re-defer itself via MixinScreenEffectRenderer every frame (pendingOverlays set
+        // again during the replay), so the replay would never stop.
+        if (PendingScreenOverlays.take()) {
+            Minecraft mc = Minecraft.getMinecraft();
+            mc.getFramebuffer().bindFramebuffer(false);
+            GlStateManager.viewport(0, 0, mc.displayWidth, mc.displayHeight);
+            GlStateManager.matrixMode(5889);
+            GlStateManager.loadIdentity();
+            Project.gluPerspective(mc.gameSettings.fovSetting,
+                    (float) mc.displayWidth / (float) mc.displayHeight, 0.05F,
+                    (float) (mc.gameSettings.renderDistanceChunks * 16) * 2.0F);
+            GlStateManager.matrixMode(5888);
+            GlStateManager.loadIdentity();
+            GlStateManager.depthMask(true);
+            GlStateManager.clear(GL11.GL_DEPTH_BUFFER_BIT);
+            PendingScreenOverlays.beginReplay();
+            try {
+                this.itemRenderer.renderOverlays(partialTicks);
+            } finally {
+                PendingScreenOverlays.endReplay();
+            }
+            GlStateManager.depthFunc(GL11.GL_LEQUAL);
+            GlStateManager.color(1.0F, 1.0F, 1.0F, 1.0F);
+        }
     }
 
     @Inject(method = "renderWorldPass",
@@ -119,8 +161,17 @@ public class MixinLevelRenderer {
                     target = "Lnet/minecraft/client/renderer/RenderGlobal;renderSky(FI)V"),
             require = 0)
     private void iris$beginSky(int pass, float partialTicks, long finishTimeNano, CallbackInfo ci) {
-        Iris.getPipelineManager().getPipeline().ifPresent(pipeline ->
-                pipeline.setPhase(WorldRenderingPhase.CUSTOM_SKY));
+        // 2026-10-13 (#task1): the whole renderSky span is untextured geometry
+        // (background POSITION box, sunrise/sunset POSITION_COLOR fan, stars)
+        // EXCEPT the sun/moon POSITION_TEX quads (flagged explicitly in
+        // MixinRenderGlobal_SunMoonToggle). The texture flag sticks at true all
+        // frame (the disable hook never clears by design), so without this the
+        // background binds SkyTextured and the pack discards it — no disk, no
+        // procedural stars. Force the untextured variant for the span.
+        Iris.getPipelineManager().getPipeline().ifPresent(pipeline -> {
+            pipeline.setInputs(new InputAvailability(false, false, false));
+            pipeline.setPhase(WorldRenderingPhase.CUSTOM_SKY);
+        });
     }
 
     @Inject(method = "renderWorldPass",
@@ -128,8 +179,13 @@ public class MixinLevelRenderer {
                     target = "Lnet/minecraft/client/renderer/RenderGlobal;renderSky(FI)V", shift = At.Shift.AFTER),
             require = 0)
     private void iris$endSky(int pass, float partialTicks, long finishTimeNano, CallbackInfo ci) {
-        Iris.getPipelineManager().getPipeline().ifPresent(pipeline ->
-                pipeline.setPhase(WorldRenderingPhase.NONE));
+        Iris.getPipelineManager().getPipeline().ifPresent(pipeline -> {
+            // Restore the textured baseline for terrain (matches the
+            // destroyEverything post-reload baseline; terrain re-enables
+            // textures itself anyway, this just keeps it deterministic).
+            pipeline.setInputs(new InputAvailability(true, true, false));
+            pipeline.setPhase(WorldRenderingPhase.NONE);
+        });
     }
 
     @Inject(method = "renderCloudsCheck",

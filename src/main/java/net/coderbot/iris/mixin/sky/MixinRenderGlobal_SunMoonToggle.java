@@ -1,6 +1,7 @@
 package net.coderbot.iris.mixin.sky;
 
 import net.coderbot.iris.Iris;
+import net.coderbot.iris.gbuffer_overrides.matching.InputAvailability;
 import net.coderbot.iris.pipeline.WorldRenderingPipeline;
 import net.minecraft.client.renderer.BufferBuilder;
 import net.minecraft.client.renderer.RenderGlobal;
@@ -47,6 +48,13 @@ public class MixinRenderGlobal_SunMoonToggle {
                     to = @At(value = "FIELD", target = "Lnet/minecraft/client/renderer/RenderGlobal;MOON_PHASES_TEXTURES:Lnet/minecraft/util/ResourceLocation;")),
             allow = 1, require = 0)
     private void iris$drawSun(Tessellator tessellator) {
+        // 2026-10-13 (#task1): narrow the phase like the reference MixinSkyRenderer
+        // (SUN/MOON stages) and pin textured inputs for the POSITION_TEX quad —
+        // the renderSky span runs untextured (see MixinLevelRenderer.iris$beginSky).
+        Iris.getPipelineManager().getPipeline().ifPresent(pipeline -> {
+            pipeline.setInputs(new InputAvailability(true, true, false));
+            pipeline.setPhase(net.coderbot.iris.pipeline.WorldRenderingPhase.SUN);
+        });
         iris$drawOrSkip(tessellator,
                 Iris.getPipelineManager().getPipeline().map(WorldRenderingPipeline::shouldRenderSun).orElse(true));
     }
@@ -58,6 +66,11 @@ public class MixinRenderGlobal_SunMoonToggle {
                     to = @At(value = "INVOKE", target = "Lnet/minecraft/world/World;getStarBrightness(F)F")),
             allow = 1, require = 0)
     private void iris$drawMoon(Tessellator tessellator) {
+        // 2026-10-13 (#task1): same narrowing as the sun quad above (MOON stage).
+        Iris.getPipelineManager().getPipeline().ifPresent(pipeline -> {
+            pipeline.setInputs(new InputAvailability(true, true, false));
+            pipeline.setPhase(net.coderbot.iris.pipeline.WorldRenderingPhase.MOON);
+        });
         iris$drawOrSkip(tessellator,
                 Iris.getPipelineManager().getPipeline().map(WorldRenderingPipeline::shouldRenderMoon).orElse(true));
     }

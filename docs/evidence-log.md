@@ -284,3 +284,154 @@ warnings: Tessellator.end unmappable), `fabulous/MixinDisableFabulousGraphics`.
 - Fix (автор — юзер, в workdir; собран/задеплоен, бэкап `.bak-20261010-1629`): `flip()` → `rewind()` в `IrisChunkProgram.uniformMatrix`. Остальные 6 `flip()` в коде проверены — все после относительных `put()`, корректны. Баг был в единственном месте.
 - Верификация следующим запуском: `[UNIFORM RB]` det~=1; Unbound+normals цветные; natural освещён; 1282-флуд должен заметно поредеть.
 
+
+## 2026-10-10 ~18:00 — rewind-фикс verified в драйвере; Sildurs-сессия 17:52-17:59 разобрана (verified 2026-10-10, latest.log+zip)
+- `[UNIFORM RB] n=1..3 det=1.0 m00=-1.0 m11=1.0 m22=-1.0 handle=16 bound=16` (17:40:43): аплоад матриц доходит, программа забиндена. Матричный корень закрыт.
+- Sildurs+normals = известный no-op, не баг террейна: `17:58:38 [DEBUGVIEW] normals view requested but store anchor not found; rendering normally` на Vibrant Extreme. Якорь normals/raw Complementary-специфичен (evidence 2026-09-27), Sildurs пишет `= cAlbedo`. Скрин с «нормалями» показывает natural — так и должно.
+- Fancy: в `Sildur's Enhanced Default v1.18 Fancy.zip` НЕТ `gbuffers_terrain`/`gbuffers_water` вообще (только `gbuffers_textured`+`dh_terrain/dh_water`+sky/clouds). Террейн идёт через fallback (SOLIDUMP 4559 chars: `texture*lightmap*color + calcShadows`, 17:56:46), плюс `[FORKCLIP] target line NOT FOUND` x2 — вершинник fallback другой формы. Плоский серый свет + чёрное небо + блочные облака = mismatch fallback vs composite пака. Отдельная ветка, не тот же баг что Vibrant-night.
+- Vibrant Extreme night (скрины 17:52-17:53, сессия 17:52:26-17:55:43): deferred-пак, свет считается в composite. Факелы/стекло/вода видны, но разлива блочного света и лунного света на земле ноль; вода плоская синяя (свой `sunlight=0`, только ambient из `gbuffers_water.fsh`). Подозрение: composite недополучает blockLight/skyLight (lightmap/eyeBrightness/worldTime/moonVisibility). Kill: (1) тот же Vibrant днём в той же точке — день светит = виновата ночь/moon-ветка; (2) ComplementaryUnbound той же ночью в той же точке — тоже черно = баг глобальный, не Sildurs-специфичный.
+- Конфаунд: 17:57:34-17:58:19 десять перезагрузок Vibrant за ~45 с — кадры mid-reload дают ложные симптомы; ретест только после 10 с покоя.
+
+
+## 2026-10-10 ~18:55 — Nether-exit: пайплайн старого измерения на новом мире 18:01:02-04 (verified, latest.log+code) + FIX (implemented, compiled only)
+- Таймлайн: 18:00:04 вход в ад = Destroy overworld + Create OVERWORLD (а не Nether); 18:00:06 догоняющий Create the_nether; 18:01:02 выход = Destroy nether + Create THE_NETHER; 18:01:04 догоняющий Create overworld. То есть оба перехода сначала строят полный пайплайн ПОКИДАЕМОГО измерения и лишь следующим кадром — нужного.
+- Корень: `MixinMinecraft_PipelineManagement.iris$resetPipeline` (loadWorld HEAD) готовит `Iris.getCurrentDimension()`, а тот читает `Minecraft.world`, где в HEAD ещё СТАРЫЙ мир. Покадровый `preparePipeline` в `MixinLevelRenderer:66` чинит измерение следующим кадром (молча убивая только что построенный stale-пайплайн). Окно 18:01:02-04 рендерит overworld Nether-пайплайном — кадр 18:01 снят, вероятно, внутри него и как симптом недействителен.
+- «Застрявший Nether-режим» для состояния 18:02 — DEAD: F3 показывает overworld (Extreme Hills, Light 15 sky/12 block, ComplementaryReimagined, пайплайн overworld с 18:01:04), красного тумана нет. Остаточные артефакты F3-кадров (чёрный луч маяка, белое opaque-стекло) — семейство entity/translucent, плюс полное отсутствие теней по дизайну: F3 `[Oculus] Shadow Terrain: (unavailable), Shadow Entities: 0/110` (evidence 2026-09-25).
+- Fix (в workdir+деплое `.bak-20261010-1856`, SHA256 `3A5E12...21AB` совпали build/mods): измерение берётся из входящего `worldClientIn` (`iris$dimensionOf`, тот же маппинг что `Iris.getCurrentDimension`), refmap полный (37546), `iris$dimensionOf` в классе подтверждён побайтово. `clean compileJava` 2m55s + `reobfJar` зелёные.
+- Kill: следующий переход должен дать Destroy X + Create Y напрямую (выход: Destroy nether + Create overworld, без промежуточного Create nether); в клиенте — никакого 2-секундного чужого вида после портала. В клиенте unverified.
+
+
+## 2026-10-10 ~19:30 — entity-семейство: общий корень — нет обёрток фаз, рисовали протухшей террейн-программой (implemented, compiled only)
+- `entity_render_context.MixinRenderManager` НЕ зарегистрирован в `mixins.oculus.json` (его PoseStack-таргет не существует на 1.12.2) — фазу ENTITIES не ставил никто; `MixinItemInHandRenderer` был пустым стабом; TESR-обёртки не было вовсе. После `endTerrainLayer` фаза NONE, а GL-программа остаётся террейн-override → мобы fullbright-чужие, луч маяка чёрный, блоки в руках «полупрозрачные», стекло белое. Один механизм на все четыре симптома.
+- Fix (в деплое `.bak-20261010-1929`, SHA256 `37091656F129...` совпали, refmap в jar 38044 байт, все три новых таргета зарезолвлены AP: `renderEntities→SRG`, `renderItemInFirstPerson(F)V→func_78440_a`, TESR `render→func_180546_a`): `MixinRenderGlobal` HEAD/RETURN `renderEntities` → ENTITIES/NONE (require=1); `MixinTileEntityRendererDispatcher` 3-arg render → BLOCK_ENTITIES с save/restore (паттерн MixinScreenEffectRenderer, вложенность в ENTITIES безопасна); `MixinItemInHandRenderer` переписан из стаба в HEAD/RETURN `renderItemInFirstPerson(F)V` → HAND_SOLID/NONE. Фаза→программа для всех трёх уже была в `getCondition` (ENTITIES/ENTITIES_TRANSLUCENT по бленду, BLOCK_ENTITIES, HAND_OPAQUE) — не хватало только установки фазы.
+- `glDrawArrays`-хук (`state_tracking.MixinGlStateManager`, require=0) ЖИВ: refmap содержит `glDrawArrays→func_187439_f`. Гипотеза «ванильный путь не биндит» DEAD — биндит, но не ту программу (см. выше).
+- Зонды `% 30 → % 600` (`DeferredWorldRenderingPipeline`: READBACK/TERRAIN FB/COMPOSITE/FINAL/after-sky/after-terrain) + честный комментарий: было ~60 строк/с, будет ~6 строк/с. Заодно `glGetError`-зонды перестанут съедать sticky-флаг каждые полсекунды — охота на 1282 станет возможна. GUI-текст `OculusConfigGui:145` исправлен (raw vertex normals).
+- Kill в клиенте: мобы освещены паком (не fullbright); луч маяка цветной; блоки в руках opaque+освещены; темп лога упал на порядок. Стартовый краш с именем таргета = мой дескриптор неверен (fail-fast).
+- Отложено сознательно (нужен клиент, статика бессильна): вода-Complementary (маппинг TERRAIN_TRANSLUCENT→Water на месте — смотреть в клиенте), солнце (тоггл require=0, у Complementary диски нужны — не трогал), лава-экран (обёртка `renderOverlays` на месте — kill: зайти в лаву), volumetric/тени entity/мягкие тени (ждут shadow terrain — недоступен, стаб), skybox-протечки, мерцание света при движении.
+
+
+## 2026-10-10 ~20:10 — новый jar активен (старт 19:38:30 > деплой 19:29), симптомы остались → статика исчерпана, зонд [PASS]
+- Сессия 19:38:30 — чистый старт на новом jar (миксин-ошибок ноль, все три обёртки зарезолвлены). Скрины 19:50 на Unbound после R: небо чёрное, рука-призрак, у игрока нет конечностей, вода ванильная. Обёртки фаз ЖИВЫ (краша не было), но симптомы остались — «протухшая программа» как единственный корень НЕДОКАЗАНА.
+- Зонд `[PASS]` в `beginPass` (per-phase throttle 5 с, EnumMap — чередующиеся хендлы не обходят): фаза + sodiumTerrain + GL-хендл программы на каждом реальном свитче. Kill: HAND_SOLID/ENTITIES/BLOCK_ENTITIES/CUSTOM_SKY отсутствуют минуту при видимых объектах = обёртка не стреляет на практике; свежий хендл = роутинг чист, копать шейдер/юниформы.
+- Урок про прибор: byte-check `PASS=False` оказался ложью зонда-проверки — `-like` схватил `DeferredWorldRenderingPipeline$1` (1096 байт) вместо основного класса (60652, PASS=True). Проверять точное имя.
+- Деплой `.bak-20261010-2008` (SHA256 `BE32CFBC2E18...` совпали): jar с [PASS].
+
+
+## 2026-10-11 ~00:25 — [PASS] вердикт: роутинг чист; тоннель = пустая shadowmap; небо = нужен A/B; зонд [LIGHTMAP]
+- `[PASS]` 00:02:08-24: SKY→33, CLOUDS→43, TERRAIN_SOLID→38, CUTOUT→38, NONE→-1 (unbind, корректно), TERRAIN_TRANSLUCENT→40, HAND_SOLID→93, PARTICLES→25, BLOCK_ENTITIES→53, ENTITIES→69. Все обёртки стреляют, каждая стадия со СВОЕЙ программой. «Протухшая программа» как корень — DEAD.
+- Тоннель Light 0, но освещён тёплым (скрины 00:00, Unbound): ведущий механизм — пустая shadowmap. Shadow terrain осознанно не реализован (F3: `Shadow Terrain: (unavailable), Entities: 0/N`), карта теней чистая → shadow-тест везде пройден → прямое солнце сквозь скалу. Тот же корень объясняет отсутствие/резкость теней; volumetric ждёт его же. Честный статус: blocked on shadow-terrain, не чинится зондом.
+- Чёрное небо + белые облака (Unbound; Reimagined 18:01 показывал синеву с тучами): A/B не закрыт — неизвестно, глобально или Unbound-специфично. Подозреваемые внутри sky: `eyeBrightnessSmooth`/`GetCaveFactor`/`sunVec`.
+- Зонд `[LIGHTMAP]` (CPU-цвета ванильной lightmap: c0/c240/c255, throttle % 600) собран и задеплоен `.bak-20261011-0023` (SHA256 `17550FA16D93...` совпали). Kill: c0 тёмный + c255 яркий = ваниль жива → смотреть GL-биндинг; белое/нули = мёртв апдейт → чинить путь апдейта. Заодно закроет «мобы fullbright» (entities семплят lightmap-текстуру).
+
+
+## 2026-10-11 ~01:05 — вердикт [LIGHTMAP]: ваниль ЖИВА; reload-артефакты сняты; небо чёрное и после R
+- `[LIGHTMAP]` 00:57:01+ стабильно `c0=ff232323 c240=fffcfcfc c255=fffcfcfc` (verified живая lightmap: тьма внизу, белизна вверху). Kill исполнен: апдейт ванили бежит → следующий подозреваемый GL-биндинг сэмплера. Первые 4 строки 00:56:56 `c=0/0/0` — lightmap ещё не инициализирована на старте (урок зонда: одиночный нулевой замер врёт, нужны повторы).
+- `[PASS]` после R стабилен: SKY→33, CLOUDS→43, TERRAIN_SOLID→38, HAND→93, ENTITIES→69, BLOCK_ENT→53. Роутинг чист и после перезагрузки.
+- Кадры 01:00–01:01 после `Shaders Reloaded!`: сундук освещён корректно (дерево+защёлка), игрок целый (голова/торс/руки/ноги на месте, в руке факел), вода синяя, алмазы циан, лава/факелы светят. «Нет конечностей» / «рука-призрак» / «ванильная вода» из кадров 19:50 — сняты до reload-артефактов (10 релоадов за 45 с, кадры mid-reload). Подтвердить чистой сессией без R.
+- Чёрное небо + белые облака стоят и после R (01:01, день, Light 15 sky, Unbound): SKY-программа выполняется (prog 33), облака отдельно живы. A/B Reimagined так и не сделан — остаётся ключевым сплитом.
+- Тоннель Light 0 (кадры 00:57): стены освещены НАПРАВЛЕННО (одна стена чёрная, другая тёплая; пол с градиентом) — подпись параллельных солнечных лучей сквозь скалу, не точечного света. Подтверждает пустую shadowmap как механизм (blocked on shadow-terrain).
+- Остаток entity-освещения: овца — тёмный верх + белое брюхо (перевёрнутая подпись света). Отдельный вопрос, после A/B.
+
+
+## 2026-10-11 ~18:15 — A/B исполнен юзером: ваниль темна, Reimagined течёт так же; зонд [WATER]
+- Тоннель: ваниль (шейдеры выкл) темна корректно; Reimagined течёт так же тёпло → лик в pack-пути, глобальный (оба пака), механизм пустой shadowmap подтверждён сплитом.
+- Reimagined: террейн отличный, овца/курица целы, но бока чёрные (только верх освещён); небо чёрное и там → «Unbound-специфично» DEAD, баг неба глобальный.
+- `[LIGHTMAP]` весь прогон жив (`ff232323/fffcfcfc`); SKY Unbound→33, после тоггла Reimagined→41, после R→42 (перекомпиляция пака видна в prog id).
+- Зонд `[WATER]` (`eye/fogColor/fogStart/fogEnd`, throttle % 600; `isEyeInWater` поднят до public) собран и задеплоен `.bak-20261011-1811` (SHA256 `9A23F733DCB1...` совпали). Kill: eye=1 + водный туман + короткий fogEnd = юниформы fine → suspect composite; eye=0 под водой = провайдер сломан; land-туман = setupFog не бежит на нашем пути.
+- Сборочный инцидент: первый `clean compileJava reobfJar` подвис на `downloadFernflower` (сеть) и убит таймаутом 10 мин после сноса `build\libs`; повтор без clean — BUILD SUCCESSFUL 3m22s. Урок: при висе на download-задаче — ретрай, не clean.
+
+
+## 2026-10-11 ~19:20 — [WATER] нашёл мёртвый миксин: MixinEntityRenderer_FogColor не зарегистрирован
+- `[WATER]` 18:39:35 + 18:40:15 (оба под водой по кадрам): `eye=0 fogColor=(0,0,0) fogStart=144 fogEnd=192`.
+- Разбор: `fogColor=(0,0,0)` = `CapturedRenderingState.fogColor == null` (capture ни разу не сработал, `getFogColor` вернул ZERO). Причина: `MixinEntityRenderer_FogColor` есть в исходниках и в refmap (`setupFogColor→func_191514_d`), но НЕТ в `mixins.oculus.json` (проверен весь файл + `OculusMixinTweaker.getMixinConfigs` — пакет ведёт только он). Миксин мёртв с момента написания (09-08/09-12), захват цвета тумана никогда не работал → юниформ `fogColor` чёрный всегда + clear color чёрный всегда. Кандидат в соучастники чёрного неба.
+- `fogStart=144/fogEnd=192` = сухопутная ветка `setupFog` (f=192, startCoords=0): сам `setupFog` в `renderWorldPass` жив и бежит, но видел камеру НЕ в воде. Вместе с `eye=0` — либо зонд оба раза попал в момент у поверхности, либо `isInsideOfMaterial`-провайдер врёт. Требуется hold-dive тест (10 с под водой).
+- Фикс: `"MixinEntityRenderer_FogColor"` добавлен в `mixins.oculus.json`; сборка BUILD SUCCESSFUL 24s (без clean — менялся только json; проверено байтово: `MixinEntityRenderer_FogColor` в `mixins.oculus.json` внутри jar); деплой `.bak-20261011-1919` (SHA256 `2599F64058EA...` совпали). Kill следующим запуском: `[WATER] fogColor` ненулевой на суше (=захват ожил, миксин aplica); под водой — водный туман + eye.
+
+
+## 2026-10-11 ~19:45 — кадр 1 NOTABUG, маяк known, краш тоггла H1, правки F1/F2 (без сборки)
+- Кадр 1 («свет skybox сквозь блоки»): NOTABUG. Потолок пещеры тёмный/непрозрачный — sky depth-тест цел (иначе потолок был бы цветом неба); код подтверждает: `Pass.use()` (DeferredWorldRenderingPipeline:1567) глубину не трогает, ванильный sky рисуется с depth-тестом против глубины террейна. Тёплая засветка стен = солнечный лик через пустую shadowmap (механизм by design, analysis-2026-09-12 №4). «Стены с небом» справа — стекло (в хотбаре; полосы = glass panes под Complementary), прозрачность штатна.
+- Линии (диагональ в кадрах 1–2, вертикаль в 4–6): луч маяка, известный артефакт entity/translucent-семейства («чёрный луч маяка», handoff). Вертикальный мировой квад с других ракурсов выглядит диагональю. Без изменений.
+- Небо verified картиной (кадры 2–4, 6): синее, облака, солнце; овца освещена со всех сторон — «чёрные бока» закрыты после FogColor-фикса. Небо не трогаем.
+- Краш после выкл/вкл: `hs_err_pid18500.log` 19:41:36 — `EXCEPTION_ACCESS_VIOLATION` в `nvoglv64.dll`, стек `GL11.nglCallList ← ModelRenderer ← … ← RenderGlobal.handler$zec000$vintagium$renderEntities` (наш ENTITIES-хук). Лог обрывается на `1282 @ Post render` той же секундой; новых crash-report нет. Гипотеза H1: протухшие GL-биндинги после destroy. Kill: тоггл без вылета + тишина 1282.
+- F1 implemented (unverified): `DeferredWorldRenderingPipeline.destroy()` теперь `current = null; Program.unbind()` до `destroyPasses()` — удалённая программа больше не остаётся текущей.
+- F2 implemented (unverified): `PipelineManager.resetTextureState()` чистит все юниты до `SamplerLimits.get().getMaxTextureUnits()`, а не 0–7 (сэмплеры раздаются с 2 вверх мимо reserved {0,1}, `ProgramSamplers.Builder:96-119`; у Complementary с shadow/noise/custom юниты >= 8 заняты — там оставались удалённые текстуры).
+
+
+## 2026-10-12 — #task1 солнце/луна: механизм найден, две гипотезы, зонд расширен (без сборки)
+- Проверено по паку (распакованный `Shaders_examples/ComplementaryUnbound_r5.2.2`, НЕ zip): `SHADER_STYLE=4` → `SUN_MOON_STYLE=2` → процедурный диск в `gbuffers_skybasic` (строки 86–155), ванильные квады в `gbuffers_skytextured` пак ДИСКАРДИТ by design (`#if SUN_MOON_STYLE >= 2 → discard`). Патченный `023_gbuffers_skybasic.vsh` полон и корректен (ftransform, gl_Color, sunVec=GetSunVector, vanillaStars). `GetSunVector` = gbufferModelView + timeAngle + sunPathRotation(-40 const, парсится).
+- Проверено по ванили (Relictium MCP `RenderGlobal.renderSky:1302+`): фон — POSITION без текстур (`disableTexture2D:1317`, VBO `skyVBO` или `glSkyList` display list!), квады солнца/луны — POSITION_TEX (`enableTexture2D:1400`, `tessellator.draw:1414/1429`). Display list НЕ проходит через наш `glDrawArrays`-хук — фон биндит программу только в VBO-пути.
+- Таблица портов: SKY+untextured → SkyBasic, SKY+textured → SkyTextured (`DeferredWorldRenderingPipeline:251-270`). Белый квад в SkyBasic: `vanillaStars=(r==g==b,0<r<0.51)=0` → ветка GetSky-камуфляжа → квад цветом неба ровно поверх диска → солнца нет.
+- H1a (роутинг): в момент квадов `inputs.texture=false` → SkyBasic-камуфляж закрывает диск. H1b (математика диска): роутинг верный (текстура→SkyTextured→discard), но диска нет — врёт sunVec/nViewPos. Kill одним запуском: расширенный `[PASS]` теперь пишет `cond + inputs` — SKY с `texture=false` убивает H1b, `texture=true` без диска убивает H1a.
+- `[PASS]`-расширение implemented, скомпилировано (проверка `compileJava` без clean: BUILD SUCCESSFUL 48s, без ошибок). Без деплоя и запуска по указанию юзера.
+
+
+## 2026-10-12 ~20:40 — деплой полного пакета (F1+F2+FogColor+[PASS]-расширение)
+- `clean compileJava` BUILD SUCCESSFUL 8m23s (24 executed, без ошибок); `reobfJar` BUILD SUCCESSFUL 1m (checkstyle пройден).
+- Деплой `.bak-20261012-2040` (SHA256 `A84B73487DF6...` совпали). Деплоится reobf `oculus-mc1.12.2-0.1.jar`, НЕ `-all` (shadow). Статус: implemented, unverified в клиенте.
+
+
+## 2026-10-12 ~23:27 — #task4 оверлеи: proven eaten-by-composite, overlay-defer fix задеплоен
+- Механизм доказан чтением ванили: `ItemRenderer.renderOverlays` бежит внутри `EntityRenderer.renderHand:834`, когда забинден наш gbuffer; `finalizeLevelRendering` — только на RETURN `renderWorld`. Оверлей рисовался в colortex0 → композит поверх → огня в лаве нет. NOTABUG-предупреждение: бинд main FBO в миксине не лечит — композитный блит всё равно перезапишет.
+- По референсу (modern `MixinScreenEffectRenderer` + `underwaterOverlay=false` у Unbound): ванильный водяной оверлей гасится (`renderWaterOverlayTexture` INVOKE-cancel, require=1), остальное (огонь/блок) откладывается: HEAD-cancel в руке + повтор из `MixinLevelRenderer.iris$endLevelRender` после finalize в главный FBO (вьюпорт, перспектива 0.05×far*2 как в renderHand:803, clear depth; после — restore LEQUAL/белый цвет). Forge-ивенты стреляют один раз, на повторе. При выключенных шейдерах (не-Deferred пайплайн) путь байт-в-байт ванильный.
+- Дополнительно proven зондами новой сессии: `[WATER] eye=2 fogColor=(0.6,0.1,0)` в лаве — FogColor-регистрация ожила, провайдер цел; композит `002` имеет `isEyeInWater==2`-ветку (pack tint идёт через неё). `[PASS] TERRAIN_TRANSLUCENT cond=TERRAIN_TRANSLUCENT inputs={t,l} sodiumTerrain=true prog=42` — роутинг воды на месте.
+- Сборка: `clean compileJava` BUILD SUCCESSFUL 5m37s (по пути пойманы и чинены две мои ошибки импорта: `Project` в 1.12.2 = `org.lwjgl.util.glu.Project`; потерянные `BufferUtils/GL11` возвращены). `reobfJar` ok. Деплой `.bak-20261012-2327` (SHA256 `A8D82FA3556A...` совпали). Статус: implemented, unverified в клиенте. Kill: огонь виден в лаве; водяного двойного тинта нет.
+- Открыто (#task3, следующим): тонкая вода ок vs глубокая сломана + чёрная полоса поверхности снизу — подозреваемые копии depthtex1/2 и water-программа поверхности.
+
+
+## 2026-10-13 ~19:05 — краш на загрузке: IllegalClassLoadError, чинен выносом флага из миксина
+- Причина: `MixinLevelRenderer` напрямую вызывал `MixinScreenEffectRenderer.iris$takePendingOverlays()` → загрузка миксин-класса как обычного → `IllegalClassLoadError` (`NoClassDefFoundError: MixinScreenEffectRenderer`, лог 18:55:02, сразу после компиляции sodium-шейдеров). Урок: миксины никогда не ссылаются друг на друга кодом — только через обычные классы.
+- Фикс: новый `pipeline.PendingScreenOverlays` (флаг defer/take вне mixin-пакета); обе миксины ходят через него. Статус: implemented, unverified в клиенте.
+- Сборка: `clean compileJava` BUILD SUCCESSFUL 2m59s; `reobfJar` ok. Деплой `.bak-20261013-1905` (SHA256 `09346D5A2A4F...` совпали). Kill: игра стартует; дальше kill оверлеев (огонь в лаве).
+
+
+## 2026-10-13 ~20:41 — выход из ада = ванилла: NPE 2-го создания пайплайна, фикс кэшем, задеплоен
+- Симптом: выход из ада (19:51:57, `resetPipeline` по respawn-пакету) и R-релоад (19:52:37/39) → `Failed to create shader rendering pipeline, disabling shaders!` → ванилла. Стек: NPE в `CenterDepthSampler.<init>:52` (requireNonNull на `/centerDepth.fsh`).
+- Факты: ресурс В ЖАРЕ есть (проверено байтово), референс грузит так же; 1-е создание в сессии (и ~10 релоадов 16:57–19:22) грузило нормально → флип необъясним статикой, чинить не причину, а зависимость от повторных лукапов.
+- Фикс: `loadCenterDepthSources()` — чтение один раз в статик-кэш при первом успешном создании; повторы переиспользуют. Если рвётся и первое чтение — громкий IllegalStateException (какой стрим null + какой лоадер) вместо NPE.
+- Сборка с приключениями: `clean` подвис на 20 мин (сеть/Fernflower — известный transient), повтор без clean; по пути поймана моя ошибка (лишний `catch IOException` после выноса чтения). Финал: `clean compileJava` BUILD SUCCESSFUL 2m14s, `reobfJar` ok. Деплой `.bak-20261013-2041` (SHA256 `784765286AC4...` совпали). Kill: портал в ад и обратно без потери шейдеров; R без `Failed to create`.
+
+
+## 2026-10-13 ~19:47 — #task1: H1a DEAD зондом, уточнённая H1b, фикс сужения фаз задеплоен
+- Расширенный `[PASS]` с сессии 19:22: SKY идёт с `inputs={texture=true}` — квады честно уходят в SkyTextured (пак discards by design) → H1a-роутинг DEAD. Но и фон неба получает SkyTextured (флаг залип в true — disable-хук не сбрасывает by design): SkyBasic на геометрию неба НЕ попадает вообще → нет диска и процедурных звёзд; видимое «небо» — плоский ванильный фон + horizon box. Остатки в кадре 19:18 (плоский серо-голубой зенит) согласуются.
+- Фикс в духе референса (`MixinSkyRenderer`): `iris$beginSky` ставит `inputs(false,false,false)` на весь renderSky-спэн (фон/рассвет/звёзды → SkyBasic); квады солнца/луны в `MixinRenderGlobal_SunMoonToggle` явно ставят фазу SUN/MOON + `inputs(true,true,false)` → SkyTextured → discard → диск из SkyBasic виден; `iris$endSky` возвращает textured-базу для террейна. Бит lightmap для неба нерелевантен (idx1==idx2==SkyTextured в таблице :253).
+- Сборка: `clean compileJava` BUILD SUCCESSFUL 6m; `reobfJar` ok. Деплой `.bak-20261013-1947` (SHA256 `8F548C1F1E63...` совпали). Статус: implemented, unverified. Kill: диск солнца + звёзды видны; следующий `[PASS]` должен показать SKY с `texture=false`.
+
+
+## 2026-10-13 ~21:56 — вода #task1: H-depth + временный зонд pre/posttrans, задеплоен
+- Порядок юзера: (1) слоистость под водой, (2) свет сквозь землю, (3) небо, (4) паритет настроек.
+- H-depth: `depthtex1` неэффективна → водная гладь считает глубину по мусору (тонкая ок, глубокая сломана), отражения (GetReflection идёт по depthtex1) и полоса снизу — из того же корня. Проверено статикой: копия в `beginTranslucents` (TRANSLUCENT HEAD, раз в кадр, vanilla порядок sky→solid→entities→TRANSLUCENT подтверждён по MCP EntityRenderer:1349/1381/1400/1460) + GL43-copy — выглядят целыми, гадать дальше нельзя.
+- Зонд TEMPORARY (убрать после вердикта): `pretrans-main/notrans` в `beginTranslucents` (должны совпасть) + `posttrans-main/notrans` на RETURN TRANSLUCENT (взгляд на глубокую воду: main < notrans). Kill: main==notrans в виде на воду = вода не пишет глубину/копия поздно; main<notrans = H-depth DEAD, пивот на surface/composite.
+- Уборка (долг): `debugPostTranslucent` (интерфейс + Deferred + MixinRenderGlobal), pretrans-зонды в `beginTranslucents`, `[READBACK]`-хелпер живёт дальше.
+- Сборочные уроки: первый `clean` упал transient (4m9s), повторный полный прогон скомпилировал (только ворнинги); сырой ASCII-поиск по jar врёт (классы сжаты) — byte-check только распаковкой entry.
+- Деплой `.bak-20261013-2156` (SHA256 `188DA4F347E4...` совпали, entry-проверка pretrans/posttrans=True).
+
+
+## 2026-10-13 ~23:0x — заплыв 22:15-22:53: зонд не получил kill-взгляд, роутинг чист, NEAREST-рендертаргеты DEAD
+- Сессия на новом jar (Creating pipeline 22:15:05, BUILDSTAMP forkclip=true). `[PASS]` жив: TERRAIN_TRANSLUCENT prog=41 sodiumTerrain=true — вода идёт своей программой. 1282 = 3513 (флуд сильно поредел vs 355k, но жив).
+- `pretrans-main == pretrans-notrans == 0.9978` (22:17:24-28): копия бежит. Но `posttrans-main == posttrans-notrans` — НЕ вердикт: центр кадра был на грунте (кадры 2–4 — стена грунта, не гладь), равенство там ожидаемо. Kill-взгляд (гладь в центре) не состоялся.
+- Кадр 1 (над водой, y=67.8): гладь ровно-синяя, плоская, без волн/отражений — согласуется с waterFog≈1 везде (depthT≈1.0) и/или плоскими нормалями, но без привязки к readback-моменту это не вердикт.
+- NEAREST-гипотеза для квадратов DEAD статикой: `RenderTarget:38-40` — LINEAR для всех нецелочисленных форматов (все colortex/gaux пака — float). Квадраты не из фильтрации таргетов.
+- Ванильная цепочка depthMask до TRANSLUCENT: всеnehmen false-ветки (sky 1336, selection, particles, weather) имеют парный restore; наш код вокруг полупрозрачных маску не трогает (fullscreen/deferred/horizon — balanced). Подозрение «вода не пишет глубину» висит только на замере.
+- Следующий шаг: 15 с взгляда строго вниз на глубокую воду (гладь в центре) → 4 строки `[READBACK]` сам заберу из лога.
+
+
+## 2026-10-14 ~20:38 — заход 19:26-19:53: H-depth сужена, редиректы солнца/луны доказано мертвы, вайп №4, [DEPTHSTATE] задеплоен
+- Скай-вердикт (в очередь задачи 3): `phase=SUN/MOON` — НОЛЬ за всю сессию → `iris$drawSun/iris$drawMoon`-редиректы не стреляют (слайсы мимо, require=0 молчит). Ванильные квады идут спэном CUSTOM_SKY/untextured → SkyBasic-белый квадрат (кадр 19:27: диск+квадрат одновременно). Фикс — в свой черёд, не в этом билде.
+- Вода: сэмплы 19:27:05/08/10 и 19:53:38/41 — все main==notrans, но kill-взгляд опять не пойман (19:27:10 = небо 1.0 по кадру 19:27; 19:28 без сэмплов — троттл %600 не сошёлся с кадрами 4–5). Сужение без взгляда: raw `glDepthMask` нет нигде в нашем коде и Relictium (греп пуст) → дивергенция трекер/драйвер через прямые вызовы отпадает.
+- Новый зонд TEMPORARY `[DEPTHSTATE]` (конец `beginTranslucents` = состояние, наследуемое водой): DRIVER-правда writemask/test/func. Kill: mask=false — вода не может писать глубину; mask=true — no-write DEAD, пивот на FBO.
+- Вайп №4 (та же сигнатура: чистые удаления HEAD-блоков): `IrisConfig` потерял debugTerrainView-блок (4 ошибки OculusConfigGui), `ShadowRenderingState` — entity-filtering (1 ошибка TESR-миксина). Восстановлено дословно + пометка 2026-10-14. Остальное грязное дерево не трогал.
+- Сборка: `clean compileJava` 2m24s + `reobfJar` зелёные. Деплой `.bak-20261014-2038` (SHA256 `5AE8718C90CB...` совпали; entry-проверка DEPTHSTATE/debugTerrainView=True). Урок PS5.1: нет тернарника `?:`, только if/else.
+
+
+## 2026-10-16/17 ~01:30 — overlay-defer был мёртв: миксин не зарегистрирован с aa9cad586; паритет с 2156 восстановлен, задеплоен
+
+- Корень «defer-фикс оверлеев не работает»: `MixinScreenEffectRenderer` отсутствовал в `mixins.oculus.json` во ВСЕХ сборках. Удалён коммитом `aa9cad586` (2026-08-06, "#oculus-fixed: second stage of port") вместе с чужими 1.16.5-миксинами; класс переписан под 1.12.2 (цели ItemRenderer) 10-12, регистрацию не вернули. Урок: refmap-записи (`renderOverlays→func_78447_b`, `renderWaterOverlayTexture→func_78448_c`) лежат в jar всегда — AP генерит их для всех @Mixin-классов; refmap НЕ доказывает регистрацию, проверять только сам json.
+- Дизайн replay-флага: `renderOverlays` бежит внутри `EntityRenderer.renderHand:834` ПОСЛЕ `renderItemInFirstPerson` (826-827), фаза там NONE → референсный безусловный defer закладывал бы вечно. Guard = `!PendingScreenOverlays.isReplaying() && pipeline instanceof Deferred`; повтор из `MixinLevelRenderer` обёрнут `beginReplay()/try { … } finally endReplay()`.
+- Вайп workdir (после 10-14) съел overlay-фикс и правки; восстановлено из байткода `.bak-20261014-2038` (= сборка 2156) и заметок: регистрация в json, `PendingScreenOverlays` (флаг defer/take + replay), guard, replay-вызов, [DEPTHSTATE], debugPostTranslucent, sky-хуки.
+- Паритет с ref (javap каждого класса): `require=1` (ItemInHand ×2, RenderGlobal entity ×2 — ref-сборка доказала резолв целей), имена (лямбда `p` ×5, `dimId`, `maxUnits`), `CommonUniforms.isEyeInWater` → public, тултип OculusConfigGui → "raw vertex normals".
+- Верификация entry-by-entry SHA256 vs `.bak-20261014-2038`: наборы 1846=1846; 13 диффов, все объяснены — 6 намеренных (json +1 строка, ScreenEffect guard, LevelRenderer replay, Pending флаг, Deferred+$Pass зонды) + 7 line-number-only (javap -v чист: ItemInHand, RenderGlobal, $1, TileEntity, PipeMgmt, PipelineManager, WorldRenderingPipeline — байткод идентичен, LineNumberTable от длины комментариев). CommonUniforms и OculusConfigGui — побайтово SAME. Refmap JSON: полный diff 0 строк (идентичен ref); `renderItemInFirstPerson→func_78440_a`, `renderEntities→func_180446_a` на месте.
+- Отклонения от ref (сознательные, долг): [PASS]/[WATER]/[LIGHTMAP] не восстановлены (вердикты сняты); [DEPTHSTATE] оставлен (активный зонд воды); теги Deferred: new `[COMPOSITE] [DEPTHSTATE] [FINAL] [PBRBIND] [READBACK]` vs ref `[COMPOSITE] [FINAL] [LIGHTMAP] [PASS] [PBRBIND] [READBACK] [WATER]`.
+- Сборка: `compileJava reobfJar --no-daemon` 43s (инкрементально, без clean — без демона UP-TO-DATE не врёт). Деплой `.bak-20261017-0129` (предыдущий = регресс 2038), SHA256 `89F0302EACEE...` совпали, 3042033 байт. Статус: implemented, compiled only, в клиенте unverified.
+- Kill следующим запуском: огонь/блок-оверлей ВИДЕН в лаве (главный kill defer-replay), двойного водного тинта нет; старт без миксин-краша (require=1 = громко, если цель не резолвится).
+- PS5.1: `Set-Content`/`Out-File` запрещены политикой → сравнения в памяти (`Compare-Object`) либо `[System.IO.File]::WriteAllBytes/WriteAllLines`.
+

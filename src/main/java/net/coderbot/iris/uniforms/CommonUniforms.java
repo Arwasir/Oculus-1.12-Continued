@@ -257,7 +257,7 @@ public final class CommonUniforms {
         return 0.0F;
     }
 
-    static int isEyeInWater() {
+    public static int isEyeInWater() {
         Entity player = client.player;
         if (player == null) return 0;
         if (player.isInsideOfMaterial(Material.WATER)) return 1;

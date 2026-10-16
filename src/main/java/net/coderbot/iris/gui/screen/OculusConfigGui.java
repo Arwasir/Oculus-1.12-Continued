@@ -142,7 +142,7 @@ public class OculusConfigGui extends GuiScreen {
         this.drawDefaultBackground();
         this.drawCenteredString(this.fontRenderer, "Oculus Settings", this.width / 2, 20, 0xFFFFFF);
         this.drawCenteredString(this.fontRenderer,
-                "Terrain Debug 'normals' paints DoLighting normals as color (R also reloads).",
+                "Terrain Debug 'normals' paints raw vertex normals as color (R also reloads).",
                 this.width / 2, 34, 0xA0A0A0);
         if (!this.status.isEmpty()) {
             this.drawCenteredString(this.fontRenderer, this.status, this.width / 2, this.height - 42, 0xFFFFA0);

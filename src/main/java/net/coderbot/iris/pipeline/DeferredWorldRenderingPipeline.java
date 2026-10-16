@@ -765,6 +765,12 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
         BlendModeOverride.restore();
         AlphaTestOverride.restore();
 
+        // Restored from the build-2156 reference: drop the active pass and unbind the
+        // program before destroying the pass programs (F1) — a destroyed program must
+        // never remain current.
+        current = null;
+        Program.unbind();
+
         destroyPasses(table);
 
         // Destroy the composite rendering pipeline
@@ -1015,7 +1021,7 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
     }
 
     private void debugReadbackAt(String label, int textureId, int width, int height, int x, int y) {
-        if (debugStageFrameCounter % 30 != 0) {
+        if (debugStageFrameCounter % 600 != 0) {
             return;
         }
         // Save the current framebuffer bindings. The DSAUnsupported fallback used by this port
@@ -1051,7 +1057,7 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
     }
 
     private void debugDepthReadback(String label, int textureId, int width, int height) {
-        if (debugStageFrameCounter % 30 != 0) {
+        if (debugStageFrameCounter % 600 != 0) {
             return;
         }
         int drawBinding = GlStateManager.glGetInteger(GL30.GL_DRAW_FRAMEBUFFER_BINDING);
@@ -1085,20 +1091,25 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
         // all non-translucent content, as required.
         renderTargets.copyPreTranslucentDepth();
 
+        // TEMPORARY DEBUG (restored from the build-2156 reference): pre-translucent depth readbacks.
+        debugDepthReadback("pretrans-main", renderTargets.getDepthTexture(),
+                renderTargets.getCurrentWidth(), renderTargets.getCurrentHeight());
+        debugDepthReadback("pretrans-notrans", renderTargets.getDepthTextureNoTranslucents().getTextureId(),
+                renderTargets.getCurrentWidth(), renderTargets.getCurrentHeight());
 
         // needed to remove blend mode overrides and similar
         beginPass(null);
 
         isRenderingFullScreenPass = true;
 
-        if (debugStageFrameCounter % 300 == 0) {
+        if (debugStageFrameCounter % 6000 == 0) {
             Iris.logger.info("[READBACK] beginTranslucents called (deferredRenderer passes={}, frame={})",
                     deferredRenderer == null ? -1 : deferredRenderer.getPassCount(), debugStageFrameCounter);
         }
 
         deferredRenderer.renderAll();
 
-        if (debugStageFrameCounter % 300 == 0) {
+        if (debugStageFrameCounter % 6000 == 0) {
             debugReadback("after-deferred colortex0 MAIN", renderTargets.get(0).getMainTexture(),
                     renderTargets.getCurrentWidth(), renderTargets.getCurrentHeight());
             debugReadback("after-deferred colortex0 ALT", renderTargets.get(0).getAltTexture(),
@@ -1107,6 +1118,15 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
 
         GlStateManager.enableBlend();
         GlStateManager.enableAlpha();
+
+        // TEMPORARY DEBUG (restored from the deployed build): raw GL depth state at the probe
+        // point. Killed the "water layer writes depth" hypothesis (writemask=false, func=515).
+        if (debugStageFrameCounter % 6000 == 0) {
+            boolean writemask = GL11.glGetBoolean(GL11.GL_DEPTH_WRITEMASK);
+            boolean test = GL11.glGetBoolean(GL11.GL_DEPTH_TEST);
+            int func = GlStateManager.glGetInteger(GL11.GL_DEPTH_FUNC);
+            Iris.logger.info("[DEPTHSTATE] writemask=" + writemask + " test=" + test + " func=" + func);
+        }
 
         // note: we are careful not to touch the lightmap texture unit or overlay color texture unit here,
         // so we don't need to do anything to restore them if needed.
@@ -1118,6 +1138,16 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
         // Not good!
 
         isRenderingFullScreenPass = false;
+    }
+
+    // TEMPORARY DEBUG (restored from the build-2156 reference): post-translucent depth readbacks.
+    // Called from MixinRenderGlobal.iris$endTerrainLayer when the TRANSLUCENT layer returns.
+    @Override
+    public void debugPostTranslucent() {
+        debugDepthReadback("posttrans-main", renderTargets.getDepthTexture(),
+                renderTargets.getCurrentWidth(), renderTargets.getCurrentHeight());
+        debugDepthReadback("posttrans-notrans", renderTargets.getDepthTextureNoTranslucents().getTextureId(),
+                renderTargets.getCurrentWidth(), renderTargets.getCurrentHeight());
     }
 
     @Override
@@ -1237,19 +1267,19 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
 
         compositeRenderer.renderAll();
 
-        if (debugStageFrameCounter % 30 == 0) {
+        if (debugStageFrameCounter % 600 == 0) {
             Iris.logger.info("[COMPOSITE] err = {}", GlStateManager.glGetError());
         }
 
         finalPassRenderer.renderFinalPass();
 
-        if (debugStageFrameCounter % 30 == 0) {
+        if (debugStageFrameCounter % 600 == 0) {
             Iris.logger.info("[FINAL] err = {}", GlStateManager.glGetError());
         }
 
         colorSpaceConverter.process(Minecraft.getMinecraft().getFramebuffer().framebufferTexture);
 
-        if (debugStageFrameCounter % 300 == 0) {
+        if (debugStageFrameCounter % 6000 == 0) {
             debugReadback("after-composite colortex0 MAIN", renderTargets.get(0).getMainTexture(),
                     renderTargets.getCurrentWidth(), renderTargets.getCurrentHeight());
             debugReadback("after-composite colortex0 ALT", renderTargets.get(0).getAltTexture(),
@@ -1335,7 +1365,7 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
         // TEMPORARY DEBUG: read colortex0 immediately after the terrain pass, before the
         // deferred passes overwrite it. Distinguishes "terrain wrote black" from
         // "composite turned good terrain data black".
-        if (debugStageFrameCounter % 30 == 0) {
+        if (debugStageFrameCounter % 600 == 0) {
             int drawFb = GlStateManager.glGetInteger(GL30.GL_DRAW_FRAMEBUFFER_BINDING);
             int fbStatus = OpenGlHelper.glCheckFramebufferStatus(GL30.GL_DRAW_FRAMEBUFFER);
             int err = GlStateManager.glGetError();

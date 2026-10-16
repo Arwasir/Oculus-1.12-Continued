@@ -48,6 +48,14 @@ public interface WorldRenderingPipeline {
 
     void beginTranslucents();
 
+    /**
+     * Called when the TRANSLUCENT terrain layer finishes rendering. Debug instrumentation
+     * point (restored from the build-2156 reference); no-op by default.
+     */
+    default void debugPostTranslucent() {
+        // No-op by default.
+    }
+
     void finalizeLevelRendering();
 
     void destroy();
