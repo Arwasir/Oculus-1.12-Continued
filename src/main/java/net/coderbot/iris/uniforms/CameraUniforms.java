@@ -1,11 +1,9 @@
 package net.coderbot.iris.uniforms;
 
-import net.coderbot.iris.JomlConversions;
 import net.coderbot.iris.gl.uniform.UniformHolder;
 import net.coderbot.iris.vendored.joml.Vector3d;
 import net.minecraft.client.Minecraft;
 import net.minecraft.entity.Entity;
-import net.minecraft.util.math.Vec3d;
 
 import static net.coderbot.iris.gl.uniform.UniformUpdateFrequency.ONCE;
 import static net.coderbot.iris.gl.uniform.UniformUpdateFrequency.PER_FRAME;
@@ -37,7 +35,18 @@ public class CameraUniforms {
     public static Vector3d getUnshiftedCameraPosition() {
         Entity viewEntity = client.getRenderViewEntity();
         if (viewEntity == null) return new Vector3d();
-        return JomlConversions.fromVec3(new Vec3d(viewEntity.posX, viewEntity.posY + viewEntity.getEyeHeight(), viewEntity.posZ));
+
+        // The render camera is interpolated between ticks, but the entity position is
+        // only updated 20 times per second. Using posX/posY/posZ here made cameraPosition
+        // (and previousCameraPosition) step at tick rate while the view moved smoothly,
+        // which shader packs turn into water/wave jitter and TAA reprojection ghosting.
+        float tickDelta = CapturedRenderingState.INSTANCE.getTickDelta();
+        double x = viewEntity.lastTickPosX + (viewEntity.posX - viewEntity.lastTickPosX) * tickDelta;
+        double y = viewEntity.lastTickPosY + (viewEntity.posY - viewEntity.lastTickPosY) * tickDelta
+                + viewEntity.getEyeHeight();
+        double z = viewEntity.lastTickPosZ + (viewEntity.posZ - viewEntity.lastTickPosZ) * tickDelta;
+
+        return new Vector3d(x, y, z);
     }
 
     static class CameraPositionTracker {

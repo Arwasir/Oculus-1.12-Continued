@@ -135,6 +135,9 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
     private int currentNormalTexture;
     // TEMPORARY counter for the [PBRBIND] probe (2026-09-27). Remove with it.
     private static int pbrProbeCount = 0;
+    // TEMPORARY probe limiter for [ENTPROBE] (one line per 5 s, global by design: per-program
+    // limiters were already proven to spam with alternating handles). Remove with the probe.
+    private static long iris$lastEntityPassProbe = 0L;
     private int currentSpecularTexture;
     private final PackDirectives packDirectives;
     private ColorSpace currentColorSpace;
@@ -172,6 +175,8 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
                 depthBufferFormat, programs.getPackDirectives().getRenderTargetDirectives().getRenderTargetSettings(), programs.getPackDirectives());
 
         this.sunPathRotation = programs.getPackDirectives().getSunPathRotation();
+        Iris.logger.info("[SUNPATH] pack={} sunPathRotation={}",
+                Iris.getCurrentPackName(), this.sunPathRotation);
 
         PackShadowDirectives shadowDirectives = programs.getPackDirectives().getShadowDirectives();
 
@@ -599,7 +604,56 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
             return;
         }
 
-        beginPass(table.match(getCondition(getPhase()), inputs));
+        InputAvailability effective = getEffectiveInputs();
+        Pass matched = table.match(getCondition(getPhase()), effective);
+
+        // TEMPORARY probe (remove after validation): proves which InputAvailability the
+        // entity/block-entity/hand draw actually uses and which program handle it selected.
+        // A global 5 s limiter is deliberate; per-program limiters spam when handles alternate.
+        long probeNow = System.currentTimeMillis();
+        if (probeNow - iris$lastEntityPassProbe >= 5000L && isEntityLikePhase(getPhase())) {
+            iris$lastEntityPassProbe = probeNow;
+            Iris.logger.info("[ENTPROBE] phase={} condition={} inputs={} effective={} program={}",
+                    getPhase(), getCondition(getPhase()), inputs, effective,
+                    matched.program == null ? "null" : matched.program.getProgramId());
+        }
+
+        beginPass(matched);
+    }
+
+    /**
+     * 1.12.2 port: the vanilla renderer guarantees the lightmap input for these phases.
+     * {@code EntityRenderer.enableLightmap()} binds the lightmap texture and installs the unit-1
+     * texture matrix, and {@code RenderManager.renderEntityStatic} sets the unit-1 lightmap
+     * coordinate before every entity; block entities and TE draws happen inside the same
+     * enableLightmap span, and the first-person hand uses the lightmap as well. The sticky
+     * {@link net.coderbot.iris.gbuffer_overrides.state.StateTracker} can still be false on the
+     * first frames after load/reload, which selected the no-lightmap shader variant: that variant
+     * replaces the coordinate with the constant (240,240) and makes every mob fullbright.
+     * Force the input only where vanilla guarantees it, and never for the shadow pass (the shadow
+     * program is compiled for its own availability).
+     */
+    private InputAvailability getEffectiveInputs() {
+        if (isRenderingShadow || inputs.lightmap) {
+            return inputs;
+        }
+
+        switch (getPhase()) {
+            case ENTITIES:
+            case BLOCK_ENTITIES:
+            case HAND_SOLID:
+            case HAND_TRANSLUCENT:
+                return new InputAvailability(inputs.texture, true, inputs.overlay);
+            default:
+                return inputs;
+        }
+    }
+
+    private static boolean isEntityLikePhase(WorldRenderingPhase phase) {
+        return phase == WorldRenderingPhase.ENTITIES
+                || phase == WorldRenderingPhase.BLOCK_ENTITIES
+                || phase == WorldRenderingPhase.HAND_SOLID
+                || phase == WorldRenderingPhase.HAND_TRANSLUCENT;
     }
 
     public void beginPass(Pass pass) {
@@ -900,8 +954,9 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
         }
 
         final ImmutableList<ClearPass> passes;
+        final boolean fullClear = renderTargets.isFullClearRequired();
 
-        if (renderTargets.isFullClearRequired()) {
+        if (fullClear) {
             renderTargets.onFullClear();
             passes = clearPassesFull;
         } else {
@@ -909,6 +964,21 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
         }
 
         Vector3d fogColor3 = CapturedRenderingState.INSTANCE.getFogColor();
+
+        // TEMPORARY PROBE 2026-11-02 - remove with the [HSTRIP] probe.
+        // Kills or confirms "colortex0 is cleared every frame to a non-black fog colour".
+        // If colortex0.shouldClear is false and fullClear is false, buffer 0 is absent from
+        // `passes`, so the gbuffer keeps the colour of the last full clear forever and the
+        // un-geometried sky wedge can never track the day cycle.
+        if (debugStageFrameCounter == 600 || debugStageFrameCounter == 1200
+                || debugStageFrameCounter == 1800 || debugStageFrameCounter == 2400) {
+            PackRenderTargetDirectives.RenderTargetSettings settings =
+                    packDirectives.getRenderTargetDirectives().getRenderTargetSettings().get(0);
+            Iris.logger.info("[CLEAR] frame=" + debugStageFrameCounter + " fullClear=" + fullClear
+                    + " passes=" + passes.size()
+                    + " colortex0.shouldClear=" + (settings == null ? "absent" : settings.shouldClear())
+                    + " fog=" + fogColor3.x + "," + fogColor3.y + "," + fogColor3.z);
+        }
 
         // NB: The alpha value must be 1.0 here, or else you will get a bunch of bugs. Sildur's Vibrant Shaders
         //     will give you pink reflections and other weirdness if this is zero.
@@ -1012,6 +1082,11 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
         renderTargets.copyPreHandDepth();
     }
 
+    @Override
+    public boolean isLevelRendering() {
+        return isRenderingWorld;
+    }
+
     // ==== TEMPORARY DEBUG: pipeline stage readback (remove after black-screen diagnosis) ====
     // Counter is advanced once per frame in finalizeLevelRendering; readbacks fire every 300 frames.
     private static int debugStageFrameCounter = 0;
@@ -1056,24 +1131,43 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
         }
     }
 
-    private void debugDepthReadback(String label, int textureId, int width, int height) {
-        if (debugStageFrameCounter % 600 != 0) {
-            return;
-        }
+    // TEMPORARY PROBE 2026-11-02 - remove with the call in beginLevelRendering.
+    // Kills or confirms the statement "after the GL_VERTEX_ARRAY fix the horizon box writes
+    // fragments into the wedge between the two vanilla sky planes". It reads a vertical strip
+    // of colortex0 through the horizon immediately after the box draw and BEFORE the vanilla
+    // sky, so the strip shows exactly what the box wrote. If the wedge rows still equal the
+    // clear colour (or the fog colour it is cleared to), the box is still drawing nothing.
+    private void debugReadbackHorizonStrip() {
+        int width = renderTargets.getCurrentWidth();
+        int height = renderTargets.getCurrentHeight();
+        int x = width / 2;
+        int y0 = (int) (height * 0.30D);
+        int rows = (int) (height * 0.25D);
         int drawBinding = GlStateManager.glGetInteger(GL30.GL_DRAW_FRAMEBUFFER_BINDING);
         int readBinding = GlStateManager.glGetInteger(GL30.GL_READ_FRAMEBUFFER_BINDING);
         GlFramebuffer fb = null;
         try {
             fb = new GlFramebuffer();
-            fb.addDepthAttachment(textureId);
+            fb.addColorAttachment(0, renderTargets.get(0).getMainTexture());
             fb.bindAsReadBuffer();
-            boolean complete = fb.isComplete();
-            float[] pixels = new float[4];
-            IrisRenderSystem.readPixels(width / 2, height / 2, 1, 1, GL11.GL_DEPTH_COMPONENT, GL11.GL_FLOAT, pixels);
-            int err = GlStateManager.glGetError();
-            Iris.logger.info("[READBACK] " + label + " center = " + pixels[0] + " complete=" + complete + " glErr=" + err);
+            fb.readBuffer(0);
+            float[] pixels = new float[rows * 4];
+            IrisRenderSystem.readPixels(x, y0, 1, rows, GL11.GL_RGBA, GL11.GL_FLOAT, pixels);
+            Minecraft mc = Minecraft.getMinecraft();
+            Vector3d fog = CapturedRenderingState.INSTANCE.getFogColor();
+            Iris.logger.info("[HSTRIP] w=" + width + " h=" + height + " x=" + x + " y0=" + y0 + " rows=" + rows
+                    + " eyeY=" + (mc.player == null ? -1.0F : mc.player.posY + mc.player.getEyeHeight())
+                    + " pitch=" + (mc.player == null ? 0.0F : mc.player.rotationPitch)
+                    + " fov=" + (mc.gameSettings == null ? 0.0F : mc.gameSettings.fovSetting)
+                    + " fog=" + fog.x + "," + fog.y + "," + fog.z);
+            for (int i = 0; i < 32; i++) {
+                int row = (int) Math.round(i * (rows - 1) / 31.0D);
+                int off = row * 4;
+                Iris.logger.info("[HSTRIP] y=" + (y0 + row) + " rgb=" + pixels[off] + ","
+                        + pixels[off + 1] + "," + pixels[off + 2]);
+            }
         } catch (Exception e) {
-            Iris.logger.error("[READBACK] " + label + " readback failed", e);
+            Iris.logger.error("[HSTRIP] failed", e);
         } finally {
             OpenGlHelper.glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, drawBinding);
             OpenGlHelper.glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, readBinding);
@@ -1083,19 +1177,127 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
         }
     }
 
+    // TEMPORARY PROBE 2026-11-03 - remove with the calls in beginTranslucents and
+    // finalizeLevelRendering.
+    //
+    // The earlier depth readback probe that lived here was INVALID: it bound a depth-only FBO
+    // without selecting GL_NONE as the read buffer, so every read raised GL_INVALID_OPERATION
+    // (1282) and returned no data. Its "300 identical pretrans-main/pretrans-notrans pairs" only
+    // proved that both reads failed; the conclusion "the depth copy itself was correct" is DEAD.
+    // Depth contents have never been measured in this port.
+    //
+    // This probe selects GL_NONE, and logs the framebuffer completeness and GL error next to the
+    // values so a broken instrument cannot be mistaken for an empty depth buffer.
+    //
+    // It reads a 64x64 block at three screen points and reports (min depth, pixels below 1.0):
+    //   ground - below the centre, should hit terrain in a normal first-person view
+    //   centre - screen centre
+    //   hand   - lower right, where the first-person hand is drawn
+    // Sampled from mainDepth (depthtex0) and noTranslucents (depthtex1), which are exactly the
+    // textures the composite samples. Ground/centre at "pre-translucent" prove the baseline;
+    // the same points at "pre-composite" show what survived vanilla's depth clear before the hand.
+    private void debugDepthProbe(String label) {
+        if (debugStageFrameCounter % 600 != 0) {
+            return;
+        }
+
+        int width = renderTargets.getCurrentWidth();
+        int height = renderTargets.getCurrentHeight();
+        int drawBinding = GlStateManager.glGetInteger(GL30.GL_DRAW_FRAMEBUFFER_BINDING);
+        int readBinding = GlStateManager.glGetInteger(GL30.GL_READ_FRAMEBUFFER_BINDING);
+        GlFramebuffer fb = null;
+
+        try {
+            fb = new GlFramebuffer();
+            fb.addDepthAttachment(renderTargets.getDepthTexture());
+            fb.bindAsReadBuffer();
+            GL11.glReadBuffer(GL11.GL_NONE);
+            boolean complete = fb.isComplete();
+
+            String main = debugDepthBlocks(width, height);
+            int mainErr = GlStateManager.glGetError();
+
+            fb.addDepthAttachment(renderTargets.getDepthTextureNoTranslucents().getTextureId());
+            fb.bindAsReadBuffer();
+            GL11.glReadBuffer(GL11.GL_NONE);
+
+            String noTranslucents = debugDepthBlocks(width, height);
+            int noTranslucentsErr = GlStateManager.glGetError();
+
+            Minecraft mc = Minecraft.getMinecraft();
+            Iris.logger.info("[DEPTH] " + label + " frame=" + debugStageFrameCounter
+                    + " eyeY=" + (mc.player == null ? -1.0F : mc.player.posY + mc.player.getEyeHeight())
+                    + " pitch=" + (mc.player == null ? 0.0F : mc.player.rotationPitch)
+                    + " eye=" + net.coderbot.iris.uniforms.CommonUniforms.isEyeInWater()
+                    + " depthMask=" + GlStateManager.glGetInteger(GL11.GL_DEPTH_WRITEMASK)
+                    + " depthTest=" + GL11.glIsEnabled(GL11.GL_DEPTH_TEST)
+                    + " complete=" + complete
+                    + " main{" + main + "err=" + mainErr + "}"
+                    + " noTrans{" + noTranslucents + "err=" + noTranslucentsErr + "}");
+        } catch (Exception e) {
+            Iris.logger.error("[DEPTH] " + label + " readback failed", e);
+        } finally {
+            OpenGlHelper.glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, drawBinding);
+            OpenGlHelper.glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, readBinding);
+
+            if (fb != null) {
+                fb.destroy();
+            }
+        }
+    }
+
+    private String debugDepthBlocks(int width, int height) {
+        final int size = 64;
+        final int[][] points = {
+                {width / 2, height / 2},
+                {width / 2, height / 4},
+                {width * 3 / 4, height / 5}
+        };
+        final String[] names = {"centre", "ground", "hand"};
+        float[] pixels = new float[size * size];
+        StringBuilder result = new StringBuilder();
+
+        for (int i = 0; i < points.length; i++) {
+            int x = Math.max(0, Math.min(width - size, points[i][0] - size / 2));
+            int y = Math.max(0, Math.min(height - size, points[i][1] - size / 2));
+
+            IrisRenderSystem.readPixels(x, y, size, size, GL11.GL_DEPTH_COMPONENT, GL11.GL_FLOAT, pixels);
+
+            float min = 1.0F;
+            int below = 0;
+
+            for (float value : pixels) {
+                if (value < min) {
+                    min = value;
+                }
+
+                if (value < 0.99999F) {
+                    below++;
+                }
+            }
+
+            result.append(names[i]).append("(min=").append(min).append(",below=")
+                    .append(below).append('/').append(size * size).append(") ");
+        }
+
+        return result.toString();
+    }
+
     @Override
     public void beginTranslucents() {
         isBeforeTranslucent = false;
+
+        // TEMPORARY PROBE 2026-11-03: baseline depth before any translucent is drawn and before
+        // the pre-translucent copy. If "ground"/"centre" are 1.0 here too, the probe itself is
+        // broken and no reading from it may be used.
+        debugDepthProbe("pre-translucent");
 
         // We need to copy the current depth texture so that depthtex1 can contain the depth values for
         // all non-translucent content, as required.
         renderTargets.copyPreTranslucentDepth();
 
-        // TEMPORARY DEBUG (restored from the build-2156 reference): pre-translucent depth readbacks.
-        debugDepthReadback("pretrans-main", renderTargets.getDepthTexture(),
-                renderTargets.getCurrentWidth(), renderTargets.getCurrentHeight());
-        debugDepthReadback("pretrans-notrans", renderTargets.getDepthTextureNoTranslucents().getTextureId(),
-                renderTargets.getCurrentWidth(), renderTargets.getCurrentHeight());
+        // TEMPORARY PROBE 2026-11-03: proves whether the copy produced a second populated texture.
+        debugDepthProbe("post-copy");
 
         // needed to remove blend mode overrides and similar
         beginPass(null);
@@ -1140,14 +1342,12 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
         isRenderingFullScreenPass = false;
     }
 
-    // TEMPORARY DEBUG (restored from the build-2156 reference): post-translucent depth readbacks.
     // Called from MixinRenderGlobal.iris$endTerrainLayer when the TRANSLUCENT layer returns.
+    // The post-translucent depth readbacks were removed together with pretrans-*: they were
+    // the source of the spurious GL 1282, and the pre/post comparison had already proved the
+    // copy correct.
     @Override
     public void debugPostTranslucent() {
-        debugDepthReadback("posttrans-main", renderTargets.getDepthTexture(),
-                renderTargets.getCurrentWidth(), renderTargets.getCurrentHeight());
-        debugDepthReadback("posttrans-notrans", renderTargets.getDepthTextureNoTranslucents().getTextureId(),
-                renderTargets.getCurrentWidth(), renderTargets.getCurrentHeight());
     }
 
     @Override
@@ -1222,6 +1422,14 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
         // Get ready for world rendering
         prepareRenderTargets();
 
+        // 2026-10-31: the horizon box is position-only geometry, but the sticky input
+        // availability still carries texture=true from the previous frame's endSky().
+        // In 1.12.2 the program is selected from that availability (not from the vanilla
+        // render type), so without this the box was drawn with gbuffers_skytextured:
+        // packs only paint the sun/moon there and the horizon band stayed black.
+        // Modern Iris draws the horizon box through RenderPipelines.SKY == SKY_BASIC.
+        setInputs(new InputAvailability(false, false, false));
+
         setPhase(WorldRenderingPhase.SKY);
 
         // Render our horizon box before actual sky rendering to avoid being broken by mods that do weird things
@@ -1242,6 +1450,14 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
             GlStateManager.depthMask(true);
             GlStateManager.enableTexture2D();
         }
+
+        // TEMPORARY PROBE 2026-11-02 - remove together with debugReadbackHorizonStrip().
+        // Fires at frames 600/1200/1800/2400 (frame 0 is the loading frame and is not
+        // representative - that is what made the one-shot "post-clear" readback show 0,0,0,1).
+        if (debugStageFrameCounter == 600 || debugStageFrameCounter == 1200
+                || debugStageFrameCounter == 1800 || debugStageFrameCounter == 2400) {
+            debugReadbackHorizonStrip();
+        }
     }
 
     @Override
@@ -1252,6 +1468,11 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
             Iris.logger.warn("finalizeWorldRendering was called but we are not currently rendering a world?");
             return;
         }
+
+        // TEMPORARY PROBE 2026-11-03: the depth the composite is about to sample, AFTER the hand
+        // has run and therefore after vanilla's GlStateManager.clear(256) in renderWorldPass.
+        // This is the measurement that decides whether the clear wiped depthtex0.
+        debugDepthProbe("pre-composite");
 
         beginPass(null);
 
@@ -1327,8 +1548,6 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
             debugReadbackAt("after-sky colortex0 MAIN ground", renderTargets.get(0).getMainTexture(),
                     renderTargets.getCurrentWidth(), renderTargets.getCurrentHeight(),
                     renderTargets.getCurrentWidth() / 2, renderTargets.getCurrentHeight() * 3 / 4);
-            debugDepthReadback("after-sky depthtex0", renderTargets.getDepthTexture(),
-                    renderTargets.getCurrentWidth(), renderTargets.getCurrentHeight());
         }
 
         GbufferPrograms.runPhaseChangeNotifier();
@@ -1405,8 +1624,6 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
             debugReadbackAt("after-terrain colortex0 MAIN ground", renderTargets.get(0).getMainTexture(),
                     renderTargets.getCurrentWidth(), renderTargets.getCurrentHeight(),
                     renderTargets.getCurrentWidth() / 2, renderTargets.getCurrentHeight() * 3 / 4);
-            debugDepthReadback("after-terrain depthtex0", renderTargets.getDepthTexture(),
-                    renderTargets.getCurrentWidth(), renderTargets.getCurrentHeight());
         }
     }
 

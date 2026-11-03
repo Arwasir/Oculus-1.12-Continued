@@ -8,6 +8,7 @@ import net.coderbot.batchedentityrendering.impl.BatchingDebugMessageHelper;
 import net.coderbot.batchedentityrendering.impl.DrawCallTrackingRenderBuffers;
 import net.coderbot.batchedentityrendering.impl.RenderBuffersExt;
 import net.coderbot.iris.Iris;
+import net.coderbot.iris.debug.GlErrorProbe;
 import net.coderbot.iris.gl.IrisRenderSystem;
 import net.coderbot.iris.gui.option.IrisVideoSettings;
 import net.minecraft.client.renderer.LevelRenderer;
@@ -46,11 +47,13 @@ import net.minecraft.tileentity.TileEntity;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.EntityList;
 import net.minecraft.tileentity.TileEntity;
+import org.lwjgl.BufferUtils;
 import org.lwjgl.opengl.GL14;
 import org.lwjgl.opengl.ARBTextureSwizzle;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL13;
 
+import java.nio.FloatBuffer;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -61,6 +64,13 @@ public class ShadowRenderer {
     public static Matrix4f PROJECTION;
     public static List<TileEntity> visibleBlockEntities;
     public static boolean ACTIVE = false;
+
+    /**
+     * Scratch buffer for loading {@link #MODELVIEW} onto the GL model-view stack in
+     * {@link #setupGlState(float[])}. Client render thread only, reused every pass.
+     */
+    private static final FloatBuffer MODELVIEW_BUFFER = BufferUtils.createFloatBuffer(16);
+
     private final float halfPlaneLength;
     private final float renderDistanceMultiplier;
     private final float entityShadowDistanceMultiplier;
@@ -83,6 +93,11 @@ public class ShadowRenderer {
     private FrustumHolder terrainFrustumHolder;
     private FrustumHolder entityFrustumHolder;
     private String debugStringTerrain = "(unavailable)";
+    // Number of terrain layers the shadow pass actually submitted this frame. Upstream Iris reports
+    // LevelRenderer section statistics here; 1.12.2's LevelRenderer stub has no equivalent counter
+    // (renderChunkLayer returns void), so the honest substitute is the layer count, which also
+    // answers "is the shadow terrain pass running at all".
+    private int terrainLayersDrawn = 0;
     private int renderedShadowEntities = 0;
     private int renderedShadowBlockEntities = 0;
     private Profiler profiler;
@@ -155,28 +170,15 @@ public class ShadowRenderer {
         return Objects.requireNonNull(Minecraft.getMinecraft().world);
     }
 
-    private static float getSkyAngle() {
-        return getLevel().getWorldTime() / 24000.0F;
-    }
-
-    private static float getSunAngle() {
-        float skyAngle = getSkyAngle();
-
-        if (skyAngle < 0.75F) {
-            return skyAngle + 0.25F;
-        } else {
-            return skyAngle - 0.75F;
-        }
-    }
-
     private static float getShadowAngle() {
-        float shadowAngle = getSunAngle();
-
-        if (!CelestialUniforms.isDay()) {
-            shadowAngle -= 0.5F;
-        }
-
-        return shadowAngle;
+        // 2026-10-21: this used to compute getWorldTime() / 24000.0F directly and then add
+        // the 0.25 sunrise offset in getSunAngle(). The 1.12.2 celestial angle is
+        // rawTime / 24000 - 0.25 (WorldProvider.calculateCelestialAngle), and the pack
+        // receives CelestialUniforms.getShadowAngle(), i.e. the angle WITH that -0.25.
+        // The duplicated computation was therefore a full quarter day (90 degrees) ahead
+        // of the sun the pack draws, which is why the shadows never matched the sun and
+        // why the sun/moon branch disagreed at night. Use the same value the uniform uses.
+        return CelestialUniforms.getShadowAngle();
     }
 
     public void setUsesImages(boolean usesImages) {
@@ -324,6 +326,34 @@ public class ShadowRenderer {
         // Set up our projection matrix and load it into the legacy matrix stack
         IrisRenderSystem.setupProjectionMatrix(projMatrix);
 
+        // 1.12.2 port: 1.12.2 has no per-draw MatrixStack — entities and block entities are drawn
+        // through the fixed-function stack, and the pack's vanilla-form shadow program still reads
+        // ftransform(). The shadow model-view must therefore sit on the GL model-view stack for the
+        // whole pass. The fork loads it ABSOLUTELY (pushMatrix + loadMatrix, net.oculus
+        // ShadowRenderer.setupGlState); 1.16.5 only loads the projection here because there the
+        // model-view reaches the draw through poseStack arguments.
+        MODELVIEW_BUFFER.clear();
+        MODELVIEW.store(MODELVIEW_BUFFER);
+        // rewind(), NOT flip(): the vendored joml writes ABSOLUTE at buffer.position() and never
+        // advances it (MemUtil.put(this, buffer.position(), buffer)), so position is still 0 after
+        // store() — flip() would set limit = position = 0 and glMultMatrix would reject the empty
+        // buffer ("Number of remaining buffer elements is 0"). Same trap and same fix as the
+        // 2026-10-10 [UNIFORM RB] bug in IrisChunkProgram.uniformMatrix.
+        MODELVIEW_BUFFER.rewind();
+        GlStateManager.matrixMode(GL11.GL_MODELVIEW);
+        GlStateManager.pushMatrix();
+        // Load the shadow model-view ABSOLUTELY (loadIdentity + multMatrix == the fork's
+        // loadMatrix(MODELVIEW)). This hook runs after EntityRenderer.setupCameraTransform
+        // (MixinLevelRenderer.iris$renderTerrainShadows), so the model-view stack top here is the
+        // main camera view matrix. Multiplying S on top of it would leave camera * S: entities and
+        // block entities would be placed into the shadow map relative to the current view, and
+        // their shadows would swing whenever the camera rotates. The camera matrix must be
+        // replaced, not multiplied with. (Found 2026-10-17 while triaging the user report
+        // "shadows change because of my camera rotation"; the copy in this tree only added
+        // multMatrix after pushMatrix.)
+        GlStateManager.loadIdentity();
+        GlStateManager.multMatrix(MODELVIEW_BUFFER);
+
         // Disable backface culling
         // This partially works around an issue where if the front face of a mountain isn't visible, it casts no
         // shadow.
@@ -337,6 +367,10 @@ public class ShadowRenderer {
     private void restoreGlState() {
         // Restore backface culling
         GlStateManager.enableCull();
+
+        // Pop the shadow model-view pushed in setupGlState()
+        GlStateManager.matrixMode(GL11.GL_MODELVIEW);
+        GlStateManager.popMatrix();
 
         // Make sure to unload the projection matrix
         IrisRenderSystem.restoreProjectionMatrix();
@@ -470,6 +504,10 @@ public class ShadowRenderer {
         profiler.startSection("shadows");
         ACTIVE = true;
 
+        // TEMPORARY probe: brackets the shadow pass so the frame's GL error can be attributed.
+        GlErrorProbe.check("pre-shadow");
+        terrainLayersDrawn = 0;
+
         // NB: We store the previous player buffers in order to be able to allow mods rendering entities in the shadow pass (Flywheel) to use the shadow buffers instead.
         RenderBuffers playerBuffers = levelRenderer.getRenderBuffers();
         levelRenderer.setRenderBuffers(buffers);
@@ -527,7 +565,19 @@ public class ShadowRenderer {
         levelRenderer.setShouldRegenerateClouds(regenerateClouds);
 
         // Execute the vanilla terrain setup / culling routines using our shadow frustum.
-        levelRenderer.setupRender(playerCamera, terrainFrustumHolder.getFrustum(), false, levelRenderer.getFrameId(), false);
+        //
+        // 2026-10-21: the frame index must be disjoint from the one the main pass uses.
+        // Relictium's ChunkGraphCuller marks every visited node with lastVisibleFrame = frame and
+        // bfsEnqueue treats node.getLastVisibleFrame() == activeFrame as "already enqueued"
+        // (ChunkGraphNode:37-43, ChunkGraphCuller:131-139). Vanilla passes
+        // EntityRenderer.frameCount++ (0,1,2,...) to setupTerrain, and this stub's frameId also
+        // starts at 0 and advances once per pass, so both passes used the SAME number every frame.
+        // The main pass then skipped every node the shadow pass had just visited and kept only the
+        // root chunk: C: 1/17424, only the chunk under the player visible. Keep the shadow index in
+        // a high, disjoint range; it is only compared for equality (and for
+        // hasForcedFrustum = frame == renderDistanceChunks in Relictium).
+        int shadowFrame = levelRenderer.getFrameId() | 0x40000000;
+        levelRenderer.setupRender(playerCamera, terrainFrustumHolder.getFrustum(), false, shadowFrame, false);
 
         // Don't forget to increment the frame counter! This variable is arbitrary and only used in terrain setup,
         // and if it's not incremented, the vanilla culling code will get confused and think that it's already seen
@@ -545,6 +595,7 @@ public class ShadowRenderer {
             levelRenderer.renderChunkLayer(RenderType.solid(), modelView, cameraX, cameraY, cameraZ);
             levelRenderer.renderChunkLayer(RenderType.cutout(), modelView, cameraX, cameraY, cameraZ);
             levelRenderer.renderChunkLayer(RenderType.cutoutMipped(), modelView, cameraX, cameraY, cameraZ);
+            terrainLayersDrawn += 3;
         }
 
         profiler.startSection("entities");
@@ -620,6 +671,7 @@ public class ShadowRenderer {
         // Just something to watch out for, however...
         if (shouldRenderTranslucent) {
             levelRenderer.renderChunkLayer(RenderType.translucent(), modelView, cameraX, cameraY, cameraZ);
+            terrainLayersDrawn += 1;
         }
 
         // Note: Apparently tripwire isn't rendered in the shadow pass.
@@ -629,7 +681,7 @@ public class ShadowRenderer {
             renderBuffersExt.endLevelRendering();
         }
 
-        debugStringTerrain = "(unavailable)";
+        debugStringTerrain = terrainLayersDrawn + " chunk layers";
 
         profiler.startSection("generate mipmaps");
 
@@ -644,6 +696,8 @@ public class ShadowRenderer {
         }
 
         levelRenderer.setRenderBuffers(playerBuffers);
+
+        GlErrorProbe.check("post-shadow");
 
         ACTIVE = false;
         profiler.endSection();

@@ -14,6 +14,8 @@
   "client": [
     "block_id.MixinChunkBuildBuffers",
     "block_id.MixinChunkRenderRebuildTask",
+    "debug.MixinChunkGraphCuller",
+    "debug.MixinMultidrawChunkRenderBackend",
     "directional_shading.MixinFlatLightPipeline",
     "directional_shading.MixinSmoothLightPipeline",
     "options.MixinChunkRenderManager",

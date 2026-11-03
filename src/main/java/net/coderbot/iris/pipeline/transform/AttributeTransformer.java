@@ -35,12 +35,14 @@ class AttributeTransformer {
             return;
         }
 
-        // gl_MultiTexCoord1 and gl_MultiTexCoord2 are both ways to refer to the
-        // lightmap texture coordinate.
-        // See https://github.com/IrisShaders/Iris/issues/1149
-        if (parameters.inputs.lightmap) {
-            root.rename("gl_MultiTexCoord1", "gl_MultiTexCoord2");
-        }
+        // 1.12.2 port: upstream Iris renames gl_MultiTexCoord1 to gl_MultiTexCoord2
+        // because modern Iris binds the lightmap to texture unit 2. Here the lightmap
+        // lives on OpenGlHelper.lightmapTexUnit == GL_TEXTURE1 (IrisSamplers.
+        // LIGHTMAP_TEXTURE_UNIT), so the pack's gl_MultiTexCoord1 is already the
+        // correct coordinate and must NOT be renamed. Renaming it made the entity
+        // shader read unit 2, whose current coordinate is always (0,0).
+        // (See also patchTextureMatrices below: vanilla never installs a lightmap
+        // texture matrix, so the fixed 1/256 + 8/256 matrix has to be substituted.)
 
         Stream<Identifier> stream = Stream.empty();
         boolean hasItems = false;
@@ -93,8 +95,19 @@ class AttributeTransformer {
                 "const float iris_ONE_OVER_256 = 0.00390625;",
                 "const float iris_ONE_OVER_32 = iris_ONE_OVER_256 * 8;");
         if (hasLightmap) {
-            tree.parseAndInjectNode(t, ASTInjectionPoint.BEFORE_FUNCTIONS,
-                    "mat4 iris_LightmapTextureMatrix = gl_TextureMatrix[2];");
+            // 1.12.2 port: upstream uses gl_TextureMatrix[2] here because modern Iris
+            // stores the lightmap on unit 2 and the driver maintains that matrix. On
+            // 1.12.2 vanilla draws entities/hand/blocks with lightmap coords in
+            // 0..240 on unit 1 and never touches gl_TextureMatrix[1], so it stays
+            // identity. With identity the pack's GetLightMapCoordinates does
+            // clamp((0..240 - 0.03125) * 1.06667) == 1.0 -> every mob fullbright.
+            // Substitute the same fixed matrix the Sodium path and
+            // BuiltinReplacementUniforms use (scale 1/256, translate 8/256).
+            tree.parseAndInjectNode(t, ASTInjectionPoint.BEFORE_FUNCTIONS, "mat4 iris_LightmapTextureMatrix =" +
+                    "mat4(iris_ONE_OVER_256, 0.0, 0.0, 0.0," +
+                    "     0.0, iris_ONE_OVER_256, 0.0, 0.0," +
+                    "     0.0, 0.0, iris_ONE_OVER_256, 0.0," +
+                    "     iris_ONE_OVER_32, iris_ONE_OVER_32, iris_ONE_OVER_32, iris_ONE_OVER_256);");
         } else {
             tree.parseAndInjectNode(t, ASTInjectionPoint.BEFORE_FUNCTIONS, "mat4 iris_LightmapTextureMatrix =" +
                     "mat4(iris_ONE_OVER_256, 0.0, 0.0, 0.0," +

@@ -1,11 +1,17 @@
 package net.coderbot.iris.shadows.frustum.fallback;
 
+import net.minecraft.client.renderer.culling.ClippingHelper;
 import net.minecraft.client.renderer.culling.Frustum;
 import net.minecraft.util.math.AxisAlignedBB;
 
 public class NonCullingFrustum extends Frustum {
+    // See AdvancedShadowCullingFrustum: Frustum() re-inits the shared ClippingHelperImpl
+    // singleton, which rewrites the already-built main frustum's planes. A zeroed helper also
+    // makes the inherited isBoxInFrustum() return true, which is this class's stated contract.
+    private static final ClippingHelper UNUSED_CLIPPING_HELPER = new ClippingHelper();
+
     public NonCullingFrustum() {
-        super();
+        super(UNUSED_CLIPPING_HELPER);
     }
 
     // for Sodium

@@ -6,6 +6,7 @@ import net.minecraft.client.renderer.vertex.DefaultVertexFormats;
 import net.minecraft.client.renderer.Tessellator;
 import net.coderbot.iris.compat.sodium.wrapper.math.Matrix4f;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.GlStateManager;
 import org.lwjgl.opengl.GL11;
 
 /**
@@ -161,13 +162,27 @@ public class HorizonRenderer {
 
     public void renderHorizon(Matrix4f matrix) {
         if (currentRenderDistance != Minecraft.getMinecraft().gameSettings.renderDistanceChunks) {
-        currentRenderDistance = Minecraft.getMinecraft().gameSettings.renderDistanceChunks;
+            currentRenderDistance = Minecraft.getMinecraft().gameSettings.renderDistanceChunks;
             rebuildBuffer();
         }
 
+        // 1.12.2 has no VAOs at all, and VertexFormat has no setupBufferState (that is a
+        // 1.13+ API): VertexBuffer.drawArrays only calls glDrawArrays and sets up nothing.
+        // Vanilla therefore installs the client vertex array by hand around every
+        // VertexBuffer draw - see RenderGlobal.renderSky, which wraps skyVBO.drawArrays in
+        // glEnableClientState(GL_VERTEX_ARRAY) + glVertexPointer(3, GL_FLOAT, 12, 0) ...
+        // glDisableClientState(GL_VERTEX_ARRAY).
+        //
+        // Without this, GL_VERTEX_ARRAY is left disabled by the previous chunk/sky draw, so
+        // every vertex arrives as the default gl_Vertex (0, 0, 1, 1), every triangle is
+        // degenerate and the horizon box draws no pixels at all. That is why disabling the
+        // box for the 2026-10-31 diagnostic build changed nothing on screen.
         this.buffer.bindBuffer();
+        GlStateManager.glEnableClientState(GL11.GL_VERTEX_ARRAY);
+        GlStateManager.glVertexPointer(3, GL11.GL_FLOAT, DefaultVertexFormats.POSITION.getSize(), 0);
         this.buffer.drawArrays(GL11.GL_QUADS);
         this.buffer.unbindBuffer();
+        GlStateManager.glDisableClientState(GL11.GL_VERTEX_ARRAY);
     }
 
     public void destroy() {

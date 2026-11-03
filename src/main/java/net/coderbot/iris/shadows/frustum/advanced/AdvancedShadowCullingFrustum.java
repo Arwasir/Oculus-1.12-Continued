@@ -5,6 +5,7 @@ import net.coderbot.iris.vendored.joml.Math;
 import net.coderbot.iris.vendored.joml.Matrix4f;
 import net.coderbot.iris.vendored.joml.Vector3f;
 import net.coderbot.iris.vendored.joml.Vector4f;
+import net.minecraft.client.renderer.culling.ClippingHelper;
 import net.minecraft.client.renderer.culling.Frustum;
 import net.minecraft.util.math.AxisAlignedBB;
 
@@ -30,6 +31,17 @@ import net.minecraft.util.math.AxisAlignedBB;
  */
 public class AdvancedShadowCullingFrustum extends Frustum {
     private static final int MAX_CLIPPING_PLANES = 13;
+
+    /**
+     * 1.12.2 port: {@link Frustum} holds a reference to the {@code ClippingHelperImpl} singleton and
+     * delegates {@code isBoxInFrustum}/{@code isBoundingBoxInFrustum} to it. {@code Frustum()}
+     * re-extracts that singleton's planes from the current GL matrices in place. The main pass
+     * builds its frustum before the shadow pass runs, so calling the no-arg constructor here
+     * silently rewrote the main frustum's planes mid-frame (observed 2026-10-29: main culled
+     * towards world north while the player faced ESE). Every method that reads the helper is
+     * overridden below, so this frustum gets a private, never-initialised helper instead.
+     */
+    private static final ClippingHelper UNUSED_CLIPPING_HELPER = new ClippingHelper();
 
     /**
      * We store each plane equation as a Vector4f.
@@ -70,8 +82,9 @@ public class AdvancedShadowCullingFrustum extends Frustum {
 
     public AdvancedShadowCullingFrustum(Matrix4f playerView, Matrix4f playerProjection, Vector3f shadowLightVectorFromOrigin,
                                         BoxCuller boxCuller) {
-        // We're overriding all of the methods, don't pass any matrices down.
-        super();
+        // We're overriding all of the methods, don't pass any matrices down. Passing a helper
+        // explicitly avoids Frustum()'s getInstance() call, which would re-init the singleton.
+        super(UNUSED_CLIPPING_HELPER);
 
         this.shadowLightVectorFromOrigin = shadowLightVectorFromOrigin;
         BaseClippingPlanes baseClippingPlanes = new BaseClippingPlanes(playerView, playerProjection);

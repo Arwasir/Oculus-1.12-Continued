@@ -1,6 +1,7 @@
 package net.coderbot.iris.uniforms;
 
 import net.coderbot.iris.JomlConversions;
+import net.coderbot.iris.Iris;
 import net.coderbot.iris.gl.uniform.UniformHolder;
 import net.coderbot.iris.vendored.joml.Matrix4f;
 import net.coderbot.iris.vendored.joml.Vector4f;
@@ -31,7 +32,7 @@ public final class CelestialUniforms {
         }
     }
 
-    private static float getShadowAngle() {
+    public static float getShadowAngle() {
         float shadowAngle = getSunAngle();
 
         if (!isDay()) {
@@ -117,6 +118,68 @@ public final class CelestialUniforms {
 
         celestial.transform(position);
 
+        // TEMPORARY 2026-10-23: one-shot comparison of the port's sunPosition with
+        // BSL's own sunVec formula. Remove with the [SUN] instrumentation.
+        if (y > 0.0F ? !iris$loggedSunDebug : !iris$loggedMoonDebug) {
+            if (y > 0.0F) {
+                iris$loggedSunDebug = true;
+            } else {
+                iris$loggedMoonDebug = true;
+            }
+            iris$logCelestialDebug(y, position);
+        }
+
         return position;
+    }
+
+    // TEMPORARY 2026-10-23: kill criteria are in docs/agent-handoff.md. path != -40
+    // points at PackDirectives/Jcpp; dot(sunN, bslN) far from 1 points at the
+    // CelestialUniforms formula; matching vectors point at the capture timing or
+    // at BSL's own uniform source.
+    private static boolean iris$loggedSunDebug;
+    private static boolean iris$loggedMoonDebug;
+
+    private void iris$logCelestialDebug(float y, Vector4f position) {
+        WorldClient world = Minecraft.getMinecraft().world;
+
+        if (world == null) {
+            return;
+        }
+
+        long worldTime = world.getWorldTime();
+        float timeAngle = (worldTime % 24000L) / 24000.0F;
+        float ang = timeAngle - 0.25F;
+        ang -= (float) Math.floor(ang);
+        ang = (ang + ((float) Math.cos(ang * Math.PI) * -0.5F + 0.5F - ang) / 3.0F)
+                * 2.0F * (float) Math.PI;
+
+        float path = (float) Math.toRadians(sunPathRotation);
+        float sx = -(float) Math.sin(ang);
+        float sy = (float) Math.cos(ang) * (float) Math.cos(path);
+        float sz = -(float) Math.cos(ang) * (float) Math.sin(path);
+
+        Vector4f bslPosition = new Vector4f(sx * 2000.0F, sy * 2000.0F, sz * 2000.0F, 1.0F);
+        Matrix4f view = CapturedRenderingState.INSTANCE.getGbufferModelView().copy().getDelegate();
+        view.transform(bslPosition);
+
+        double sunLength = Math.sqrt(position.x * position.x + position.y * position.y + position.z * position.z);
+        double bslLength = Math.sqrt(bslPosition.x * bslPosition.x + bslPosition.y * bslPosition.y
+                + bslPosition.z * bslPosition.z);
+
+        if (sunLength < 1.0E-6D || bslLength < 1.0E-6D) {
+            return;
+        }
+
+        double sunX = position.x / sunLength;
+        double sunY = position.y / sunLength;
+        double sunZ = position.z / sunLength;
+        double bslX = bslPosition.x / bslLength;
+        double bslY = bslPosition.y / bslLength;
+        double bslZ = bslPosition.z / bslLength;
+        double dot = sunX * bslX + sunY * bslY + sunZ * bslZ;
+
+        Iris.logger.info("[SUN] y={} path={} skyAngle={} timeAngle={} worldTime={} sunN=({},{},{}) bslN=({},{},{}) dot={}",
+                y, sunPathRotation, getSkyAngle(), timeAngle, worldTime,
+                sunX, sunY, sunZ, bslX, bslY, bslZ, dot);
     }
 }

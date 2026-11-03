@@ -301,3 +301,313 @@ read-инструмент на PNG с диска возвращает изобр
 - Открыто: #task1 (depthMask-линия DEAD — ваниль; новая гипотеза), #task2 не начат, #task3 (редиректы SUN/MOON мертвы — фикс не выбран), смазывание при движении (TAA/motion-blur подозреваемые); долг уборки: [DEPTHSTATE]+pretrans/posttrans зонды, debugPostTranslucent, [PASS]/[WATER]/[LIGHTMAP] не восстанавливать.
 - Коммит этим срезом: код+docs. НЕ коммитить мусор: `buildCi.log`, `buildCi.pid`, `tl-logger*.txt`.
 
+
+## 2026-10-17 ~17:05 — точка возобновления: теневой проход реализован впервые, jar в mods (compiled only)
+
+- Что развёрнуто: reobf-jar 3045560 байт → `G:\Minecraft\game\home\Forge 1.12.2\mods\oculus-mc1.12.2-0.1.jar`, бэкап `.bak-20261017-1702` (= предыдущий деплой 01:29), SHA256 `194B1ACC...` совпали.
+- Что сделано (полный разбор — evidence 2026-10-17): `getShadowModelViewProjection` (P·S вместо P-only; старый getShadowOrthoMatrix удалён), адаптер `shadows.RenderGlobalLevelRenderer`, S на GL MODELVIEW в `ShadowRenderer.setupGlState/restore`, хук драйвит `pipeline.renderShadows(adapter, null)` + refresh staticPlayer/renderPos, гейты MixinRenderGlobal на shadow-pass, guard endBatch в RenderBuffers-стабе. Зонд TEMPORARY `[SHADOW]` (5 с).
+- Что проверить следующим запуском (РЕСТАРТ обязателен; пак с тенями, напр. Complementary, Shadow distance > 0):
+  1) старт без краша (миксины: ничего нового не регистрировалось, но ShadowRenderer-путь исполнится впервые);
+  2) `[SHADOW] pass done: be=…` — нет строк = хук мёртв; `be=never-entered` = проход вышел по distance 0 (проверить F3 «Shadow distance»); число = размер visibleBlockEntities кадра;
+  3) F3 `Shadow Entities: N/M` — N ≠ 0 при стоящих рядом мобах; `Shadow Terrain` не «(unavailable)»;
+  4) визуально: направленные тени от солнца (раньше светало сквозь скалы), тени сущностей; мягкость/биас — после вердикта;
+  5) регрессии: небо/террейн/рука/оверлеи без изменений; тоггл шейдеров 2-3 раза без краша.
+- Долг уборки (когда проход получит вердикт): зонд `[SHADOW]` в `MixinLevelRenderer` (TEMPORARY) + запись об этом здесь; [DEPTHSTATE]+pretrans/posttrans — из прошлого среза; [PASS]/[WATER]/[LIGHTMAP] не восстанавливать.
+- Открыто: всё из предыдущего среза; + при первом прогоне теней смотреть 1282/краши GL; валидация `Counts` edge-кейсов адаптера (renderBlockLayer с пустым cameraEntity невозможен — setCamera первым).
+
+
+## 2026-10-17 ~20:25 — краш на входе в мир чинён (мёртвый Matrix4fAccess), redeploy
+
+- Что было: немедленный краш при загрузке мира на jar 17:02 — `ClassCastException: Matrix4f cannot be cast to Matrix4fAccess` в `ShadowRenderer:517` (первое исполнение renderShadows). Корень — никогда не зарегистрированный `MixinMatrix4f`, рассчитанный на поля обёртки, которых нет с перехода на делегат. Разбор + свип всех 110 миксинов — в evidence 2026-10-17 ~20:25.
+- Что развёрнуто: jar 3045004 байт → mods, бэкап `.bak-20261017-2023`, SHA256 `1AE690E3...` совпали; byte-check: обёртка содержит `Matrix4fAccess`/`copyFromArray`. Предыдущий (крашный) jar = `.bak-20261017-2023`; рабочий откат — `.bak-20261017-1702` (overlay-срез, без теней).
+- Что проверить следующим запуском (РЕСТАРТ; пак с тенями, Shadow distance > 0): 1) мир грузится без краша (главный kill фикса); 2) `[SHADOW] pass done: be=…` — нет строк = хук мёртв; `be=never-entered` = distance 0; число = visibleBlockEntities кадра; 3) F3: `Shadow Entities: N/M` N ≠ 0 у мобов, `Shadow Terrain` не «(unavailable)»; 4) тени от солнца и сущностей, без регрессий роутинга; 5) тоггл шейдеров без краша.
+- Долг уборки: зонд `[SHADOW]` (TEMPORARY) + [DEPTHSTATE]+pretrans/posttrans; в evidence записан не-починенный `MixinChunkProgram` (benign) и свип незарегистрированных миксинов.
+
+
+## 2026-10-17 ~21:25 — краш №2 чинён (flip вместо rewind), redeploy
+
+- Краш 20:39:19: пустой буфер на `glMultMatrix` в моём `setupGlState` — `store()` вендорного joml пишет абсолютно и не двигает position, `flip()` обнулил limit. Фикс `flip`→`rewind` с комментарием; разбор в evidence 2026-10-17 ~21:25.
+- Прогресс: проход теперь доходит до загрузки S на GL-стек (createShadowFrustum/setupRender/updateChunks теневого мира — отработали; F3-«(unavailable)» и т.п. ещё не проверялись). Не зажёгшийся `[SHADOW]` в обоих крашах = краш внутри прохода, не мёртвый хук.
+- Развёрнуто: jar 3045010 байт → mods, бэкап `.bak-20261017-2120`, SHA256 `843DF2F2...` совпали; byte-check ShadowRenderer: `rewind` есть, `flip` нет. Откаты: `.bak-20261017-2120` (flip-краш), `.bak-20261017-2023` (Matrix4fAccess-краш), `.bak-20261017-1702` (без теней).
+- Проверить следующим запуском (РЕСТАРТ): 1) мир грузится и мир РЕНДЕРИТСЯ без краша (главный kill); 2) `[SHADOW] pass done: be=…` (нет строк = хук мёртв; `never-entered` = distance 0; число = visibleBlockEntities); 3) F3: Shadow Entities ≠ 0, Shadow Terrain не «(unavailable)»; 4) тени террейна/сущностей; 5) регрессии роутинга/неба/руки; 6) тоггл без краша.
+
+
+## 2026-10-18 ~01:00 — точка возобновления: shadow modelview грузится абсолютно (loadIdentity); краш №3 классифицирован (нативный)
+
+- Развёрнуто: reobf-jar 3045032 Б → mods, бэкап `.bak-20261018-0044`, SHA256 `CB9853A0...` совпали; байт-чек по деплойному jar пройден (javap: loadIdentity перед multMatrix, SRG-имена сверены по mcp-srg.srg). Полный разбор — evidence 2026-10-18.
+- Что сделано: `ShadowRenderer.setupGlState` — `loadIdentity()` перед `multMatrix` (S = ровно shadow modelview, без камеры, как в форке); краш №3 (hs_err_pid41072, 17.10 21:59:39) классифицирован как нативный nvoglv64/glCallList (тот же класс, что 11.10 и 15.08), не Java-краш; FBO-дисциплина теневого прохода сверена статикой (`Pass.use` per-pass, `getCondition`→SHADOW).
+- Что проверить следующим запуском (РЕСТАРТ; пак с тенями, Shadow distance > 0):
+  1) главный kill фикса: вращать камеру (мышью + F5 третье лицо) — тень игрока/мобов НЕ должна ездить/вращаться вместе с видом; при сомнении сравнить с `.bak-20261018-0044`;
+  2) тени террейна/блочных сущностей без регрессий; небо/рука/вода как были; `[SHADOW] … err=0`;
+  3) желательно (не обязательно): видео → смена pixelation of shadows второй раз (rebuild) — если краш повторится, зафиксировать hs_err файл + время (подтвердит детерминизм нативного класса);
+  4) «плавающие чанки» (артефакт 21:48-49): нужен свежий скрин на диск (F2) — вложения чата не читаются; описать положение/движение камеры.
+- Открыто: нативный краш (митигация не выбрана; kill H1 переоткрыт), артефакты «плавающих чанков» (не решены; подозреваемые — swap-in/out graph-состояния `MixinSodiumWorldRenderer`), «in lava» (known: fire-overlay fix compiled only; lava blur plane — ничего не записано), 1282-хроника, `[ATTRIB LOC] SHADOW iris_Normal=-1`.
+- Долг уборки: [SHADOW] (TEMPORARY), [DEPTHSTATE]+pretrans/posttrans зонды; поправить неточный комментарий `MixinLevelRenderer:167-168` при следующей правке файла.
+
+
+## 2026-10-18 ~15:00 — точка возобновления: #task3-фикс в коде (renderSky(FI)V), краш №4 классифицирован; сборка после 22:00
+
+- Развёрнуто: НИЧЕГО по запрету юзера («до 22:00 не компилировать»); в mods остаётся деплой `CB9853A0...`; откат — `.bak-20261018-0044`.
+- Сделано в коде (НЕ собрано): `MixinRenderGlobal_SunMoonToggle` — `method = "renderSky(FI)V"` + `opcode = Opcodes.GETSTATIC` на слайс-фронтах + `require = 1` (корень: refmap мапил голый `renderSky` в приватный func_174968_a — evidence 18.10); `MixinLevelRenderer_SunMoonToggle` — tombstone; комментарий `MixinLevelRenderer:167-168` поправлен.
+- Краш №4 подтверждён без hs_err (Event Log 02:33:10: nvoglv64.dll, offset 0x15c323e; №3 — +0x15c31f4). Сессия 02:32: мир грузился, [SHADOW] шёл (be=0), 1282-флуд, обрыв; Java-исключений нет. Митигация не выбрана.
+- План после 22:00: 1) `$env:JAVA_HOME="N:\Programs\Java_8_ZULU"; .\gradlew.bat clean compileJava reobfJar --no-daemon`; 2) byte-check ДО деплоя: в `vintagium.mixins.refmap.json` деплойного jar — `renderSky(FI)V` → `func_174976_a(FI)V` (и `MixinLevelRenderer_SunMoonToggle` не в json); 3) деплой reobf-jar в mods + `.bak-*` + SHA256.
+- Kill следующим запуском: (a) НЕБО (#task3): диск солнца/луны виден, белого квадрата нет; (b) loadIdentity (прошлый срез): вращение камеры мышью/F5 не двигает тени сущностей; `[SHADOW] … err=0`; (c) краш-вотч: возможен повтор №4 — фиксировать время, искать hs_err (в №4 не появился).
+- Состояние порта (аудит 18.10, кратко): работает — террейн (XHFP+extended, verified 08.10), тени террейна (визуально 17.10), роутинг воды (TERRAIN_TRANSLUCENT), облака-подавление; открыто — нативные краши (4 эпизода), 1282-хроника, вода-глубина (#task1), sun/moon (#task3 → фикс в коде), «плавающие чанки», лава (compiled only), motion smear, sheep-belly, `[ATTRIB LOC] SHADOW iris_Normal=-1`, #task2 (в доках без определения); мёртво/не реализовано — batching-порт (не зарегистрирован), 25 незарегистрированных миксинов (список — evidence 17.10), api-слой минимален (`net.irisshaders.api.v0`).
+
+
+## 2026-10-19 ~21:00 — точка возобновления: сборка #task3 деплоилась, но падала на старте (лунный слайс, WorldClient); фикс пересобран; нативный краш №5 с hs_err
+
+- Развёрнуто: 19.10 20:41 в mods лёг `AD6D5275…` (3043740 Б), бэкап `.bak-20261019-2041` (= `CB9853A0…`, 3045032 Б). Эта сборка НЕ ЗАПУСКАЕТСЯ: `Critical injection failure … iris$drawMoon … Scanned 0 target(s)` → стартовый краш 20:44:21 (`crash-2026-10-19_20.44.21-client.txt`).
+- Причина: `RenderGlobal.world` = `WorldClient`, INVOKE owner в байткоде `WorldClient.getStarBrightness(F)F`, а `to`-якорь лунного слайса был на `World` → пустой слайс, 0 целей. Солнечный слайс корректен (draw offset 841 внутри [SUN 731, MOON 853)). Фикс: `to = GlStateManager.disableTexture2D()` (offset 1045, сразу после лунного draw 1042). Пересборка 19.10 21:43 — BUILD SUCCESSFUL; гейт пройден (refmap `disableTexture2D()V → func_179090_x()V`, `getStarBrightness`/`func_174968_a` в refmap нет); задеплоено `98D6B2A8…` (3043713 Б), бэкапы `.bak-20261019-2143` (нерабочая AD6D5275) и `.bak-20261019-2041` (рабочая CB9853A0). Эта сборка упала на запуске 19.10 21:55 (`InvalidSliceException … Range(600 -> 50)`) — см. следующий раздел.
+- Краш №5 (19.10 20:41:39, старый jar): `hs_err_pid22472.log`, `nvoglv64.dll+0x15c323e` (= offset №4; у №3 — 0x15c31f4), `glCallList` ← `ModelRenderer` (модель сущности) в главном проходе через `renderEntities`; за секунду до этого reload шейдеров (20:41:34-38). Шаблон reload→краш 3/3 (#3, №4, №5); митигации нет.
+- Kill следующим запуском (после деплоя исправленной сборки): (a) небо — диск солнца/луны, нет белого квадрата; (b) вращение камеры мышью/F5 не двигает тени сущностей, `[SHADOW] … err=0` до reload; (c) краш-вотч при reload — сохранить hs_err/crash-report; (d) 1282 остаётся хроническим (`[COMPOSITE]` 7/7 в №5).
+- «Виден только чанк под игроком» (уточнение юзера к «floating chunks»): симптом уже записан — `architect-handoff-full.md:232-234` «при входе в мир рендерился только чанк игрока, после релоада — только геометрия перед камерой». DEAD: «срез чанков при живом свапе — искать в другом месте» (archive 2453); свапы видимости применяются (archive 2398-2452). Живые кандидаты: frame-index (architect-handoff-full.md:249-253), swap-on-transition, коллизия `shadowFrameCounter`; артефакт появляется через ~1-2 мин после reload (evidence 483). Нужны: F2-скрин на диск + описание камеры/движения/до-после reload и проверка с выключенными шейдерами.
+
+
+## 2026-10-20 22:25 — точка возобновления: sun/moon переведены на ordinal-редиректы и задеплоены (`7ECF2B1B…`); ждём in-client проверку
+
+- В `mods`: `7ECF2B1B…` (3 043 482 Б). Бэкапы: `.bak-20261020-2225` (нерабочая `98D6B2A8…` — падала на `InvalidSliceException Range(600 -> 50)`), `.bak-20261019-2041` (рабочая `CB9853A0…`).
+- Почему ordinal: обе попытки слайсов провалились на этапе трансформа — `to = World.getStarBrightness` не матчился (owner `WorldClient`), `to = GlStateManager.disableTexture2D` спарился с более ранним вызовом (диапазон 600→50). Теперь `#1` = солнце, `#2` = луна, `#0` = градиент горизонта; якорей и маппингов нет.
+- Проверить по порядку: (1) небо — диск солнца/луны, без белого/синего квадрата; (2) тени сущностей не ездят за камерой (мышь/F5), до reload `[SHADOW] … err=0`; (3) «только чанк под игроком» — с шейдерами и с выключенными; (4) reload последним (нативный краш 3/3), сохранить hs_err/crash-report.
+- Аудит архитектуры 20.10: обхода Relictium нет (см. evidence); мёртвый `CullingDataCache`-миксин и каденция frame-counter теневого прохода — кандидаты на cleanup/проверку при «пропадающих чанках».
+
+
+## 2026-10-21 19:00 — probe-билд `B2A66D97…` (raw GL state перед сущностями); ждём воспроизведение краша
+
+- В `mods`: `B2A66D975C580D69086A53E04B4A70451C709D562549205E708B08D49F5E777A` (3 044 510 Б). Бэкапы: `.bak-20261021-1900` (= `7ECF2B1B…`, упала на краше #6), `.bak-20261020-2225` (= `98D6B2A8…`), `.bak-20261019-2041` (= рабочая `CB9853A0…`).
+- Краш #6 (20.10 23:04:01): нативный `nvoglv64+0x15c31f0`, `glCallList` модели Creeper в главном проходе через Relictium-овский `renderEntities`; последовательность K (off) → R → K (on), пайплайн `Installed` 23:04:01, краш через 0–2 с. **K = toggleShaders, R = reload** (исправлено в evidence).
+- Новое: change-only зонды `[ENTSTATE] main/shadow prog= vao= fbo= ab= eb= err=` (`MixinRenderGlobal.iris$beginEntities`, `RenderGlobalLevelRenderer.renderEntity`). Гипотеза: tracked-vs-raw расхождение — `endSodiumTerrainRendering` обнуляет `current` вручную, `beginPass(null)` делает early-return без `Program.unbind()`; после тоггла остаётся чужой program/VAO.
+- Проверить: перезапустить игру, зайти в мир (шейдеры включены), дать 20–30 с; затем K (off) → пауза → K (on) → дождаться краха. Если краш — время + `hs_err`. Kill: `[ENTSTATE]` показывает `prog=0 vao=0` перед крашем → гипотеза DEAD.
+- Заодно до краха: небо (диск солнца/луны) — #task3 всё ещё unverified in-client.
+
+
+## 2026-10-21 20:01 — точка возобновления: frame теневого прохода вынесен из диапазона главного (`|0x40000000`) против `C: 1/17424`
+
+- В `mods`: `20B0F6ACF2BFEE9A14CABE8CA3D4B0D246D3F78AA8E6BCCA243ED7C0F9431E0E` (3 044 158 Б). Бэкап `.bak-20261021-2001` (= `B2A66D97…`, probe-билд); далее `.bak-20261021-1900` (= `7ECF2B1B…`), `.bak-20261020-2225`, `.bak-20261019-2041` (= рабочая `CB9853A0…`).
+- Изменено: (1) `ShadowRenderer:571` — frame теневого прохода `getFrameId() | 0x40000000`; главный pass использует `EntityRenderer.frameCount++`, оба начинались с 0, и `ChunkGraphCuller.bfsEnqueue` считал узлы теневого BFS уже посещёнными, оставляя только корень; (2) `[ENTSTATE]`-зонды удалены (VAO/буферная гипотеза DEAD: `vao=0 ab=0 eb=0`); (3) добавлен TEMPORARY-зонд `[CHUNKGRAPH]` (`MixinSodiumWorldRenderer`, окно 5 с): `shadow frame=… visible=… | main frame=… visible=… total=…`.
+- Проверить следующим запуском (РЕСТАРТ, шейдеры вкл., Complementary Unbound):
+  1) главный kill: мир виден весь, `C:` в F3 много больше 1 (не `1/17424`); пройти/повернуть камеру;
+  2) `[CHUNKGRAPH]`: shadow frame ≥ 1073741824, main frame малый, `main visible > 1`; если `main visible` = 1 — фикс не сработал, дальше смотреть теневой граф/фрустум;
+  3) небо (#task3): диск солнца/луны, без квадрата — всё ещё unverified;
+  4) тени сущностей не ездят за камерой (мышь/F5), `[SHADOW] … err=0` до reload;
+  5) краш-вотч: reload/K последними, сохранить hs_err/crash-report; причина нативного nvoglv64 не установлена (VAO/буферы исключены).
+- Откат: `.bak-20261021-2001` (probe с `[ENTSTATE]`), старая рабочая — `.bak-20261019-2041` (`CB9853A0…`).
+
+
+## 2026-10-21 21:38 — точка возобновления: теневой угол = `CelestialUniforms.getShadowAngle()`; display-list replay моделей обойдён (`980ED44D…`)
+
+- В `mods`: `980ED44DF2D6545B4AA7789D48BF0F5B7B860A0FECD29459907517364725AE8C` (3 046 201 Б). Бэкап `.bak-20261021-2138` (= `20B0F6AC…`, frame-фикс); до него `.bak-20261021-2001` (= probe-билд `B2A66D97…`), `.bak-20261021-1900`, `.bak-20261020-2225`, рабочая `.bak-20261019-2041` (`CB9853A0…`). Refmap в jar = выход AP байт-в-байт (`8F7D2640…`).
+- Изменено: (1) `ShadowRenderer.getShadowAngle()` делегирует в `CelestialUniforms.getShadowAngle()`; удалён дубль, считавший `getWorldTime()/24000` без `-0.25` — теневые матрицы были на 90° впереди uniform'а `shadowAngle`/солнца пака; (2) новый `MixinModelRenderer_ImmediateRender`: под активным пайплайном `glCallList` модели не вызывается, геометрия строится немедленно тем же `TexturedQuad.draw`. Это **митигация**, не доказанный root cause.
+- Проверить следующим запуском (РЕСТАРТ; шейдеры вкл., Complementary Unbound; мир, где воспроизводился №8):
+  1) **тени/солнце**: днём направление тени совпадает с солнцем (раньше было сдвинуто на 90°); проверить в полдень и ближе к закату, на мобе/игроке; сравнить с `.bak-20261021-2138`, если сомнение;
+  2) **краш №8**: сначала `/time set 18000` (репро 20:46), затем K→R→K (репро №4-№7). Если краш — зафиксировать время и hs_err; критично, какой кадр в стеке: `nglCallList` (митигация не помогла → гипотеза про replay списка DEAD) или `nglDrawArrays`/`nglDrawElements` (причина в состоянии/программе);
+  3) **регрессии немедленного рендера**: FPS с ~37 сущностями, рука/броня, F5 третье лицо, рамки/животные — нет ли смещений/масштаба; если FPS просел заметно, это цена митигации, записать;
+  4) `[CHUNKGRAPH]`: `main visible > 1`, теневой frame ≥ 0x40000000; `[SHADOW] … err=0` до reload;
+  5) **«рендер в одну сторону»/плоская половина неба** — не исправлено. Нужен свежий F2-скрин с F3, глядя в пустую сторону, плюс ответ: пустая половина — это небо/void/туман? Исчезает ли с выключенными шейдерами (K off)? Это отделит чанк-граф от состояния пайплайна;
+  6) небо #task3 (диск солнца/луны) — по-прежнему unverified in-client.
+- Открыто: шум/мерцание при движении (кандидат TAA; `gbufferPrevious*` в `MatrixUniforms:38` присутствует, надо проверить значения uniform'ов при движении), лава без эффектов погружения, `err=1282`, `Shadow Entities: 1/114`, tracked-vs-raw кэш FBO (`MixinGlStateManager_FramebufferBinding` vs прямые `GL30.glBindFramebuffer` — кандидат на следующую правку).
+- Долг уборки: `[CHUNKGRAPH]`, `[TERRAIN FB]`, `[READBACK]`, `[COMPOSITE]` (TEMPORARY); решить судьбу immediate-render миксина (оставить как workaround или искать root cause после подтверждения).
+
+
+## 2026-10-24 14:42 — точка возобновления: задеплоен `[GLCHK]`, заглушка shadow terrain заменена
+
+- Задеплоен `oculus-mc1.12.2-0.1.jar` SHA-256 `C73F653C09ACD47D43BB826CBB92DCDC81FBCC6154903279C92E4B3CD6C18892`,
+  размер `3 055 003`. Бэкап: `.bak-20261024-1442` (предыдущий `187465E9:`). `clean compileJava` +
+  `reobfJar` — BUILD SUCCESSFUL.
+- Что изменено:
+  1. `net/coderbot/iris/debug/GlErrorProbe.java` — TEMPORARY. Дренирует ВСЕ накопленные GL-ошибки и с
+     общим 5-секундным окном пишет `[GLCHK] <тег> err=<код> drained=<n>`. Пять границ:
+     `pre-shadow` / `post-shadow` (`ShadowRenderer.renderShadows`), `pre-main` (после shadow+setupTerrain),
+     `post-particles` (после неба, террейна, энтити и частиц), `post-world` (конец `renderWorld`).
+  2. `ShadowRenderer`: `debugStringTerrain` больше не `"(unavailable)"`, а
+     `<N> chunk layers` — считается по фактическим вызовам `renderChunkLayer` (3 непрозрачных + translucent).
+- Что проверить следующим запуском (обязательно с `[GLCHK]`):
+  1. **Источник 1282.** Правило чтения: первый тег, где `err!=0`, — стадия-виновник, потому что предыдущая
+     граница уже всё выдренила. Ожидания:
+     - `pre-shadow err!=0` ⇒ ошибка приходит из прошлого кадра (GUI/hand/оверлеи), не из мира;
+     - `post-shadow err!=0`, `pre-shadow err=0` ⇒ теневой проход;
+     - `pre-main err!=0`, `post-shadow err=0` ⇒ `setupTerrain`;
+     - `post-particles err!=0`, `pre-main err=0` ⇒ террейн/энтити/частицы (сузить следующим прогоном);
+     - `post-world err!=0`, `post-particles err=0` ⇒ translucent/погода/world border/hand.
+  2. `Shadow Terrain: 4 chunk layers` в F3 при включённых тенях (и `0..1` + маркер `(no terrain)`,
+     если пак их выключил). Если снова `(unavailable)` — значит строка не пересобралась, проверить jar.
+  3. Побочно: после дренажа vanilla-флуд `1282` должен исчезнуть из лога — это ожидаемо и не значит,
+     что ошибку починили.
+- Не сделано и ждёт своей очереди (по одной проблеме за раз):
+  1. **Частицы частично прозрачны / видны только вблизи.** Фаза PARTICLES выставляется (дескриптор
+     совпал), следующий подозреваемый — состояние blend: vanilla `renderParticles` включает blend сам,
+     а gbuffer-фаза должна рисоваться без него. Нужен зонд в момент отрисовки: программа, blend, depthMask.
+  2. **Сундук/блочные энтити «плоские».** `gbuffers_block.vsh` использует `mc_midTexCoord`, которого в
+     не-чанковых путях нет (там 0). Нужен замер атрибутов на draw блочной энтити, затем заполнение
+     `mc_midTexCoord` (и `at_tangent`) для immediate/BufferBuilder-путей.
+  3. **Аврора каждую ночь.** Гейт в паке: `visibility *= inSnowy; visibility -= moonPhase`. Проверить
+     uniform'ы `inSnowy` и `moonPhase` в порте (`CommonUniforms`/`IrisExclusiveUniforms`).
+  4. **Missing chunks в одном направлении**, верх скайбокса, чёрные мобы, тени BSL, вода/глубина Unbound —
+     без изменений с прошлого среза, см. раздел 2026-10-21 выше.
+- TEMPORARY-зонды в дереве: `[GLCHK]`, `[SHADOW]`, `[ENTTEX]`, `[SUNPATH]`, `[SUN]`, `[SKYPATH]`,
+  `[CHUNKGRAPH]`, `[TERRAIN FB]`, `[ATLAS BIND]`, `[READBACK]`, `[COMPOSITE]`, `[FINAL]`, `[FALLING]`.
+  Убирать после того, как каждая гипотеза закрыта.
+
+## 2026-10-24 14:50 — мастер-план и уточнение по 1282
+
+- Сводный план всех незакрытых работ вынесен в `docs/plan-2026-10-24.md` (14 пунктов, порядок,
+  гипотезы, kill-критерии). Это точка «что делать дальше»; этот файл — только журнал срезов.
+- Уточнение от пользователя: флуд `1282` шёл **на Unbound**, а не только на BSL. Значит гипотеза
+  «ошибку оставил именно BSL при переключении» ослаблена: переключение совпало по времени, но
+  источник живёт и на Unbound. Проверять через `[GLCHK]`, а не по паку.
+
+## 2026-10-31 17:25 — полоса горизонта: маршрутизация DEAD, срез диагностический
+
+**Развёрнуто**: `E58E0B41…B768` (3 066 768), бэкап `.bak-20261031-1725`.
+
+**Что сделано**: исправлена маршрутизация неба — `beginLevelRendering` сбрасывает
+`InputAvailability` перед horizon-боксом; в `MixinRenderGlobal_SunMoonToggle` добавлены фазы
+`SUNSET` / `STARS` / `VOID` с `texture=false`, а для `callList` ordinal 3 добавлен ручной
+`syncProgram()` (этот путь не проходит через `glDrawArrays`).
+
+**Результат**: маршрутизация применилась (лог `[SYNC DEBUG]`: #2 `SKY texture=false`,
+#4 `SUNSET`, #7 `STARS`, #8 `VOID`), но полоса на горизонте не изменилась ни в Unbound,
+ни в Reimagined, ни в BSL ⇒ гипотеза DEAD, см. `evidence-log.md` 2026-10-31 17:25.
+
+**Текущий срез — диагностический, это НЕ фикс**: horizon-бокс отключён (`if (false)` в
+`beginLevelRendering`, помечено TEMPORARY).
+
+**Что проверить следующим запуском** (рестарт игры обязателен — jar новый):
+1. Есть ли полоса на горизонте. Исчезла ⇒ виноват наш `HorizonRenderer`; осталась ⇒ ванильная
+   `glSkyList2` (y = `getHorizon()` = 63) или решение composite по depth.
+2. Независимая проверка, если не сложно: посмотреть без шейдерпака — без пака horizon-бокс
+   не рисуется вообще.
+
+**Не сделано**: полоса горизонта (открыта), чёрный террейн Sildur's Extreme, производительность
+Sildur's Enhanced Default Fancy.
+
+## 2026-11-02 19:43 — найден баг дро horizon box; срез с зондами (не финальный фикс)
+
+**Развёрнуто**: `7DBF0CDF…E572` (3 068 390), бэкап `.bak-20261102-1943`.
+
+**Находка (verified, mc-source)**: в 1.12.2 нет VAO. `VertexBuffer.drawArrays` — это только
+`glDrawArrays`, vertex pointers он не выставляет; `VertexFormat.setupBufferState` не существует.
+Ваниль ставит клиентский массив руками: `RenderGlobal.renderSky` L1342-1347 —
+`glEnableClientState(GL_VERTEX_ARRAY)` + `glVertexPointer(3, GL_FLOAT, 12, 0)` вокруг
+`skyVBO.drawArrays(7)`; `VboRenderList.setupArrayPointers` — то же для чанков.
+`HorizonRenderer.renderHorizon` этого не делал ⇒ при выключенном `GL_VERTEX_ARRAY` все вершины
+приходили как `gl_Vertex (0,0,1,1)`, треугольники вырождались, бокс **не рисовал ни пикселя**.
+Поэтому диагностика 2026-10-31 (`if (false)`) не изменила картинку — вывод «бокс не при чём» DEAD.
+
+**Исправлено**: `renderHorizon` выставляет и снимает client vertex array, как ванильный небесный
+VBO. Статус: **compiled only** — в клиенте не проверено.
+
+**Что проверить следующим запуском** (рестарт обязателен — jar новый):
+1. Unbound, открытый горизонт, полоса есть/нет; желательно и на закате.
+2. Лог `[HSTRIP]` (кадры 600/1200/1800/2400): полоса colortex0 x=w/2, y=0.30h..0.55h, снята
+   **после бокса и до ванильного неба**. Критерий: цвет в клине отличается от fog/clear ⇒ бокс
+   пишет; совпадает ⇒ не пишет, копать дальше.
+3. Лог `[CLEAR]`: `fullClear`, число clear-пассов, `colortex0.shouldClear`, fog. Если
+   `fullClear=false` и `shouldClear=false`, colortex0 не переклиривается покадрово и клин
+   навсегда остаётся цветом первого full clear — это отдельный баг, чинить после проверки бокса.
+4. Риск, пока не тронутый: при **ровно сером** fog (`0<r<0.51`) `gbuffers_skybasic` отбрасывает
+   фрагменты через `vanillaStars` (L157/L202) — тогда бокс исчезнет в туманную погоду.
+
+**TEMPORARY в дереве**: `[HSTRIP]`, `[CLEAR]`, `[READBACK]`, `[GLCHK]`, `[SYNC DEBUG]`, `[BUILDSTAMP]`,
+`[CULL]`, `[MDRAW]`, `[UNIFORM RB]`, `SwapDebug`, `MixinClippingHelperImpl`.
+
+**Не сделано**: полоса горизонта (проверка этой сборки), чёрный террейн Sildur's Extreme,
+производительность Sildur's Enhanced Default Fancy.
+
+## 2026-11-02 21:02 — зонд глубины (диагностика, без изменения поведения)
+
+**Развёрнуто**: `123A2F94…EA2A` (3 069 775), бэкап `.bak-20261102-2102`.
+
+**Контекст**: пользователь прислал список из 13 дефектов. Пункты 1-6 — Complementary:
+1 под водой не видно руки, 2 в лаве нет эффекта глубины, 3 некорректный эффект камеры,
+4 у воды нет эффекта глубины сбоку, 5 volumetric light сквозь листву, 6 предмет в руке
+меняет освещённость и полупрозрачный. 7-12 — BSL/Sildur's, 13 — Photon.
+
+**Проверено по коду**:
+- `HandRenderer.renderSolid/renderTranslucent` не вызываются нигде; `isHandTranslucent` всегда
+  `false`. Руку рисует ваниль через `MixinItemInHandRenderer` (`beginHand()` + `HAND_SOLID`).
+- `EntityRenderer.renderWorldPass` L1491 делает `GlStateManager.clear(256)` (depth) перед
+  `renderHand`, без `bindFramebuffer`. Gbuffer с нашим `mainDepth` в этот момент ещё забинден
+  (`Pass.stopUsing()` его не восстанавливает) ⇒ ванильный clear механически стирает
+  `depthtex0` каждый кадр. **Unverified** — измеряется зондом.
+- Прежний зонд глубины был недействителен (без `glReadBuffer(GL_NONE)` каждый read давал 1282),
+  поэтому его вывод «depth copy correct» — **DEAD**.
+
+**TEMPORARY зонд `[DEPTH]`** (кадры 0/600/1200/…, каждые 10 с): три строки за кадр
+`pre-translucent`, `post-copy`, `pre-composite`; 64x64 блоки centre/ground/hand по
+`depthtex0` и `depthtex1`; в строке `min`, число пикселей `<1.0`, `complete`, GL error,
+`depthMask`, `depthTest`, `eye` (0/1/2), eyeY, pitch.
+
+**Что сделать следующим запуском** (рестарт обязателен):
+1. Complementary Unbound. Постоять на земле, смотреть чуть вниз, рука видна — ~15 с.
+2. Уйти под воду, рука видна — ~15 с (интересует `eye=1`).
+3. Выйти и посмотреть на воду сбоку с берега — ~15 с.
+4. Если недорого — зайти в лаву ~10 с (`eye=2`).
+Потом прислать только: изменилась ли полоса горизонта (этот вопрос всё ещё открыт), и если
+под водой всё ещё нет руки — так и сказать.
+
+**Что решит лог**: если `ground`/`centre` на `pre-translucent` < 1.0, а на `pre-composite`
+= 1.0 (и `hand` < 1.0) — ванильный clear стирает depth, и это одна причина пунктов 1/2/4/5/6/10.
+Если на `pre-translucent` тоже 1.0 — зонд недействителен, вывод не использовать.
+Если `post-copy` `noTrans` пуст — сломан `copyPreTranslucentDepth` (пункт 4).
+
+**TEMPORARY в дереве**: `[DEPTH]`, `[HSTRIP]`, `[CLEAR]`, `[READBACK]`, `[GLCHK]`, `[SYNC DEBUG]`,
+`[BUILDSTAMP]`, `[CULL]`, `[MDRAW]`, `[UNIFORM RB]`, `SwapDebug`, `MixinClippingHelperImpl`.
+
+## 2026-11-02 22:02 — задеплоен `1627B57B…`: подавлён pre-hand depth clear (depthtex0 / depthtex2)
+
+- В `mods`: `oculus-mc1.12.2-0.1.jar` SHA-256 `1627B57B31E50872…` (3 070 308 Б). Бэкап
+  `.bak-20261102-2202` (предыдущий `123A2F94…`, 3 069 775 Б).
+- Изменено: `@Redirect` на `GlStateManager.clear(I)V` (`ordinal = 1`) в `renderWorldPass` — это
+  `:1491 clear(256)` прямо перед `renderHand`. Когда пайплайн активен и `mask ==
+  GL_DEPTH_BUFFER_BIT`, clear не выполняется, чтобы не стирать `mainDepth` (= `depthtex0`).
+  Причина: `[DEPTH]` показал, что мировая глубина исчезает между `beginTranslucents` и
+  `finalizeLevelRendering`, а `beginHand()` копирует уже пустой буфер в `depthtex2`.
+- Лог сессии 21:34:39–22:00:06 — **до** этого деплоя (деплой 22:01:56): `[DEPTHKEEP]` отсутствует,
+  `[BUILDSTAMP]` 21:35:15. Этот лог фикс не проверяет; он подтверждает лишь то, что wipe есть и в
+  лаве (`eye=2`, frame=1800).
+- Проверить следующим запуском (РЕСТАРТ; Complementary Unbound):
+  1) **рука на суше** (пункт 6): ушли ли «полупрозрачность» и чужое освещение. Два случая: на фоне
+     дали (сильный туман) и вплотную к стене. Если рука на фоне дали стала цвета тумана — глубина
+     всё ещё читается не той проекцией, сообщить.
+  2) Рука не должна проваливаться сквозь мир. Клип у стены ближе ~0.7 м — ожидаемо (как в Iris),
+     записать, но не считать регрессией.
+  3) **вода/лава** (пункты 2, 4): изменилось ли что-нибудь, особенно под водой (`eye=1`) и в лаве
+     (`eye=2`).
+  4) В логе ожидаются `[DEPTHKEEP] suppressed pre-hand depth clear … drawFbo=<не 0>` и на
+     `[DEPTH] pre-composite` `main` centre/ground < 1.0 (раньше 1.0). Нет `[DEPTHKEEP]` — redirect
+     не сработал, искать mixin-ошибку.
+- Unverified: визуальный результат руки; влияние сохранённой мировой глубины на depth-test самой
+  руки. Оценка: при `n = 0.05` у мира и руки глубина для одной дистанции почти совпадает
+  (0.7 м → ≈0.93), клип возможен только ближе ~0.7 м.
+- Открыто: 2/4 (вода/лава), 5 (листва), 7-10/12 (тени), 11 (контур), 13 (Photon), flood 1282 (296
+  строк `[GLCHK] err=1282` в сессии 21:34–22:00); `centerDepthSampler.sampleCenterDepth()`
+  вызывается в `finalizeLevelRendering` после руки — в Iris он сэмплится в `beginHand`, то есть
+  `centerDepth` может содержать руку.
+
+## 2026-11-03 19:49 — hand depth compression (пункт 6), точка возобновления
+
+- Задеплоен `oculus-mc1.12.2-0.1.jar` `3F3D3F624E24B9CF` (3 072 002 Б); бэкап
+  `.bak-20261103-1953` (`8250DD72E46CEB8C`, 3 071 945 Б; предыдущий `1627B57B…`, 3 070 308 Б).
+  Промежуточный `8250DD72…` в клиенте не запускался: перед тестом в него добавлена защита
+  `position(0).limit(16)` перед `multMatrix` (иначе `IllegalArgumentException` при `remaining() < 16`).
+  Нужен перезапуск клиента.
+- Сделано: `MixinEntityRenderer_HandDepth`. В `EntityRenderer.renderHand` сразу после `gluPerspective`
+  проекция перестраивается как `S*P`, `S = diag(1,1,0.125)`, только при
+  `WorldRenderingPipeline.isLevelRendering()`. Так делают Iris/OptiFine. Без этого:
+  (а) рука проигрывает depth-test миру ближе ~0.7 м — мир виден сквозь предмет;
+  (б) `gl_FragCoord.z + 0.38` в `gbuffers_hand` уходит за дальнюю плоскость, `ScreenToView` возвращает
+  точку позади камеры, и освещение предмета зависит от направления взгляда.
+- Проверить после перезапуска:
+  1) `[DEPTH] pre-composite`: `main.hand` ≈ 0.5537 вместо 0.9294, centre/ground по-прежнему < 1.0;
+  2) визуально факел в руке: уходят ли «мир сквозь предмет» и «яркость меняется при повороте»;
+  3) рука под водой (`isEyeInWater=1`) и в лаве (`=2`) — не сломалась ли сильнее.
+- Открыто и измерено: в пикселях руки `z0 = 0.9294 ≠ z1 = 0.9937` (после фикса ~0.5537 против 0.9937).
+  `GetVolumetricLight` ограничивает марш по `depth1`, поэтому объёмный свет аддитивно ложится на руку, а
+  в лаве `composite.glsl:192` при `z1 == 1.0` заменяет цвет руки на `fogColor*5`. Нужен масочный патч
+  `depthtex1` в пикселях руки: `depthtex2` = pre-hand копия даёт точную маску `main < noHand`, но писать
+  надо в `noTranslucents`, поэтому нужен отдельный fullscreen-проход с `gl_FragDepth`
+  (`FullScreenQuadRenderer` + `ProgramBuilder`, как в `ColorSpaceFragmentConverter`).
+- `[DEPTHKEEP]` подтверждён логом: 105 срабатываний, `drawFbo` 60…92 — redirect работает.
+- Горизонт: пользователь подтвердил 2026-11-03, что полоса/серо-синий лист больше не проблема; вопрос
+  закрыт.

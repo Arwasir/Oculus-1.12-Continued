@@ -78,6 +78,10 @@ public class MixinChunkRenderManager implements SwappableChunkRenderManager {
 
     @Override
     public void iris$swapVisibilityState() {
+        // TEMPORARY probe (cleanup entry in docs/agent-handoff.md): main and shadow passes must
+        // swap in pairs; an odd count means the main pass is reading the shadow state.
+        net.coderbot.iris.compat.sodium.impl.shadow_map.SwapDebug.count++;
+
         ChunkRenderList<?>[] chunkRenderListsTmp = chunkRenderLists;
         chunkRenderLists = chunkRenderListsSwap;
         chunkRenderListsSwap = chunkRenderListsTmp;

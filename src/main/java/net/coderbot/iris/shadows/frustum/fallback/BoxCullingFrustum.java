@@ -1,14 +1,20 @@
 package net.coderbot.iris.shadows.frustum.fallback;
 
 import net.coderbot.iris.shadows.frustum.BoxCuller;
+import net.minecraft.client.renderer.culling.ClippingHelper;
 import net.minecraft.client.renderer.culling.Frustum;
 import net.minecraft.util.math.AxisAlignedBB;
 
 public class BoxCullingFrustum extends Frustum {
+    // See AdvancedShadowCullingFrustum: Frustum() re-inits the shared ClippingHelperImpl
+    // singleton, which rewrites the already-built main frustum's planes. This class overrides
+    // every method the culler uses, so it gets a private, never-initialised helper.
+    private static final ClippingHelper UNUSED_CLIPPING_HELPER = new ClippingHelper();
+
     private final BoxCuller boxCuller;
 
     public BoxCullingFrustum(BoxCuller boxCuller) {
-        super();
+        super(UNUSED_CLIPPING_HELPER);
 
         this.boxCuller = boxCuller;
     }

@@ -10,8 +10,11 @@ import repack.joml.Matrix4f;
 import java.nio.FloatBuffer;
 
 /**
- * Allows the Iris shadow map projection matrix to be used during shadow rendering instead of the player view's
- * projection matrix.
+ * Allows the Iris shadow pass view-projection matrix to be used during shadow rendering instead of
+ * the player view's model-view-projection. The value must be shadowProjection * shadowModelView:
+ * the pack's shadow vertex shaders collapse (via shadowProjectionInverse/shadowModelViewInverse)
+ * to exactly u_ModelViewProjectionMatrix * vertex, so this uniform carries the whole shadow transform
+ * for sodium chunk draws (see ShadowRenderingState.getShadowModelViewProjection).
  */
 @Mixin(value = GameRendererContext.class, remap = false)
 public class MixinGameRendererContext {
@@ -20,7 +23,7 @@ public class MixinGameRendererContext {
                     target = "Lrepack/joml/Matrix4f;get(Ljava/nio/FloatBuffer;)Ljava/nio/FloatBuffer;"))
     private static FloatBuffer iris$useShadowProjectionMatrix(Matrix4f instance, FloatBuffer buffer) {
         if (ShadowRenderingState.areShadowsCurrentlyBeingRendered()) {
-            net.coderbot.iris.compat.sodium.wrapper.math.Matrix4f shadowMatrix = ShadowRenderingState.getShadowOrthoMatrix();
+            net.coderbot.iris.compat.sodium.wrapper.math.Matrix4f shadowMatrix = ShadowRenderingState.getShadowModelViewProjection();
             if (shadowMatrix != null) {
                 shadowMatrix.store(buffer);
                 return buffer;

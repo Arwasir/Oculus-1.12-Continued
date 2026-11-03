@@ -2,6 +2,7 @@ package net.coderbot.iris.compat.sodium.mixin.shadow_map;
 
 import me.jellysquid.mods.sodium.client.render.SodiumWorldRenderer;
 import me.jellysquid.mods.sodium.client.render.chunk.ChunkRenderManager;
+import net.coderbot.iris.Iris;
 import net.coderbot.iris.compat.sodium.impl.shadow_map.SwappableChunkRenderManager;
 import net.coderbot.iris.pipeline.ShadowRenderer;
 import net.coderbot.iris.shadows.ShadowRenderingState;
@@ -94,6 +95,41 @@ public class MixinSodiumWorldRenderer {
     private void iris$captureVisibleBlockEntities(Frustum frustum, float ticks, boolean hasForcedFrustum, int frame, boolean spectator, CallbackInfo ci) {
         if (ShadowRenderingState.areShadowsCurrentlyBeingRendered()) {
             ShadowRenderer.visibleBlockEntities.addAll(this.chunkRenderManager.getVisibleBlockEntities());
+        }
+    }
+
+    // TEMPORARY probe (chunk graph, 2026-10-21): the shadow and main passes must each report their
+    // own frame index and visible chunk count. Before the frame-index fix both used the same number,
+    // so the main pass's BFS skipped every node the shadow pass had visited (C: 1/17424).
+    // Expected after the fix: shadow frame >= 0x40000000, main frame small, main visible > 1.
+    // Cleanup entry: docs/agent-handoff.md (TEMPORARY probes).
+    @Unique
+    private static long iris$lastChunkGraphLog;
+    @Unique
+    private static int iris$shadowGraphFrame = Integer.MIN_VALUE;
+    @Unique
+    private static int iris$shadowGraphVisible = -1;
+
+    @Inject(method = "updateChunks", at = @At("RETURN"), require = 1)
+    private void iris$logChunkGraph(Frustum frustum, float ticks, boolean hasForcedFrustum, int frame, boolean spectator, CallbackInfo ci) {
+        int visible = this.chunkRenderManager == null ? -1 : this.chunkRenderManager.getVisibleChunkCount();
+
+        if (ShadowRenderingState.areShadowsCurrentlyBeingRendered()) {
+            iris$shadowGraphFrame = frame;
+            iris$shadowGraphVisible = visible;
+            return;
+        }
+
+        long now = System.currentTimeMillis();
+        if (now - iris$lastChunkGraphLog >= 5000L) {
+            iris$lastChunkGraphLog = now;
+            Iris.logger.info("[CHUNKGRAPH] shadow frame=" + iris$shadowGraphFrame + " visible=" + iris$shadowGraphVisible
+                    + " | main frame=" + frame + " visible=" + visible
+                    + " total=" + (this.chunkRenderManager == null ? -1 : this.chunkRenderManager.getTotalSections())
+                    + " forced=" + hasForcedFrustum
+                    + " swaps=" + net.coderbot.iris.compat.sodium.impl.shadow_map.SwapDebug.count
+                    + " frustum=" + (frustum == null ? "null" : frustum.getClass().getName())
+                    + " id=" + System.identityHashCode(frustum));
         }
     }
 

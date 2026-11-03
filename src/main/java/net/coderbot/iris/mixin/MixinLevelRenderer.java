@@ -2,10 +2,14 @@ package net.coderbot.iris.mixin;
 
 import net.coderbot.iris.Iris;
 import net.coderbot.iris.compat.sodium.wrapper.math.Matrix4f;
+import net.coderbot.iris.debug.GlErrorProbe;
 import net.coderbot.iris.gl.program.Program;
 import net.coderbot.iris.gbuffer_overrides.matching.InputAvailability;
 import net.coderbot.iris.pipeline.PendingScreenOverlays;
+import net.coderbot.iris.pipeline.ShadowRenderer;
+import net.coderbot.iris.pipeline.WorldRenderingPipeline;
 import net.coderbot.iris.pipeline.WorldRenderingPhase;
+import net.coderbot.iris.shadows.RenderGlobalLevelRenderer;
 import net.coderbot.iris.uniforms.CapturedRenderingState;
 import net.coderbot.iris.uniforms.SystemTimeUniforms;
 import net.minecraft.client.Minecraft;
@@ -14,14 +18,17 @@ import net.minecraft.client.renderer.EntityRenderer;
 import net.minecraft.client.renderer.GlStateManager;
 import net.minecraft.client.renderer.ItemRenderer;
 import net.minecraft.client.renderer.RenderGlobal;
+import net.minecraft.client.renderer.tileentity.TileEntityRendererDispatcher;
 import net.minecraft.entity.Entity;
 import org.lwjgl.BufferUtils;
 import org.lwjgl.opengl.GL11;
+import org.lwjgl.opengl.GL30;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.lwjgl.util.glu.Project;
 
@@ -45,6 +52,22 @@ public class MixinLevelRenderer {
     @Unique
     private boolean iris$wasShadowsActive;
 
+    /**
+     * Persistent shadow-pass adapter and probe timer (client render thread only). The adapter is
+     * re-created only when Minecraft.renderGlobal changes (world load/unload): it carries the
+     * chunk-setup frame counter consumed by SodiumWorldRenderer.updateChunks for its culling-graph
+     * refresh cadence (hasForcedFrustum = frame == renderDistanceChunks), which must keep
+     * advancing across frames.
+     */
+    @Unique
+    private RenderGlobalLevelRenderer iris$shadowLevelRenderer;
+
+    @Unique
+    private static long iris$lastShadowLog;
+
+    @Unique
+    private static int iris$depthKeepLogCounter;
+
     // Reused per-frame capture buffers for the gbuffer matrices (client render thread only).
     private static final FloatBuffer MODELVIEW_BUFFER = BufferUtils.createFloatBuffer(16);
     private static final FloatBuffer PROJECTION_BUFFER = BufferUtils.createFloatBuffer(16);
@@ -54,6 +77,8 @@ public class MixinLevelRenderer {
                     target = "Lnet/minecraft/client/renderer/RenderGlobal;renderSky(FI)V"),
             require = 0)
     private void iris$beginLevelRender(int pass, float partialTicks, long finishTimeNano, CallbackInfo ci) {
+        // TEMPORARY probe: first boundary after the shadow pass and setupTerrain.
+        GlErrorProbe.check("pre-main");
         CapturedRenderingState.INSTANCE.setTickDelta(partialTicks);
         SystemTimeUniforms.COUNTER.beginFrame();
         SystemTimeUniforms.TIMER.beginFrame(finishTimeNano);
@@ -87,6 +112,8 @@ public class MixinLevelRenderer {
 
     @Inject(method = "renderWorld", at = @At("RETURN"), require = 0)
     private void iris$endLevelRender(float partialTicks, long finishTimeNano, CallbackInfo ci) {
+        // TEMPORARY probe: end of the world pass — everything except the GUI has run.
+        GlErrorProbe.check("post-world");
         Iris.getPipelineManager().getPipeline().ifPresent(pipeline -> {
             Minecraft.getMinecraft().profiler.endStartSection("iris_final");
             pipeline.finalizeLevelRendering();
@@ -143,17 +170,78 @@ public class MixinLevelRenderer {
         // gbufferProjection matches the terrain pass (renderBlockLayer at 1381).
         iris$captureMatrices();
 
-        // Shadow pass NOT IMPLEMENTED in the 1.12.2 port:
-        // - ShadowRenderer.renderShadows expects a LevelRenderer; the port's net.minecraft.client.renderer.LevelRenderer
-        //   stub only holds renderBuffers/frameId/clouds fields. getEntityRenderDispatcher() returns null, so
-        //   dispatcher.shouldRender() in renderEntities/renderPlayerEntity NPEs when the pack requests entity shadows.
-        // - levelRenderer.renderChunkLayer(...) and renderEntity(...) are no-ops: there is no sodium shadow terrain
-        //   path in this port, so the shadow atlas would stay empty even if the call were made.
-        // - Passing null here crashed at ShadowRenderer.java:467 (levelRenderer.getRenderBuffers()).
-        // The vanilla pipeline (sky/terrain/entities/composite) does not depend on the shadow pass; shadow
-        // uniforms simply keep their defaults. Re-enable once a real shadow terrain path exists.
-        // (This hook used to be dead in the port because it targeted renderWorld; it is alive now that it targets
-        // renderWorldPass — the crash #14 that surfaced on 08.04 was the first execution of this code path.)
+        // The shadow pass runs here, before the vanilla setupTerrain below. The terrain setup for
+        // the shadow camera (RenderGlobal.setupTerrain -> Relictium -> SodiumWorldRenderer.updateChunks
+        // with the shadow frustum) happens inside renderShadows() itself, and entities / block
+        // entities are drawn with the shadow model-view loaded by ShadowRenderer.setupGlState.
+        // All output goes into the shadow framebuffer. prepareRenderTargets() only clears the shadow
+        // targets and ends by binding the vanilla framebuffer; the shadow FBO and viewport are bound
+        // per-pass by Pass.use() (matchPass -> getCondition returns SHADOW while isRenderingShadow
+        // is active).
+        //
+        // Anaglyph renders the world twice (renderWorldPass(0) and (1), EntityRenderer:1304-1307);
+        // the normal path is a single renderWorldPass(2) (EntityRenderer:1312). The shadow map does
+        // not depend on the eye offset, so generate it once per frame, on the first pass.
+        if (pass == 1) {
+            return;
+        }
+
+        Minecraft mc = Minecraft.getMinecraft();
+
+        if (mc.world == null || mc.renderGlobal == null) {
+            return;
+        }
+
+        Entity cameraEntity = mc.getRenderViewEntity();
+
+        if (cameraEntity == null) {
+            return;
+        }
+
+        WorldRenderingPipeline pipeline = Iris.getPipelineManager().getPipeline().orElse(null);
+
+        if (pipeline == null) {
+            return;
+        }
+
+        if (iris$shadowLevelRenderer == null || iris$shadowLevelRenderer.getRenderGlobal() != mc.renderGlobal) {
+            // Re-created only on world change; see the field comment for why it must persist.
+            iris$shadowLevelRenderer = new RenderGlobalLevelRenderer(mc.renderGlobal);
+        }
+
+        iris$shadowLevelRenderer.setCamera(cameraEntity, partialTicks);
+
+        // Vanilla refreshes the entity / block-entity draw origin only in
+        // RenderGlobal.renderEntities (RenderGlobal:598-604), which runs after this hook. Without
+        // this, the shadow pass would place entities and block entities using the previous frame's
+        // origin while the sodium terrain uses this frame's (Relictium derives its chunk offsets
+        // from the entity passed to renderBlockLayer) — their shadows would lag the world during
+        // movement. Same entity and expression as RenderGlobal.renderEntities:598-601.
+        double shadowOriginX = cameraEntity.lastTickPosX + (cameraEntity.posX - cameraEntity.lastTickPosX) * (double) partialTicks;
+        double shadowOriginY = cameraEntity.lastTickPosY + (cameraEntity.posY - cameraEntity.lastTickPosY) * (double) partialTicks;
+        double shadowOriginZ = cameraEntity.lastTickPosZ + (cameraEntity.posZ - cameraEntity.lastTickPosZ) * (double) partialTicks;
+
+        TileEntityRendererDispatcher.staticPlayerX = shadowOriginX;
+        TileEntityRendererDispatcher.staticPlayerY = shadowOriginY;
+        TileEntityRendererDispatcher.staticPlayerZ = shadowOriginZ;
+        iris$shadowLevelRenderer.getEntityRenderDispatcher().setRenderPosition(shadowOriginX, shadowOriginY, shadowOriginZ);
+
+        pipeline.renderShadows(iris$shadowLevelRenderer, null);
+
+        // TEMPORARY probe (remove after in-client validation of the shadow pass; cleanup entry in
+        // docs/agent-handoff.md). "[SHADOW] pass done" proves this hook runs with a live pipeline;
+        // be=never-entered means renderShadows() returned at its shadow-distance-0 early return
+        // (pack/user disabled the pass; F3 then shows "Shadow distance 0"), a number means the pass
+        // rendered that many block entities from visibleBlockEntities. err is the GL error state
+        // right after the pass (consumed here; the main-pass probes read errors later). One line
+        // per 5 s.
+        long now = System.currentTimeMillis();
+        if (now - iris$lastShadowLog >= 5000L) {
+            iris$lastShadowLog = now;
+            Iris.logger.info("[SHADOW] pass done: be="
+                    + (ShadowRenderer.visibleBlockEntities == null ? "never-entered" : ShadowRenderer.visibleBlockEntities.size())
+                    + " err=" + GL11.glGetError());
+        }
     }
 
     @Inject(method = "renderWorldPass",
@@ -179,6 +267,8 @@ public class MixinLevelRenderer {
                     target = "Lnet/minecraft/client/renderer/RenderGlobal;renderSky(FI)V", shift = At.Shift.AFTER),
             require = 0)
     private void iris$endSky(int pass, float partialTicks, long finishTimeNano, CallbackInfo ci) {
+        // TEMPORARY probe: sky pass boundary.
+        GlErrorProbe.check("post-sky");
         Iris.getPipelineManager().getPipeline().ifPresent(pipeline -> {
             // Restore the textured baseline for terrain (matches the
             // destroyEverything post-reload baseline; terrain re-enables
@@ -224,6 +314,8 @@ public class MixinLevelRenderer {
                     shift = At.Shift.AFTER), require = 0)
     private void iris$endTerrainLayer(int pass, float partialTicks, long finishTimeNano, CallbackInfo ci) {
         // Phase is now reset per-layer in MixinRenderGlobal via renderBlockLayer hook
+        // TEMPORARY probe: fires after each renderBlockLayer call (solid, cutout_mipped, cutout, translucent).
+        GlErrorProbe.check("post-terrain-layer");
     }
 
     @Inject(method = "renderRainSnow", at = @At("HEAD"), require = 0)
@@ -261,6 +353,8 @@ public class MixinLevelRenderer {
                     target = "Lnet/minecraft/client/particle/ParticleManager;renderParticles(Lnet/minecraft/entity/Entity;F)V"),
             require = 0)
     private void iris$beginParticles(int pass, float partialTicks, long finishTimeNano, CallbackInfo ci) {
+        // TEMPORARY probe: after the three opaque terrain layers and renderEntities, before particles.
+        GlErrorProbe.check("post-entities");
         Iris.getPipelineManager().getPipeline().ifPresent(pipeline ->
                 pipeline.setPhase(WorldRenderingPhase.PARTICLES));
     }
@@ -270,7 +364,62 @@ public class MixinLevelRenderer {
                     target = "Lnet/minecraft/client/particle/ParticleManager;renderParticles(Lnet/minecraft/entity/Entity;F)V",
                     shift = At.Shift.AFTER), require = 0)
     private void iris$endParticles(int pass, float partialTicks, long finishTimeNano, CallbackInfo ci) {
+        // TEMPORARY probe: after sky + terrain layers + entities + particles.
+        GlErrorProbe.check("post-particles");
         Iris.getPipelineManager().getPipeline().ifPresent(pipeline ->
                 pipeline.setPhase(WorldRenderingPhase.NONE));
+    }
+
+    /**
+     * 2026-11-03 — depthtex0 / depthtex2 preservation across vanilla's pre-hand depth clear.
+     *
+     * <p>Vanilla clears the depth buffer immediately before the first-person hand
+     * ({@code EntityRenderer.renderWorldPass:1491}, {@code GlStateManager.clear(256)}), and the
+     * port's gbuffer framebuffer is still bound at that point, so that clear erases the world
+     * depth owned by {@code RenderTargets.mainDepth}. Two measured consequences
+     * ({@code [DEPTH]} probe):</p>
+     *
+     * <ul>
+     *   <li>{@code depthtex0} at composite time contained only the hand's depth — the world depth
+     *       at screen centre and ground was 1.0. {@code composite.glsl:93-96} reconstructs
+     *       {@code viewPos} from {@code z0} with {@code gbufferProjectionInverse}, but the hand is
+     *       drawn with {@code renderHand}'s own projection (near 0.05, far * 2), so the
+     *       reconstructed distance at hand pixels is meaningless and every distance-based effect
+     *       (fog, volumetrics, DOF) hits the hand wrongly.</li>
+     *   <li>{@code beginHand()} runs at HEAD of {@code renderItemInFirstPerson}, i.e. after the
+     *       clear, so {@code copyPreHandDepth()} copied the already-cleared buffer and
+     *       {@code depthtex2} was empty instead of "world depth without the hand".</li>
+     * </ul>
+     *
+     * <p>Iris 1.16+ has correct depth here by construction: it draws the hand inside the world
+     * pass, so the hand writes into the world depth buffer. On 1.12.2 the equivalent is to keep
+     * the world depth in our own FBO and let the hand draw over it. The hand still depth-tests
+     * against the world, so geometry closer than the hand (~0.5 m) can clip it — the same
+     * behaviour as Iris. The vanilla framebuffer's depth buffer is not sampled by anything while
+     * a pack is active, so leaving it uncleared is harmless.</p>
+     *
+     * <p>{@code ordinal = 1} picks the second {@code clear} in {@code renderWorldPass}
+     * ({@code renderWorldPass:1491}); the first one ({@code :1327}, colour+depth) runs before
+     * {@code beginLevelRendering} binds our targets and must stay untouched. The mask check is a
+     * second guard: only a depth-only clear is suppressed.</p>
+     */
+    @Redirect(method = "renderWorldPass",
+            at = @At(value = "INVOKE",
+                    target = "Lnet/minecraft/client/renderer/GlStateManager;clear(I)V", ordinal = 1),
+            require = 1)
+    private void iris$keepWorldDepthBeforeHand(int mask) {
+        if (mask == GL11.GL_DEPTH_BUFFER_BIT && Iris.getPipelineManager().getPipeline()
+                .map(WorldRenderingPipeline::isLevelRendering).orElse(false)) {
+            if (iris$depthKeepLogCounter++ % 600 == 0) {
+                Iris.logger.info("[DEPTHKEEP] suppressed pre-hand depth clear mask={} drawFbo={} readFbo={}",
+                        mask,
+                        GlStateManager.glGetInteger(GL30.GL_DRAW_FRAMEBUFFER_BINDING),
+                        GlStateManager.glGetInteger(GL30.GL_READ_FRAMEBUFFER_BINDING));
+            }
+
+            return;
+        }
+
+        GlStateManager.clear(mask);
     }
 }

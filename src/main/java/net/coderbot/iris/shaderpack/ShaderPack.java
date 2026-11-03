@@ -184,7 +184,13 @@ public class ShaderPack {
         shaderProperties.getConditionallyEnabledPrograms().forEach((program, shaderOption) -> {
             if ("true".equals(shaderOption)) return;
 
-            if ("false".equals(shaderOption) || !this.shaderPackOptions.getOptionValues().getBooleanValueOrDefault(shaderOption)) {
+            // BSL uses composite expressions here, e.g.
+            // program.world0/composite7.enabled=TAA && !RETRO_FILTER.
+            // Treating the whole string as one option name made the lookup fall back to
+            // true, so composite7 (TAA) and composite6 (FXAA) were always enabled even
+            // when the user disabled TAA / enabled Retro Filter.
+            if ("false".equals(shaderOption)
+                    || !iris$evaluateCondition(this.shaderPackOptions.getOptionValues(), shaderOption)) {
                 disabledPrograms.add(program);
             }
         });
@@ -513,5 +519,94 @@ public class ShaderPack {
 
     public OptionMenuContainer getMenuContainer() {
         return menuContainer;
+    }
+
+    /**
+     * Evaluates the simple boolean expressions used by shader-pack
+     * {@code program.<name>.enabled=...} conditions. Supports {@code !}, {@code &&},
+     * {@code ||}, parentheses, {@code true}/{@code false} and option identifiers.
+     * Anything it does not understand falls back to the historic single-option
+     * lookup, so packs with unusual expressions keep their previous behaviour.
+     */
+    private static boolean iris$evaluateCondition(OptionValues values, String condition) {
+        String expression = condition.trim();
+
+        if (expression.isEmpty()) {
+            return false;
+        }
+
+        if ("true".equalsIgnoreCase(expression)) {
+            return true;
+        }
+
+        if ("false".equalsIgnoreCase(expression)) {
+            return false;
+        }
+
+        int split = iris$findTopLevelOperator(expression, "||");
+
+        if (split >= 0) {
+            return iris$evaluateCondition(values, expression.substring(0, split))
+                    || iris$evaluateCondition(values, expression.substring(split + 2));
+        }
+
+        split = iris$findTopLevelOperator(expression, "&&");
+
+        if (split >= 0) {
+            return iris$evaluateCondition(values, expression.substring(0, split))
+                    && iris$evaluateCondition(values, expression.substring(split + 2));
+        }
+
+        if (expression.startsWith("!")) {
+            return !iris$evaluateCondition(values, expression.substring(1));
+        }
+
+        if (expression.startsWith("(") && iris$isWrappedInParentheses(expression)) {
+            return iris$evaluateCondition(values, expression.substring(1, expression.length() - 1));
+        }
+
+        return values.getBooleanValueOrDefault(expression);
+    }
+
+    private static int iris$findTopLevelOperator(String expression, String operator) {
+        int depth = 0;
+
+        for (int i = 0; i <= expression.length() - operator.length(); i++) {
+            char c = expression.charAt(i);
+
+            if (c == '(') {
+                depth++;
+            } else if (c == ')') {
+                depth--;
+            } else if (depth == 0 && expression.startsWith(operator, i)) {
+                return i;
+            }
+        }
+
+        return -1;
+    }
+
+    private static boolean iris$isWrappedInParentheses(String expression) {
+        int depth = 0;
+
+        for (int i = 0; i < expression.length(); i++) {
+            char c = expression.charAt(i);
+
+            if (c == '(') {
+                depth++;
+            } else if (c == ')') {
+                depth--;
+
+                if (depth < 0) {
+                    return false;
+                }
+
+                if (depth == 0 && i != expression.length() - 1) {
+                    return false;
+                }
+            }
+        }
+
+        return depth == 0;
     }
 }

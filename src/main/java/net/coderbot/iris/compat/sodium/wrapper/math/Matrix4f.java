@@ -1,8 +1,10 @@
 package net.coderbot.iris.compat.sodium.wrapper.math;
 
+import net.coderbot.iris.shadows.Matrix4fAccess;
+
 import java.nio.FloatBuffer;
 
-public class Matrix4f {
+public class Matrix4f implements Matrix4fAccess {
     private final net.coderbot.iris.vendored.joml.Matrix4f delegate;
 
     public Matrix4f() {
@@ -52,6 +54,36 @@ public class Matrix4f {
 
     public net.coderbot.iris.vendored.joml.Matrix4f getDelegate() {
         return delegate;
+    }
+
+    // Matrix4fAccess (net.coderbot.iris.shadows) implementation. This used to be provided by a
+    // duck-typing mixin on this class (mixin.math.MixinMatrix4f), which could never apply once
+    // the wrapper became delegate-based: it shadowed m00..m33 fields that no longer exist, and
+    // it was never registered in any mixin config. The first real shadow-pass execution crashed
+    // with ClassCastException at ShadowRenderer:517 because of it. Implemented directly here.
+
+    /**
+     * Sets the values of this matrix from a column-major (OpenGL) array. The vendored joml's
+     * {@code set(float[])} reads exactly that layout.
+     */
+    @Override
+    public void copyFromArray(float[] m) {
+        if (m.length != 16) {
+            return;
+        }
+
+        delegate.set(m);
+    }
+
+    @Override
+    public float[] copyIntoArray() {
+        return delegate.get(new float[16]);
+    }
+
+    @Override
+    public net.coderbot.iris.vendored.joml.Matrix4f convertToJOML() {
+        // Upstream returns a fresh JOML matrix (callers may mutate it).
+        return new net.coderbot.iris.vendored.joml.Matrix4f(delegate);
     }
 
     public static Matrix4f createTranslateMatrix(float x, float y, float z) {

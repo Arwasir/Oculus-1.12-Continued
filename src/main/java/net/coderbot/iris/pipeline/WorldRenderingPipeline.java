@@ -46,6 +46,20 @@ public interface WorldRenderingPipeline {
 
     void beginHand();
 
+    /**
+     * True while the world pass is between {@link #beginLevelRendering()} and
+     * {@link #finalizeLevelRendering()}.
+     *
+     * <p>1.12.2 depth preservation: vanilla performs {@code GlStateManager.clear(256)} immediately
+     * before {@code renderHand} (EntityRenderer.renderWorldPass:1491) and the port's gbuffer
+     * framebuffer is still bound at that point, so the clear erases the world depth stored in
+     * {@code RenderTargets.mainDepth} (= {@code depthtex0}). The hand is then drawn into an empty
+     * depth buffer with its own projection (near 0.05, far * 2), which later makes composite's
+     * {@code gbufferProjectionInverse} reconstruction of {@code viewPos} meaningless at hand
+     * pixels. That clear must therefore be suppressed while a deferred pipeline is active.</p>
+     */
+    boolean isLevelRendering();
+
     void beginTranslucents();
 
     /**

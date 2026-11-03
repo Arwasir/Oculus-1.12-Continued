@@ -31,6 +31,13 @@ public class FixedFunctionWorldRenderingPipeline implements WorldRenderingPipeli
     }
 
     @Override
+    public boolean isLevelRendering() {
+        // Fixed-function rendering uses the vanilla framebuffer, so vanilla's pre-hand depth clear
+        // must run unchanged.
+        return false;
+    }
+
+    @Override
     public void renderShadows(LevelRenderer levelRenderer, ActiveRenderInfo camera) {
         // stub: nothing to do here
     }

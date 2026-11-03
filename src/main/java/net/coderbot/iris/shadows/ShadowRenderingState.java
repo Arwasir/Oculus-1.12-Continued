@@ -34,8 +34,29 @@ public class ShadowRenderingState {
         return ShadowRenderer.ACTIVE;
     }
 
-    public static Matrix4f getShadowOrthoMatrix() {
-        return ShadowRenderer.ACTIVE ? ShadowRenderer.PROJECTION.copy() : null;
+    /**
+     * The shadow pass view-projection (P * S) that the sodium chunk programs must receive as
+     * {@code u_ModelViewProjectionMatrix}.
+     *
+     * <p>Verified 2026-10-17 against the patched sources dumped to
+     * {@code patched_shaders/104_shadow.vsh} and {@code 107_shadow_sodium.vsh}: the pack builds
+     * {@code position = shadowModelViewInverse * shadowProjectionInverse * ftransform();} followed
+     * by {@code gl_Position = shadowProjection * shadowModelView * position;}. The sodium variant
+     * replaces ftransform() with iris_ftransform(), which is
+     * {@code u_ModelViewProjectionMatrix * vec4((iris_Pos * u_ModelScale) + iris_ModelOffset.xyz, 1.0)}.
+     * Both wrapping products cancel, so the whole chain collapses to exactly
+     * {@code u_ModelViewProjectionMatrix * vertex} — the uniform must contain the full shadow
+     * view-projection, not the projection alone. Replaces the former {@code getShadowOrthoMatrix()}
+     * (which returned P only and would have projected sodium shadow chunks without the light-space
+     * model-view; it had no other callers). The fork agrees: oculus-1.12.2
+     * OculusRelictiumChunkProgram.uploadIrisMatrices uploads P * MV.</p>
+     */
+    public static Matrix4f getShadowModelViewProjection() {
+        if (!ShadowRenderer.ACTIVE || ShadowRenderer.PROJECTION == null || ShadowRenderer.MODELVIEW == null) {
+            return null;
+        }
+
+        return ShadowRenderer.PROJECTION.copy().multiply(ShadowRenderer.MODELVIEW);
     }
 
     // --- Entity filtering for the shadow pass ---

@@ -1,59 +1,23 @@
 package net.coderbot.iris.mixin.sky;
 
-import net.minecraft.client.renderer.BufferBuilder;
-import net.minecraft.client.renderer.vertex.DefaultVertexFormats;
-import net.coderbot.iris.compat.sodium.wrapper.vertex.PoseStack;
-import net.minecraft.client.renderer.Tessellator;
-import net.coderbot.iris.Iris;
-import net.coderbot.iris.pipeline.WorldRenderingPipeline;
-import net.minecraft.client.renderer.LevelRenderer;
-import org.lwjgl.opengl.GL11;
-import org.spongepowered.asm.mixin.Mixin;
-import org.spongepowered.asm.mixin.Unique;
-import org.spongepowered.asm.mixin.injection.At;
-import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.Slice;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
-
 /**
- * Allows pipelines to disable the sun, moon, or both.
+ * DEAD AND INTENTIONALLY INERT — do not re-register this class as a mixin, and do not give it
+ * a {@code @Mixin} annotation again.
+ *
+ * <p>This was a verbatim port of the upstream 1.16.5 sun/moon toggle against the modern
+ * {@code net.minecraft.client.renderer.LevelRenderer}. That class does not exist in 1.12.2 —
+ * confirmed over the whole MCP tree — vanilla draws the sky, sun and moon in
+ * {@code RenderGlobal.renderSky(FI)V}. The only reason this file ever compiled is our vendored
+ * stub {@code net.minecraft.client.renderer.LevelRenderer}, which ships inside the jar for
+ * sodium-compat purposes and is never executed; even if registered this mixin could never fire.
+ * It was in fact never registered in any mixin config (sweep 2026-10-17), and it floods every
+ * build with annotation-processor warnings (unresolvable {@code SUN_LOCATION} /
+ * {@code MOON_LOCATION} slices).</p>
+ *
+ * <p>Superseded by {@link MixinRenderGlobal_SunMoonToggle}, which hooks the real 1.12.2 path
+ * (descriptor-pinned {@code renderSky(FI)V} since 2026-10-18).</p>
  */
-@Mixin(LevelRenderer.class)
-public class MixinLevelRenderer_SunMoonToggle {
-    /**
-     * This is a convenient way to disable rendering the sun / moon, since this clears the sun's vertices from
-     * the buffer, then when BufferRenderer is passed the empty buffer it will notice that it's empty and
-     * won't dispatch an unnecessary draw call. Nice!
-     */
-    @Unique
-    private void iris$emptyBuilder() {
-        BufferBuilder builder = Tessellator.getInstance().getBuffer();
-
-        builder.begin(GL11.GL_QUADS, DefaultVertexFormats.POSITION);
-        builder.finishDrawing();
-    }
-
-    @Inject(method = "renderSky",
-            at = @At(value = "INVOKE", target = "com/mojang/blaze3d/vertex/Tessellator.end (Lcom/mojang/blaze3d/vertex/BufferBuilder;)V"),
-            slice = @Slice(
-                    from = @At(value = "FIELD", target = "net/minecraft/client/renderer/LevelRenderer.SUN_LOCATION : Lnet/minecraft/resources/ResourceLocation;"),
-                    to = @At(value = "FIELD", target = "net/minecraft/client/renderer/LevelRenderer.MOON_LOCATION : Lnet/minecraft/resources/ResourceLocation;")),
-            allow = 1)
-    private void iris$beforeDrawSun(PoseStack arg, float partialTicks, CallbackInfo ci) {
-        if (!Iris.getPipelineManager().getPipeline().map(WorldRenderingPipeline::shouldRenderSun).orElse(true)) {
-            iris$emptyBuilder();
-        }
-    }
-
-    @Inject(method = "renderSky",
-            at = @At(value = "INVOKE", target = "com/mojang/blaze3d/vertex/Tessellator.end (Lcom/mojang/blaze3d/vertex/BufferBuilder;)V"),
-            slice = @Slice(
-                    from = @At(value = "FIELD", target = "net/minecraft/client/renderer/LevelRenderer.MOON_LOCATION : Lnet/minecraft/resources/ResourceLocation;"),
-                    to = @At(value = "INVOKE", target = "net/minecraft/client/multiplayer/ClientLevel.getStarBrightness (F)F")),
-            allow = 1)
-    private void iris$beforeDrawMoon(PoseStack arg, float partialTicks, CallbackInfo ci) {
-        if (!Iris.getPipelineManager().getPipeline().map(WorldRenderingPipeline::shouldRenderMoon).orElse(true)) {
-            iris$emptyBuilder();
-        }
+final class MixinLevelRenderer_SunMoonToggle {
+    private MixinLevelRenderer_SunMoonToggle() {
     }
 }

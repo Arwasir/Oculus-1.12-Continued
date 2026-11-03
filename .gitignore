@@ -31,3 +31,8 @@ bin/
 *.DS_Store
 
 run/
+
+# local build / run artifacts
+buildCi.log
+buildCi.pid
+tl-logger*.txt
