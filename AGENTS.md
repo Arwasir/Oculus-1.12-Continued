@@ -5,7 +5,7 @@ Working copy: `I:\MINECRAFT_MODS\Oculus-1.12_` (трейлинг-подчёрк�
 
 ## Mission
 
-Портировать поведение Oculus/Iris 1.16.5 на Forge 1.12.2 достоверно. Не
+Портировать поведение Oculus_forked_1_12/Iris 1.16.5 на Forge 1.12.2 достоверно, а также при необходимости проверки реализации и следованию структуре проекта использовать референсный проект Oculus 1.20.1+ в папке Oculus. Не
 подменять непортированное поведение заглушками, упрощениями или заявлениями о
 готовности. Если что-то не реализовано или не проверено — так и записать.
 
@@ -39,8 +39,12 @@ Working copy: `I:\MINECRAFT_MODS\Oculus-1.12_` (трейлинг-подчёрк�
 | Upstream Iris 1.16.5 | `C:\Users\arwar\AppData\Local\Temp\opencode\iris-upstream\` — **временный, может пропасть** |
 | Sodium-порт (Relictium) | `I:\MINECRAFT_MODS\Relictium`, `src\main\java` |
 | Современный Iris | `I:\MINECRAFT_MODS\Iris` — **новее baseline порта** |
+| Современный Oculus | `I:\MINECRAFT_MODS\Oculus` — **новее baseline порта** |
+| Современный Sodium | `I:\MINECRAFT_MODS\sodium` — **новее baseline порта** |
+| Современный Sodium-порт на NeoForge Minecraft 1.20+ (Embeddium) | `I:\MINECRAFT_MODS\embeddium` — **новее baseline порта** |
 | Патченные шейдеры | `G:\Minecraft\game\home\Forge 1.12.2\patched_shaders\` |
-| Логи | `G:\Minecraft\game\home\Forge 1.12.2\logs\latest.log` |
+| Разархивированные шейдеры | `I:\MINECRAFT_MODS\Shaders_examples` |
+| Логи | `G:\Minecraft\game\home\Forge 1.12.2\logs\latest.log`,`I:\MINECRAFT_MODS\Oculus-1.12_\launcher.log` |
 
 Указывать, какой референс прочитан. При расхождении двух — сообщать оба, не
 выбирать молча.

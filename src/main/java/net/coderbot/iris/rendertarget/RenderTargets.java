@@ -109,6 +109,23 @@ public class RenderTargets {
         return noHand;
     }
 
+    /**
+     * Refreshes {@code depthtex1} after the first-person hand has been drawn.
+     *
+     * <p>In 1.16.5 Iris the solid hand is drawn before {@code beginTranslucents()}, so the copy
+     * that becomes {@code depthtex1} already contains it. In 1.12.2 the hand is drawn at the very
+     * end of {@code renderWorldPass} (EntityRenderer.java:1492), i.e. after
+     * {@link #copyPreTranslucentDepth()}. This repeats the copy at the last possible moment:
+     * between the pre-hand copy and now the only geometry that wrote depth is the hand, because
+     * the translucent layer uses {@code depthMask(false)} and the pre-hand depth clear is
+     * suppressed by {@code MixinLevelRenderer}. So {@code mainDepth} here is exactly "world depth
+     * plus hand", which is what {@code depthtex1} must contain.</p>
+     */
+    public void copyPostHandDepth() {
+        copyStrategy.copy(depthSourceFb, getDepthTexture(), noTranslucentsDestFb, noTranslucents.getTextureId(),
+                getCurrentWidth(), getCurrentHeight());
+    }
+
     public boolean resizeIfNeeded(int newWidth, int newHeight, DepthBufferFormat newDepthFormat, PackDirectives packDirectives) {
         boolean sizeChanged = newWidth != cachedWidth || newHeight != cachedHeight;
         boolean depthFormatChanged = newDepthFormat != currentDepthFormat;

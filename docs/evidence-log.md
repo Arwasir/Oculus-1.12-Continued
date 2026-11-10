@@ -821,3 +821,40 @@ warnings: Tessellator.end unmappable), `fabulous/MixinDisableFabulousGraphics`.
   исправлен.
 - Факт: `shaders.properties` Complementary объявляет blend-override только для `gbuffers_water` и
   `dh_water`; для `gbuffers_hand` override нет, то есть blend при отрисовке предмета задаёт vanilla.
+
+## 2026-11-04 — сжатие глубины руки подтверждено; `depthtex1` руки не содержит
+
+- verified 2026-11-04 (лог, сессии 14:59–15:21 и др.): сжатие проекции руки работает — на
+  `[DEPTH] pre-composite` `main.hand` = 0.5537 (совпадает с арифметикой), при этом `noTrans.hand`
+  = 0.88–0.99. То есть `depthtex1` в пикселях руки содержит фон: в 1.12.2 рука рисуется после
+  `copyPreTranslucentDepth` (`EntityRenderer:1492`), а в Iris 1.16.5 — до `beginTranslucents()`.
+- DEAD 2026-11-04: «дописать глубину руки в `depthtex1` fullscreen-проходом с `gl_FragDepth`
+  (`HandDepthPatcher`)». `FullScreenQuadRenderer.begin()` вызывает `disableDepth()`, запись
+  `gl_FragDepth` игнорируется. Патчер, его `vsh`/`fsh` и все ссылки удалены из дерева.
+- implemented 2026-11-04: `RenderTargets.copyPostHandDepth()` — повторяет `copyStrategy.copy(...)`
+  из `mainDepth` в `noTranslucents` уже после руки; вызывается в
+  `DeferredWorldRenderingPipeline.finalizeLevelRendering()` под флагом `handDepthAvailable`
+  (выставляется в `beginHand()`), до `debugDepthProbe("pre-composite")` и
+  `compositeRenderer.renderAll()`.
+- compiled only 2026-11-04: задеплоен джар `891E3E801C3E11545877A8623261B92716D43C4BE5A87A56B387875D9604943E`;
+  в клиенте не проверен — сессия упала на sun-краше раньше.
+- unverified: совпадает ли `noTrans.hand` с `main.hand` (≈0.5537) на `[DEPTH] pre-composite`.
+  Kill: если `noTrans.hand` по-прежнему ≈0.9× — копия не выполняется либо копирует не тот буфер.
+
+## 2026-11-05 — краш `Not building!` на Sundial Lite: причина и фикс
+
+- verified 2026-11-05 (1.12.2 MCP): `Tessellator.draw()` = `BufferBuilder.finishDrawing()` +
+  `WorldVertexBufferUploader.draw()` (`Tessellator.java`). `finishDrawing()` бросает
+  `IllegalStateException("Not building!")`, если `isDrawing == false`; `reset()` его не сбрасывает.
+- verified 2026-11-05 (краш-репорт `crash-2026-11-05_19.50.16`): skip-ветка
+  `MixinRenderGlobal_SunMoonToggle.iris$drawOrSkip` делала `reset(); finishDrawing();
+  tessellator.draw();` — второй `finishDrawing()` внутри `draw()` всегда бросал. Ветка срабатывает,
+  только когда пак отключает ванильное солнце; Sundial Lite v1.2.0 `shaders.properties: sun = false`.
+  До этого ни один тестовый пак ветку не включал.
+- implemented 2026-11-05: skip-ветка теперь `reset(); finishDrawing();` без `tessellator.draw()`;
+  устаревший javadoc (якобы `draw()` — no-op через vertexCount guard) исправлен. `finishDrawing()`
+  при нуле вершин безопасен: только `isDrawing=false`, `position(0)`, `limit(0)`.
+- compiled only 2026-11-05: пересобрано (`clean compileJava` + `reobfJar`, checkstyle чист) и
+  задеплоено `oculus-mc1.12.2-0.1.jar` SHA-256 `D27CBB954D2805695C031C10525EF94BCFFFFEB8C3C2AED13550319E2685B020`;
+  бэкап `.bak-20261105-2131` (`891E3E80…`).
+- unverified: запуск с Sundial Lite (загрузка мира + переключение пака) на новом джаре.

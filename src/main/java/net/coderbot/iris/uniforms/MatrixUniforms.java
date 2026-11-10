@@ -1,5 +1,6 @@
 package net.coderbot.iris.uniforms;
 
+import net.coderbot.iris.Iris;
 import net.coderbot.iris.gl.uniform.UniformHolder;
 import net.coderbot.iris.pipeline.ShadowRenderer;
 import net.coderbot.iris.shaderpack.PackDirectives;
@@ -35,7 +36,7 @@ public final class MatrixUniforms {
         uniforms
                 .uniformMatrix(PER_FRAME, "gbuffer" + name, supplier)
                 .uniformJomlMatrix(PER_FRAME, "gbuffer" + name + "Inverse", new Inverted(supplier))
-                .uniformMatrix(PER_FRAME, "gbufferPrevious" + name, new Previous(supplier));
+                .uniformMatrix(PER_FRAME, "gbufferPrevious" + name, new Previous(supplier, "gbufferPrevious" + name));
     }
 
     private static void addShadowMatrix(UniformHolder uniforms, String name, Supplier<net.coderbot.iris.vendored.joml.Matrix4f> supplier) {
@@ -86,11 +87,19 @@ public final class MatrixUniforms {
     }
 
     private static class Previous implements Supplier<net.coderbot.iris.vendored.joml.Matrix4f> {
+        // TEMPORARY PROBE 2026-11-09 (remove with [PREVMAT]): one global 5 s window.
+        // Kill condition: during a camera rotation, prev == cur (equal=true) means the
+        // previous matrix is not advancing and the TAA/motion-blur reprojection is being
+        // fed the current frame's matrix.
+        private static long iris$lastPrevMatLog = 0L;
+
         private final Supplier<net.coderbot.iris.vendored.joml.Matrix4f> parent;
+        private final String name;
         private net.coderbot.iris.vendored.joml.Matrix4f previous;
 
-        Previous(Supplier<net.coderbot.iris.vendored.joml.Matrix4f> parent) {
+        Previous(Supplier<net.coderbot.iris.vendored.joml.Matrix4f> parent, String name) {
             this.parent = parent;
+            this.name = name;
             this.previous = new net.coderbot.iris.vendored.joml.Matrix4f();
         }
 
@@ -100,6 +109,18 @@ public final class MatrixUniforms {
             net.coderbot.iris.vendored.joml.Matrix4f prev = new net.coderbot.iris.vendored.joml.Matrix4f(this.previous);
 
             this.previous = copy;
+
+            long now = System.currentTimeMillis();
+            if (now - iris$lastPrevMatLog >= 5000L) {
+                iris$lastPrevMatLog = now;
+                Iris.logger.info("[PREVMAT] " + name
+                        + " frame=" + SystemTimeUniforms.COUNTER.getAsInt()
+                        + " prevT=(" + prev.m30() + "," + prev.m31() + "," + prev.m32() + ")"
+                        + " curT=(" + copy.m30() + "," + copy.m31() + "," + copy.m32() + ")"
+                        + " prevR=(" + prev.m00() + "," + prev.m01() + "," + prev.m10() + "," + prev.m11() + ")"
+                        + " curR=(" + copy.m00() + "," + copy.m01() + "," + copy.m10() + "," + copy.m11() + ")"
+                        + " equal=" + prev.equals(copy));
+            }
 
             return prev;
         }

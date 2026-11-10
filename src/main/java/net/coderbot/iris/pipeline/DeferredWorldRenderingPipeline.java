@@ -74,6 +74,7 @@ import me.jellysquid.mods.sodium.client.render.chunk.passes.BlockRenderPass;
 import net.coderbot.iris.compat.sodium.impl.vertex_format.IrisModelVertexFormats;
 
 import java.nio.ByteBuffer;
+import java.nio.FloatBuffer;
 import java.nio.IntBuffer;
 import java.util.*;
 import java.util.function.IntFunction;
@@ -93,6 +94,12 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
     private final CompositeRenderer deferredRenderer;
     private final CompositeRenderer compositeRenderer;
     private final FinalPassRenderer finalPassRenderer;
+    /**
+     * Set by {@link #beginHand()} and consumed by {@link #finalizeLevelRendering()}: when the hand
+     * actually rendered this frame, {@code depthtex1} must be refreshed after it.
+     */
+    private boolean handDepthAvailable;
+
     private final CustomTextureManager customTextureManager;
     private final AbstractTexture whitePixel;
     private final FrameUpdateNotifier updateNotifier;
@@ -613,9 +620,9 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
         long probeNow = System.currentTimeMillis();
         if (probeNow - iris$lastEntityPassProbe >= 5000L && isEntityLikePhase(getPhase())) {
             iris$lastEntityPassProbe = probeNow;
-            Iris.logger.info("[ENTPROBE] phase={} condition={} inputs={} effective={} program={}",
+            Iris.logger.info("[ENTPROBE] phase={} condition={} inputs={} effective={} program={} pass={}",
                     getPhase(), getCondition(getPhase()), inputs, effective,
-                    matched.program == null ? "null" : matched.program.getProgramId());
+                    matched.program == null ? "null" : matched.program.getProgramId(), matched.debugName);
         }
 
         beginPass(matched);
@@ -683,8 +690,11 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
         framebufferAfterTranslucents =
                 renderTargets.createGbufferFramebuffer(flippedAfterTranslucent, new int[]{0});
 
-        return new Pass(null, framebufferBeforeTranslucents, framebufferAfterTranslucents, null,
+        Pass pass = new Pass(null, framebufferBeforeTranslucents, framebufferAfterTranslucents, null,
                 null, Collections.emptyList(), false);
+        // TEMPORARY PROBE 2026-11-09
+        pass.debugName = "default(no program)";
+        return pass;
     }
 
     private Pass createPass(ProgramSource source, InputAvailability availability, boolean shadow, ProgramId id) {
@@ -703,7 +713,11 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
         ProgramBuilder builder = ProgramBuilder.begin(source.getName(), vertex, geometry, fragment,
                 IrisSamplers.WORLD_RESERVED_TEXTURE_UNITS);
 
-        return createPassInner(builder, source.getParent().getPack().getIdMap(), source.getDirectives(), source.getParent().getPackDirectives(), availability, shadow, id);
+        // TEMPORARY PROBE 2026-11-09: records which source file a condition actually resolved to,
+        // so [ENTPROBE] can say whether HAND_SOLID ran gbuffers_hand or a fallback.
+        Pass pass = createPassInner(builder, source.getParent().getPack().getIdMap(), source.getDirectives(), source.getParent().getPackDirectives(), availability, shadow, id);
+        pass.debugName = id + "<-" + source.getName();
+        return pass;
     }
 
     private Pass createPassInner(ProgramBuilder builder, IdMap map, ProgramDirectives programDirectives,
@@ -1077,9 +1091,13 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
 
     @Override
     public void beginHand() {
+        // TEMPORARY PROBE 2026-11-09: destination of the hand's blended write, before the draw.
+        debugHandPreProbe();
+
         // We need to copy the current depth texture so that depthtex2 can contain the depth values for
         // all non-translucent content without the hand, as required.
         renderTargets.copyPreHandDepth();
+        handDepthAvailable = true;
     }
 
     @Override
@@ -1090,6 +1108,28 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
     // ==== TEMPORARY DEBUG: pipeline stage readback (remove after black-screen diagnosis) ====
     // Counter is advanced once per frame in finalizeLevelRendering; readbacks fire every 300 frames.
     private static int debugStageFrameCounter = 0;
+
+    // TEMPORARY PROBE 2026-11-09: one global 5 s window for [HANDBLEND].
+    private static long iris$lastHandBlendProbe = 0L;
+
+    // TEMPORARY PROBE 2026-11-09 ([HAND-PRE]/[HANDFINAL], remove with the calls below).
+    //
+    // [HAND-PRE] samples colortex0 ALT over the same 64x64 block that [HAND] inspects, but at
+    // beginHand(), i.e. before any hand geometry is submitted. This separates the two candidate
+    // sources of the hand's NaN: if the block is NaN-free before the hand and has fresh NaNs
+    // afterwards, gbuffers_hand itself produced them. If it is already NaN before, the hand's
+    // SRC_ALPHA/ONE_MINUS_SRC_ALPHA write merely preserved a destination NaN (NaN * 0 == NaN in
+    // IEEE), and the origin is the world/sky pass or a stale frame.
+    private final float[] iris$handPreAlt = new float[64 * 64 * 4];
+    private boolean iris$handPreValid = false;
+    private int iris$handPreBx = -1;
+    private int iris$handPreBy = -1;
+    private int iris$handFinalX = -1;
+    private int iris$handFinalY = -1;
+
+    private boolean iris$handProbeFrame() {
+        return debugStageFrameCounter <= 3 || debugStageFrameCounter % 300 == 0;
+    }
 
     private void debugReadback(String label, int textureId, int width, int height) {
         debugReadbackAt(label, textureId, width, height, width / 2, height / 2);
@@ -1283,6 +1323,263 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
         return result.toString();
     }
 
+    // TEMPORARY PROBE 2026-11-09 ([HAND-PRE]): see the field comment above. Reads colortex0 ALT
+    // over the probe block before the hand is submitted; no other texture is touched.
+    private void debugHandPreProbe() {
+        iris$handPreValid = false;
+
+        if (!iris$handProbeFrame() || renderTargets.getRenderTargetCount() <= 6) {
+            return;
+        }
+
+        int width = renderTargets.getCurrentWidth();
+        int height = renderTargets.getCurrentHeight();
+        final int size = 64;
+        int bx = Math.max(0, Math.min(width - size, width * 3 / 4 - size / 2));
+        int by = Math.max(0, Math.min(height - size, height / 5 - size / 2));
+
+        int drawBinding = GlStateManager.glGetInteger(GL30.GL_DRAW_FRAMEBUFFER_BINDING);
+        int readBinding = GlStateManager.glGetInteger(GL30.GL_READ_FRAMEBUFFER_BINDING);
+        GlFramebuffer fb = null;
+
+        try {
+            fb = new GlFramebuffer();
+            fb.addColorAttachment(0, renderTargets.get(0).getAltTexture());
+            fb.bindAsReadBuffer();
+            fb.readBuffer(0);
+            IrisRenderSystem.readPixels(bx, by, size, size, GL11.GL_RGBA, GL11.GL_FLOAT, iris$handPreAlt);
+            int err = GlStateManager.glGetError();
+
+            int nan = 0;
+            for (int i = 0; i < iris$handPreAlt.length; i += 4) {
+                if (iris$isNan3(iris$handPreAlt, i)) {
+                    nan++;
+                }
+            }
+
+            iris$handPreBx = bx;
+            iris$handPreBy = by;
+            iris$handPreValid = true;
+
+            Iris.logger.info("[HAND-PRE] frame=" + debugStageFrameCounter + " block=" + bx + "," + by
+                    + " nanAlt=" + nan + "/" + (size * size) + " err=" + err);
+        } catch (Exception e) {
+            Iris.logger.error("[HAND-PRE] readback failed", e);
+        } finally {
+            OpenGlHelper.glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, drawBinding);
+            OpenGlHelper.glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, readBinding);
+
+            if (fb != null) {
+                fb.destroy();
+            }
+        }
+    }
+
+    private static boolean iris$isNan3(float[] data, int offset) {
+        return Float.isNaN(data[offset]) || Float.isNaN(data[offset + 1]) || Float.isNaN(data[offset + 2]);
+    }
+
+    private int debugBlockAt(List<GlFramebuffer> created, int textureId, int x, int y, int size, float[] out) {
+        GlFramebuffer fb = new GlFramebuffer();
+        created.add(fb);
+        fb.addColorAttachment(0, textureId);
+        fb.bindAsReadBuffer();
+        fb.readBuffer(0);
+        IrisRenderSystem.readPixels(x, y, size, size, GL11.GL_RGBA, GL11.GL_FLOAT, out);
+        return GlStateManager.glGetError();
+    }
+
+    // TEMPORARY PROBE 2026-11-09 ([HANDFINAL]): see the call site in finalizeLevelRendering.
+    private void debugFinalAt(int x, int y) {
+        Framebuffer mainFb = Minecraft.getMinecraft().getFramebuffer();
+        int drawBinding = GlStateManager.glGetInteger(GL30.GL_DRAW_FRAMEBUFFER_BINDING);
+        int readBinding = GlStateManager.glGetInteger(GL30.GL_READ_FRAMEBUFFER_BINDING);
+        GlFramebuffer fb = null;
+
+        try {
+            fb = new GlFramebuffer();
+            fb.addColorAttachment(0, mainFb.framebufferTexture);
+            fb.bindAsReadBuffer();
+            fb.readBuffer(0);
+            boolean complete = fb.isComplete();
+            float[] pixels = new float[4];
+            IrisRenderSystem.readPixels(x, y, 1, 1, GL11.GL_RGBA, GL11.GL_FLOAT, pixels);
+            int err = GlStateManager.glGetError();
+
+            // The counter is incremented before this probe runs, so report the frame the [HAND]
+            // probe measured, not the current one (they differed by one in earlier logs).
+            Iris.logger.info("[HANDFINAL] frame=" + (debugStageFrameCounter - 1) + " at=" + x + "," + y
+                    + " rgba{" + pixels[0] + "," + pixels[1] + "," + pixels[2] + "," + pixels[3] + "}"
+                    + " complete=" + complete + " err=" + err);
+        } catch (Exception e) {
+            Iris.logger.error("[HANDFINAL] readback failed", e);
+        } finally {
+            OpenGlHelper.glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, drawBinding);
+            OpenGlHelper.glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, readBinding);
+
+            if (fb != null) {
+                fb.destroy();
+            }
+        }
+    }
+
+    // ==== TEMPORARY PROBE 2026-11-09: hand gbuffer readback (remove with the call in
+    // finalizeLevelRendering). ==========================================================
+    //
+    // Reads the closest pixel of the lower-right hand block from the depth texture, then
+    // reports what the composite is about to sample at that exact pixel.
+    //
+    // Kill conditions, stated up front:
+    //   colortex0 alpha < 1 at the hand pixel      -> the hand's gbuffer write is translucent
+    //   colortex6.g*255 != 254                      -> the pack's TAA will reproject the hand
+    //   main variant != alt variant at the pixel    -> the hand wrote the wrong buffer variant
+    //   depth <= 0.99999 but colortex0 all zero     -> the hand wrote no colour at all
+    private void debugHandProbe() {
+        if (!iris$handProbeFrame()) {
+            return;
+        }
+
+        iris$handFinalX = -1;
+        iris$handFinalY = -1;
+
+        if (renderTargets.getRenderTargetCount() <= 6) {
+            Iris.logger.info("[HAND] frame=" + debugStageFrameCounter + " skipped: only "
+                    + renderTargets.getRenderTargetCount() + " render targets");
+            return;
+        }
+
+        int width = renderTargets.getCurrentWidth();
+        int height = renderTargets.getCurrentHeight();
+        final int size = 64;
+        int bx = Math.max(0, Math.min(width - size, width * 3 / 4 - size / 2));
+        int by = Math.max(0, Math.min(height - size, height / 5 - size / 2));
+
+        int drawBinding = GlStateManager.glGetInteger(GL30.GL_DRAW_FRAMEBUFFER_BINDING);
+        int readBinding = GlStateManager.glGetInteger(GL30.GL_READ_FRAMEBUFFER_BINDING);
+        List<GlFramebuffer> created = new ArrayList<>();
+
+        try {
+            float[] depth = new float[size * size];
+            GlFramebuffer depthFb = new GlFramebuffer();
+            created.add(depthFb);
+            depthFb.addDepthAttachment(renderTargets.getDepthTexture());
+            depthFb.bindAsReadBuffer();
+            GL11.glReadBuffer(GL11.GL_NONE);
+            IrisRenderSystem.readPixels(bx, by, size, size, GL11.GL_DEPTH_COMPONENT, GL11.GL_FLOAT, depth);
+            int depthErr = GlStateManager.glGetError();
+
+            int best = -1;
+            float bestZ = 1.0F;
+
+            for (int i = 0; i < depth.length; i++) {
+                if (depth[i] < bestZ) {
+                    bestZ = depth[i];
+                    best = i;
+                }
+            }
+
+            if (best < 0) {
+                Iris.logger.info("[HAND] frame=" + debugStageFrameCounter + " block=" + bx + "," + by
+                        + " empty (no pixel below 1.0) depthErr=" + depthErr);
+                return;
+            }
+
+            int px = bx + best % size;
+            int py = by + best / size;
+
+            float[] z1 = new float[1];
+            GlFramebuffer z1Fb = new GlFramebuffer();
+            created.add(z1Fb);
+            z1Fb.addDepthAttachment(renderTargets.getDepthTextureNoTranslucents().getTextureId());
+            z1Fb.bindAsReadBuffer();
+            GL11.glReadBuffer(GL11.GL_NONE);
+            IrisRenderSystem.readPixels(px, py, 1, 1, GL11.GL_DEPTH_COMPONENT, GL11.GL_FLOAT, z1);
+            int z1Err = GlStateManager.glGetError();
+
+            String c0main = debugColorAt(created, renderTargets.get(0).getMainTexture(), px, py);
+            String c0alt = debugColorAt(created, renderTargets.get(0).getAltTexture(), px, py);
+            String c6main = debugColorAt(created, renderTargets.get(6).getMainTexture(), px, py);
+            String c6alt = debugColorAt(created, renderTargets.get(6).getAltTexture(), px, py);
+            // TEMPORARY PROBE 2026-11-10: Sildur's writes the hand colour to colortex5
+            // (gbuffers_textured DRAWBUFFERS:56); without this its hand is unmeasured.
+            String c5main = debugColorAt(created, renderTargets.get(5).getMainTexture(), px, py);
+            String c5alt = debugColorAt(created, renderTargets.get(5).getAltTexture(), px, py);
+
+            String preAlt = "n/a";
+            int nanPre = -1;
+            int nanPost = -1;
+            int nanNew = -1;
+
+            if (iris$handPreValid && bx == iris$handPreBx && by == iris$handPreBy) {
+                float[] post = new float[size * size * 4];
+                int blockErr = debugBlockAt(created, renderTargets.get(0).getAltTexture(), bx, by, size, post);
+
+                nanPre = 0;
+                nanPost = 0;
+                nanNew = 0;
+
+                for (int i = 0; i < post.length; i += 4) {
+                    boolean wasNan = iris$isNan3(iris$handPreAlt, i);
+                    boolean isNan = iris$isNan3(post, i);
+
+                    if (wasNan) {
+                        nanPre++;
+                    }
+
+                    if (isNan) {
+                        nanPost++;
+                    }
+
+                    if (!wasNan && isNan) {
+                        nanNew++;
+                    }
+                }
+
+                int preIndex = ((py - by) * size + (px - bx)) * 4;
+                preAlt = iris$handPreAlt[preIndex] + "," + iris$handPreAlt[preIndex + 1] + ","
+                        + iris$handPreAlt[preIndex + 2] + "," + iris$handPreAlt[preIndex + 3]
+                        + " blockErr=" + blockErr;
+            }
+
+            iris$handFinalX = px;
+            iris$handFinalY = py;
+
+            Iris.logger.info("[HAND] frame=" + debugStageFrameCounter + " at=" + px + "," + py
+                    + " z0=" + bestZ + " z1=" + z1[0]
+                    + " c0main{" + c0main + "} c0alt{" + c0alt + "}"
+                    + " c5main{" + c5main + "} c5alt{" + c5alt + "}"
+                    + " c6main{" + c6main + "} c6alt{" + c6alt + "}"
+                    + " nanPre=" + nanPre + " nanPost=" + nanPost + " nanNew=" + nanNew
+                    + " preAlt{" + preAlt + "}"
+                    + " depthErr=" + depthErr + " z1Err=" + z1Err
+                    + " flippedAfterTranslucent=" + flippedAfterTranslucent);
+        } catch (Exception e) {
+            Iris.logger.error("[HAND] readback failed", e);
+        } finally {
+            OpenGlHelper.glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, drawBinding);
+            OpenGlHelper.glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, readBinding);
+
+            for (GlFramebuffer fb : created) {
+                fb.destroy();
+            }
+        }
+    }
+
+    private String debugColorAt(List<GlFramebuffer> created, int textureId, int x, int y) {
+        GlFramebuffer fb = new GlFramebuffer();
+        created.add(fb);
+        fb.addColorAttachment(0, textureId);
+        fb.bindAsReadBuffer();
+        fb.readBuffer(0);
+        boolean complete = fb.isComplete();
+        float[] pixels = new float[4];
+        IrisRenderSystem.readPixels(x, y, 1, 1, GL11.GL_RGBA, GL11.GL_FLOAT, pixels);
+        int err = GlStateManager.glGetError();
+
+        return pixels[0] + "," + pixels[1] + "," + pixels[2] + "," + pixels[3]
+                + " complete=" + complete + " err=" + err;
+    }
+
     @Override
     public void beginTranslucents() {
         isBeforeTranslucent = false;
@@ -1469,10 +1766,19 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
             return;
         }
 
-        // TEMPORARY PROBE 2026-11-03: the depth the composite is about to sample, AFTER the hand
-        // has run and therefore after vanilla's GlStateManager.clear(256) in renderWorldPass.
-        // This is the measurement that decides whether the clear wiped depthtex0.
+        // In 1.16.5 Iris the solid hand is drawn before beginTranslucents(), so depthtex1 already
+        // contains it. 1.12.2 draws it after the translucent layer, so refresh that copy here.
+        if (handDepthAvailable) {
+            handDepthAvailable = false;
+            renderTargets.copyPostHandDepth();
+        }
+
+        // TEMPORARY PROBE 2026-11-03: the depth the composite is about to sample, after the hand
+        // and after the refresh above. Verifies that depthtex1 now contains the hand.
         debugDepthProbe("pre-composite");
+
+        // TEMPORARY PROBE 2026-11-09: hand gbuffer contents at the closest hand pixel.
+        debugHandProbe();
 
         beginPass(null);
 
@@ -1499,6 +1805,17 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
         }
 
         colorSpaceConverter.process(Minecraft.getMinecraft().getFramebuffer().framebufferTexture);
+
+        // TEMPORARY PROBE 2026-11-09 ([HANDFINAL]): the exact pixel [HAND] inspected, read from the
+        // vanilla framebuffer after the final pass and the colour-space conversion. If this equals
+        // the world colour reported as c0main, the hand is not displayed at all; if it is black,
+        // the hand is displayed but its colour is NaN (unorm conversion of NaN is undefined, usually 0).
+        if (iris$handFinalX >= 0 && iris$handProbeFrame()) {
+            Framebuffer mainFb = Minecraft.getMinecraft().getFramebuffer();
+            int fx = Math.max(0, Math.min(iris$handFinalX, mainFb.framebufferWidth - 1));
+            int fy = Math.max(0, Math.min(iris$handFinalY, mainFb.framebufferHeight - 1));
+            debugFinalAt(fx, fy);
+        }
 
         if (debugStageFrameCounter % 6000 == 0) {
             debugReadback("after-composite colortex0 MAIN", renderTargets.get(0).getMainTexture(),
@@ -1566,6 +1883,147 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
             syncCallCount++;
         }
         matchPass();
+
+        // ==== TEMPORARY PROBE 2026-11-09 ([HANDBLEND], remove after the hand-transparency slice) ====
+        // Logged immediately before the draw call for the current hand phase, i.e. at the state
+        // the hand's quads are actually submitted with.
+        // Kill condition for evidence-log:747: blend=true with SRC_ALPHA/ONE_MINUS_SRC_ALPHA here
+        // means the hand's gbuffer write IS blended with the world despite the shader writing
+        // alpha 1.0. blend=false (or an override) means the earlier DEAD entry stands.
+        if (phase == WorldRenderingPhase.HAND_SOLID || phase == WorldRenderingPhase.HAND_TRANSLUCENT) {
+            long now = System.currentTimeMillis();
+
+            if (now - iris$lastHandBlendProbe >= 5000L) {
+                iris$lastHandBlendProbe = now;
+                Iris.logger.info("[HANDBLEND] phase={} blend={} src={} dst={} locked={} pass={} program={}",
+                        phase,
+                        GL11.glIsEnabled(GL11.GL_BLEND),
+                        GlStateManager.glGetInteger(GL11.GL_BLEND_SRC),
+                        GlStateManager.glGetInteger(GL11.GL_BLEND_DST),
+                        net.coderbot.iris.gl.blending.BlendModeStorage.isBlendLocked(),
+                        current == null ? "null" : current.debugName,
+                        current == null || current.getProgram() == null ? "null" : current.getProgram().getProgramId());
+            }
+        }
+
+        // ==== TEMPORARY PROBE 2026-11-10 ([HANDUNI], remove after the hand-NaN slice) ====
+        // Reads back the uniform values the hand program actually holds at the draw state.
+        // Kill condition: a NaN/zero gbufferProjectionInverse or gbufferModelViewInverse, or a
+        // NaN sunPosition/cameraPosition, names the bad port-supplied input directly. If every
+        // uniform is finite, the search goes back into the shader body.
+        if (phase == WorldRenderingPhase.HAND_SOLID) {
+            debugHandUniforms(current);
+        }
+    }
+
+    // TEMPORARY PROBE 2026-11-10 ([HANDUNI]): one global 5 s window, deliberately not per program.
+    private static long iris$lastHandUniformProbe = 0L;
+
+    private void debugHandUniforms(Pass pass) {
+        long now = System.currentTimeMillis();
+
+        if (now - iris$lastHandUniformProbe < 5000L) {
+            return;
+        }
+
+        iris$lastHandUniformProbe = now;
+
+        if (pass == null || pass.getProgram() == null) {
+            Iris.logger.info("[HANDUNI] frame={} phase={} pass=null (no program)",
+                    debugStageFrameCounter, phase);
+            return;
+        }
+
+        int program = pass.getProgram().getProgramId();
+        int previous = GlStateManager.glGetInteger(GL20.GL_CURRENT_PROGRAM);
+        OpenGlHelper.glUseProgram(program);
+
+        StringBuilder sb = new StringBuilder(512);
+        sb.append("[HANDUNI] frame=").append(debugStageFrameCounter)
+                .append(" phase=").append(phase)
+                .append(" prog=").append(program)
+                .append(" pass=").append(pass.debugName);
+
+        iris$appendMatUniform(sb, program, "gbufferProjectionInverse");
+        iris$appendMatUniform(sb, program, "gbufferModelViewInverse");
+        iris$appendMatUniform(sb, program, "gbufferProjection");
+        iris$appendMatUniform(sb, program, "gbufferModelView");
+        iris$appendMatUniform(sb, program, "shadowProjection");
+        iris$appendMatUniform(sb, program, "shadowModelView");
+        iris$appendVecUniform(sb, program, "sunPosition", 3);
+        iris$appendVecUniform(sb, program, "cameraPosition", 3);
+        iris$appendVecUniform(sb, program, "viewWidth", 1);
+        iris$appendVecUniform(sb, program, "viewHeight", 1);
+
+        int err = GlStateManager.glGetError();
+        sb.append(" err=").append(err);
+
+        OpenGlHelper.glUseProgram(previous);
+        Iris.logger.info(sb.toString());
+    }
+
+    private static void iris$appendMatUniform(StringBuilder sb, int program, String name) {
+        int location = GL20.glGetUniformLocation(program, name);
+        sb.append(' ').append(name).append('=');
+
+        if (location < 0) {
+            sb.append("absent");
+            return;
+        }
+
+        FloatBuffer buffer = BufferUtils.createFloatBuffer(16);
+        // LWJGL 2 exposes this as glGetUniform, not glGetUniformfv.
+        GL20.glGetUniform(program, location, buffer);
+
+        int bad = 0;
+
+        for (int i = 0; i < 16; i++) {
+            float value = buffer.get(i);
+
+            if (Float.isNaN(value) || Float.isInfinite(value)) {
+                bad++;
+            }
+        }
+
+        sb.append("bad=").append(bad)
+                .append(" diag=").append(buffer.get(0)).append('/').append(buffer.get(5))
+                .append('/').append(buffer.get(10)).append('/').append(buffer.get(15))
+                .append(" col3=").append(buffer.get(12)).append('/').append(buffer.get(13))
+                .append('/').append(buffer.get(14));
+    }
+
+    private static void iris$appendVecUniform(StringBuilder sb, int program, String name, int count) {
+        int location = GL20.glGetUniformLocation(program, name);
+        sb.append(' ').append(name).append('=');
+
+        if (location < 0) {
+            sb.append("absent");
+            return;
+        }
+
+        FloatBuffer buffer = BufferUtils.createFloatBuffer(count);
+        // LWJGL 2 exposes this as glGetUniform, not glGetUniformfv.
+        GL20.glGetUniform(program, location, buffer);
+
+        sb.append('(');
+
+        for (int i = 0; i < count; i++) {
+            float value = buffer.get(i);
+
+            if (i > 0) {
+                sb.append(',');
+            }
+
+            if (Float.isNaN(value)) {
+                sb.append("NaN");
+            } else if (Float.isInfinite(value)) {
+                sb.append(value > 0 ? "+Inf" : "-Inf");
+            } else {
+                sb.append(value);
+            }
+        }
+
+        sb.append(')');
     }
 
     @Override
@@ -1756,6 +2214,8 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
         @Nullable
         private final List<BufferBlendOverride> bufferBlendOverrides;
         private final boolean shadowViewport;
+        // TEMPORARY PROBE 2026-11-09: human-readable "<ProgramId><-<source file>" for [ENTPROBE].
+        private String debugName = "(unnamed)";
 
         private Pass(@Nullable Program program, GlFramebuffer framebufferBeforeTranslucents, GlFramebuffer framebufferAfterTranslucents,
                      @Nullable AlphaTestOverride alphaTestOverride, @Nullable BlendModeOverride blendModeOverride, @Nullable List<BufferBlendOverride> bufferBlendOverrides, boolean shadowViewport) {

@@ -26,9 +26,11 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  * the vendored LevelRenderer stub and was dead at runtime.
  *
  * Each vanilla quad is skipped by discarding its queued vertices: reset()
- * zeroes the count, finishDrawing() closes the build (begin() would throw
- * "Already building!"), and Tessellator.draw() becomes a no-op through the
- * vertexCount guard in WorldVertexBufferUploader.
+ * zeroes the count and finishDrawing() closes the build (begin() would throw
+ * "Already building!"). Tessellator.draw() must NOT be called on the skip path:
+ * in 1.12.2 it is finishDrawing() + upload, so it closes a buffer that is no
+ * longer building and throws IllegalStateException("Not building!"). That crash
+ * is what Sundial Lite (shaders.properties: sun = false) hit on 2026-11-05.
  *
  * 2026-10-18 — WHY THE 2026-10-13 BUILD WAS SILENT: the method spec was the bare
  * name "renderSky", and the generated refmap (vintagium.mixins.refmap.json in
@@ -62,10 +64,12 @@ public class MixinRenderGlobal_SunMoonToggle {
             return;
         }
 
+        // Discard the queued quad and close the build. Do not call tessellator.draw():
+        // Tessellator.draw() is BufferBuilder.finishDrawing() + upload, so it would
+        // finish a buffer that is no longer building and throw "Not building!".
         BufferBuilder buffer = tessellator.getBuffer();
         buffer.reset();
         buffer.finishDrawing();
-        tessellator.draw();
     }
 
     // Ordinal 1 of the Tessellator.draw() calls in renderSky: #0 is the

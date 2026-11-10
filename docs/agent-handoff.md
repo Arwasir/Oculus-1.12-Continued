@@ -624,3 +624,47 @@ VBO. Статус: **compiled only** — в клиенте не проверен
   с kill-условием: после B1+B2 симптомы (квадранты, canny, ночь днём) должны уйти.
 - Статусы зафиксированы на 2026-11-03; D6 (предмет в руке) там `compiled only` до перезапуска клиента.
 - Дерево чистое, commit `fd5900e5c` (hand-depth), ветка `make_working_terrain`.
+
+## 2026-11-05 — post-hand depth copy + фикс sun-краша; точка возобновления
+
+- **Задеплоен** (2026-11-05 19:26) `oculus-mc1.12.2-0.1.jar` SHA-256
+  `891E3E801C3E11545877A8623261B92716D43C4BE5A87A56B387875D9604943E`; бэкап
+  `.bak-20261105-1926` (предыдущий `3F3D3F62…`, 3 072 002 Б). Этот джар **падает** на Sundial Lite:
+  в нём ещё нет фикса skip-ветки (см. ниже).
+- В `RenderTargets` добавлен `copyPostHandDepth()`; в `finalizeLevelRendering()` копия вызывается
+  после руки (`handDepthAvailable`, ставится в `beginHand()`). `HandDepthPatcher` удалён:
+  `FullScreenQuadRenderer.begin()` выключает depth, `gl_FragDepth` не пишется.
+- Причина краша `Not building!`: `Tessellator.draw()` = `finishDrawing()` + upload; skip-ветка
+  `iris$drawOrSkip` вызывала `draw()` после собственного `finishDrawing()`. Исправлено: skip-ветка
+  делает только `reset(); finishDrawing();`. `MixinRenderGlobal_SunMoonToggle` javadoc обновлён.
+- **Собрано и задеплоено 2026-11-05 21:31**: `oculus-mc1.12.2-0.1.jar` SHA-256
+  `D27CBB954D2805695C031C10525EF94BCFFFFEB8C3C2AED13550319E2685B020` (3 072 123 Б);
+  бэкап `.bak-20261105-2131` (`891E3E80…`). `clean compileJava` (после сетевого сбоя и одного
+  падения worker-демона) — `BUILD SUCCESSFUL`, `reobfJar` — `BUILD SUCCESSFUL`, checkstyle чист.
+  В клиенте этот джар ещё не запускался.
+- Затем первым делом проверить Sundial Lite: загрузка мира + переключение пака — краша быть не должно.
+- Потом Complementary и `[DEPTH] pre-composite`: при `main.hand ≈ 0.5537` ждём `noTrans.hand ≈ 0.5537`
+  (было 0.88–0.99). Если по-прежнему 0.9× — добавить `[HANDCOPY]`, различить «не вызвано» и «не тот буфер».
+- Открыто: 2/4 (вода/лава), 5 (листва), 7/8/12 (тени), 9 (луна Sildur's), 10 (volumetric), 11 (контур),
+  13 (Photon), `[GLCHK] err=1280` при загрузке пака.
+
+## 2026-11-10 — приоритет референсов; Kanban совместимости
+
+- **Референсы (указание пользователя, действует всегда):**
+  - `I:\MINECRAFT_MODS\Iris` — самый новый Iris, **эталон поведения**;
+    пакет `common\src\main\java\net\irisshaders\iris`.
+  - `I:\MINECRAFT_MODS\Oculus` — самый новый Oculus, **1.20.1 / Forge 47.1.105**;
+    **первое место за идеями реализации**; пакет `src\main\java\net\irisshaders\iris`.
+    Опирается на новые Forge/NeoForge API — переносить механизм, а не сигнатуры:
+    нужных API в 1.12.2 может не быть.
+  - Baseline 1.16.5 жив: `I:\MINECRAFT_MODS\Oculus_forked_1_12\Oculus-1.16.5`
+    (MC 1.16.5, Forge 36.2.29); пропала только временная копия в
+    `%TEMP%\opencode\iris-upstream`.
+- Создан `docs/kanban.md`: D-01…D-18 (сделано, статически проверено),
+  P-01/P-02 (в работе), B-01…B-10 (бэклог от мелкого к крупному) и прогноз
+  по всем 16 каталогам `I:\MINECRAFT_MODS\Shaders_examples`.
+- Бинарный чекпоинт последнего рабочего джара — `.bak-20261110-1414-checkpoint`
+  (3 076 592 Б, 09.11 21:46).
+- Следующие карточки: B-01/B-02 (парсер директив), B-03
+  (`shadowcomp.csh` не диспатчится — `getShadowCompCompute()` без вызовов),
+  B-04 (`image.*`).
