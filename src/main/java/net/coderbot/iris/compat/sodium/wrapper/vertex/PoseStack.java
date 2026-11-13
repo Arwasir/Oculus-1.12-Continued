@@ -29,6 +29,20 @@ public class PoseStack {
         delegate.translate(x, y, z);
     }
 
+    /**
+     * Resets the top of the stack in place.
+     *
+     * <p>{@link #last()}.{@link Pose#pose()} returns a <b>copy</b> of the entry (it repacks
+     * Relictium's JOML into the vendored one), so calling {@code setIdentity()} or
+     * {@code multiply()} on that copy is silently discarded. Anything that must change the stack
+     * has to go through this class. Added 2026-11-11 for the shadow model-view, which was
+     * measured with a translation column of exactly zero because of that trap.</p>
+     */
+    public void setIdentity() {
+        delegate.peek().getModel().identity();
+        delegate.peek().getNormal().identity();
+    }
+
     public void scale(float x, float y, float z) {
         delegate.scale(x, y, z);
     }

@@ -36,7 +36,7 @@ public class ShadowMatrices {
                 // column 3
                 0f, 0f, (FAR + NEAR) / (NEAR - FAR), -1.0F,
                 // column 4
-                0f, 0f, 2.0F * FAR * NEAR / (NEAR - FAR), 1f
+                0f, 0f, 2.0F * FAR * NEAR / (NEAR - FAR), 0f
         };
     }
 
@@ -49,10 +49,16 @@ public class ShadowMatrices {
             skyAngle = shadowAngle - 0.25f;
         }
 
-        target.last().normal().setIdentity();
-        target.last().pose().setIdentity();
+        // NB 2026-11-11: these must go through PoseStack, not pose(). PoseStack.Pose.pose()
+        // returns a copy, so pose().setIdentity()/pose().multiply() were silently discarded and
+        // the shipped matrix had a translation column of exactly (0,0,0) - verified in-client
+        // from the [SHADOWX] probe (mv3=(0,0,0) while 1.16.5's own expected vector here is
+        // (0.380, 1.026, -100.446)). The shadow map was therefore centred 100 blocks short along
+        // the light axis and never grid-snapped.
+        target.setIdentity();
 
-        target.last().pose().multiply(Matrix4f.createTranslateMatrix(0.0f, 0.0f, -100.0f));
+        // Order matters and is 1.16.5's: translate, then rotate, then the grid snap.
+        target.translate(0.0, 0.0, -100.0);
         target.mulPose(Vector3f.XP.rotationDegrees(90.0F));
         target.mulPose(Vector3f.ZP.rotationDegrees(skyAngle * -360.0f));
         target.mulPose(Vector3f.XP.rotationDegrees(sunPathRotation));
@@ -86,7 +92,9 @@ public class ShadowMatrices {
         offsetY -= halfIntervalSize;
         offsetZ -= halfIntervalSize;
 
-        target.last().pose().multiply(Matrix4f.createTranslateMatrix(offsetX, offsetY, offsetZ));
+        // Same trap as in createBaselineModelViewMatrix: pose() hands back a copy, so this had
+        // to become a PoseStack call or the grid snap was never applied either.
+        target.translate(offsetX, offsetY, offsetZ);
     }
 
     public static void createModelViewMatrix(PoseStack target, float shadowAngle, float shadowIntervalSize,

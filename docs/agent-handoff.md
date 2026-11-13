@@ -1,5 +1,768 @@
 ﻿# Agent handoff
 
+### 2026-11-13 — точка возобновления, читать первым
+
+**Состояние на диске.** Развёрнут `oculus-mc1.12.2-0.1.jar` 3 241 443 Б,
+SHA-256 `4E4E6067…`, бэкап `.bak-20261112-1916`. В нём: на время shadow pass
+сохраняется и выключается `Minecraft.renderChunksMany`, в `restoreGlState()`
+возвращается; для паков без `shadow.culling=true` включён distance-only
+фрустум. Лог 12.11 19:19–19:45 это подтверждает: `[CULL] frustum=…BoxCullingFrustum`,
+`[CHUNKGRAPH] shadow visible=239` при `main visible=3864` (6% ≈ доля радиуса 96 при
+текущем render distance). Визуально пользователем ещё **не подтверждено**.
+
+**Развёрнут фикс Complementary** — `oculus-mc1.12.2-0.1.jar` 3 245 270 Б,
+SHA-256 `204831B8…`, бэкап предыдущего
+`oculus-mc1.12.2-0.1.jar.bak-20261113-1811` (3 241 443 Б, `4E4E6067…`).
+`clean compileJava` и `reobfJar` (checkstyle) — `BUILD SUCCESSFUL`.
+
+**`verified 2026-11-13` для Complementary Unbound r5.2.2** (лог 18:12:58–18:16:58,
+холодный старт): 18:15:26 `Using shaderpack: ComplementaryUnbound_r5.2.2.zip`,
+в ту же секунду ровно одна строка `[OPTION-GATE] ignoring stored value for
+COLORED_LIGHTING: …`, 18:15:28 `Installed shader pipeline:
+DeferredWorldRenderingPipeline`; за сессию 0 × `Failed to compile COMPUTE shader`,
+0 × `Failed to create shader rendering pipeline`, 0 × `error C1503`,
+0 × `voxel_sampler`. `Restored default Sodium shader pipeline` трижды и все —
+штатные (перед установкой пака, при переключении на BSL, при выходе из мира).
+**Reimagined r5.5.1 в этой сессии не включался**, его статус — `unverified`.
+
+Изменён **один** файл:
+`src/main/java/net/coderbot/iris/shaderpack/option/ShaderPackOptions.java` —
+`findUnsupportedFeatureBranchLines`, `declaredOptionName`, `classifyIf`,
+`isUnsupportedFeature`; при отбросе печатается
+`[OPTION-GATE] ignoring stored value for <имя>: …`. `OptionAnnotatedSource`
+откатан в исходное состояние (нового конструктора там нет). Попутно: `clean`
+затирает собранный патченный MC, поэтому полный цикл стоил ~2.5 мин только на
+`decompileSrgJar`/`patchDecompiledJar` (525 патчей) + `compilePatchedMcJava`; для
+одной правки разумнее `compileJava` без `clean`, если `:compileJava` не UP-TO-DATE.
+
+Что проверять в клиенте: `[OPTION-GATE] ignoring stored value for COLORED_LIGHTING`
+ровно один раз на Unbound (у Reimagined 512, у тестового пака ещё и
+`PUDDLE_VOXELIZATION=false`), нет `Failed to compile COMPUTE shader`, нет
+`Failed to create shader rendering pipeline`, нет `Restored default Sodium shader
+pipeline`. Ожидаемо: colored lighting в Complementary **не** появится — `CUSTOM_IMAGES`
+не реализован (backlog B-04), пак должен просто рендериться со своим fallback 0.
+
+#### Почему Complementary показывал ваниль — причина найдена (verified по логу)
+
+Цепочка (все звенья проверены по логу 12.11 и по распакованному паку):
+
+1. `ComplementaryUnbound_r5.2.2.zip` / `ComplementaryReimagined_r5.5.1.zip` объявляют
+   `iris.features.optional = CUSTOM_IMAGES` (`shaders/shaders.properties:126`).
+2. В порте `FeatureFlags` — только `SEPARATE_HARDWARE_SAMPLERS`, `PER_BUFFER_BLENDING`,
+   `COMPUTE_SHADERS`, `ENTITY_TRANSLUCENT`, `UNKNOWN`; `CUSTOM_IMAGES` нет, поэтому
+   `ShaderPack.java:179` отбрасывает флаг и `IRIS_FEATURE_CUSTOM_IMAGES` не определяется.
+3. Из-за этого в `shaders/lib/common.glsl:30`
+   `#if defined IRIS_FEATURE_CUSTOM_IMAGES && SHADOW_QUALITY > -1` идёт в `#else`,
+   и `COLORED_LIGHTING` компилируется в 0. Значит `#if COLORED_LIGHTING > 0` в
+   `lib/uniforms.glsl:122` выбрасывает `uniform usampler3D voxel_sampler;` (строка 123).
+4. Но сохранённое значение пользователя `COLORED_LIGHTING=384`
+   (`G:\…\shaderpacks\ComplementaryUnbound_r5.2.2.zip.txt`) всё равно подавалось
+   в `PropertiesPreprocessor` как макрос (он перебирает опции, а не значения).
+   Поэтому `#if COLORED_LIGHTING == 0` в `shaders.properties:103` было ложным и
+   `program.world0/shadowcomp.enabled=false` не подставлялось.
+5. `shadowcomp.csh` компилировался с `COLORED_LIGHTING=0`, но с телом
+   `texelFetch(voxel_sampler, …)` (`program/shadowcomp.glsl:88`), и падал:
+   `0(1446) : error C1503: undefined variable "voxel_sampler"` (для Reimagined — 0(1522)).
+   Стек: `ShadowCompositeRenderer.createComputes` (`:307|310`) →
+   `ProgramBuilder.beginCompute` (`:73`) → `Iris.createPipeline`.
+   `Failed to create shader rendering pipeline` → `Restored default Sodium shader pipeline`
+   → полностью ванильная картинка. Повторы: 19:23:17, 19:23:34, 19:23:41, 19:23:46,
+   19:24:14, 19:25:27, 19:25:30, 19:33:38, 19:33:44.
+6. `Failed to compile COMPUTE shader for program shadowcomp.csh` — всегда, первый
+   `[PACK-REJECTED]`/fallback тут не при чём; это не отказ пака по фичам, а именно
+   компиляция.
+
+**Что делает фикс.** Для опций, объявленных в ветке, которая заведомо мертва из-за
+неподдерживаемого `IRIS_FEATURE_*`, отбрасывается **сохранённое пользователем
+значение**; сама опция остаётся в `OptionSet`, потому что её имя есть в
+`screen.PERFORMANCE_SETTINGS`, а `OptionMenuElement.create` (`:44`) кидает
+`IllegalArgumentException` на неизвестный элемент и роняет загрузку пака.
+`MutableOptionValues` строится из отфильтрованной карты значений, поэтому
+`COLORED_LIGHTING` остаётся на дефолте 0: `shaders.properties` получает макрос
+`COLORED_LIGHTING 0` (`#if … == 0` истинно → shadowcomp выключен), GLSL видит тот же
+0 из `#else`. Дефолт именно 0, потому что в `lib/common.glsl` определений два —
+мёртвое `:31` (с диапазоном `//[128 … 512]`) и живое `:42`, и оба задают `0`;
+проверено по распакованному r5.2.2. Это сознательное отличие от Iris/Oculus: там `CUSTOM_IMAGES`
+поддерживается (`FeatureFlags.java:14` в современном Oculus), поэтому такой
+ситуации не возникает. Правило намеренно консервативное: `||`, `#elif` и отрицания
+не считаются доказанно мёртвыми — значение не теряется из-за догадки.
+
+#### Порядок действий следующему агенту
+
+Сборка и деплой этого среза **уже сделаны** (см. выше: `204831B8…`, бэкап
+`.bak-20261113-1811`). Unbound проверен в клиенте, осталось Reimagined.
+
+1. Загрузить **Complementary Reimagined r5.5.1** и через `log-probe` проверить те
+   же четыре факта: ровно одна строка
+   `[OPTION-GATE] ignoring stored value for COLORED_LIGHTING: …`, `Installed shader
+   pipeline: DeferredWorldRenderingPipeline`, ноль `Failed to compile COMPUTE
+   shader`, ноль `Failed to create shader rendering pipeline`. У Reimagined
+   сохранено `COLORED_LIGHTING=512`; других гейтуемых имён в его `.zip.txt` нет.
+   Если `[OPTION-GATE]` нет — правило не сработало: проверить, что скан видит
+   `#if defined IRIS_FEATURE_CUSTOM_IMAGES` в `/lib/common.glsl` и что
+   `declaredOptionName` вытащил имя из строки 31.
+2. Только после этого браться за `shadow.culling = reversed` (ниже): оно меняет
+   содержимое теневой карты и спутает атрибуцию, если делать одновременно.
+3. Если правится ещё один файл — `.\gradlew.bat compileJava` (без `clean`), затем
+   `.\gradlew.bat reobfJar` и деплой **только** `build\libs\oculus-mc1.12.2-0.1.jar`
+   с бэкапом `<имя>.bak-yyyyMMdd-HHmm`. Никогда не деплоить `-all` и `-dev`.
+   `clean` нужен только если есть подозрение на устаревший демон; он затирает
+   патченный MC и стоит несколько минут на `decompileSrgJar`/`patchDecompiledJar`.
+
+#### Следующая задача: `shadow.culling = reversed` (parity-разрыв, не сделано)
+
+В логе 21 раз: `Unexpected value for boolean key shadow.culling in shaders.properties:
+got reversed, but expected either true or false` (первый — 19:19:17). Mellow пишет
+`shadow.culling = reversed`, когда включён colored lighting. Современный Oculus это
+поддерживает:
+
+- `ShaderProperties.java:179-189` — отдельный разбор трёх строк:
+  `false → ShadowCullState.DISTANCE`, `true → ADVANCED`, `reversed → REVERSED`.
+- `ShadowCullState.java:3-8` — четыре значения: `DEFAULT, ADVANCED, REVERSED, DISTANCE`.
+- `PackShadowDirectives.java:92,281` — поле и геттер этого типа.
+- `ShadowRenderer.createShadowFrustum` (`:296-343`) — для `REVERSED` строит
+  `ReversedAdvancedShadowCullingFrustum` (`:25-48`: сначала `distanceCuller`,
+  затем «коробка снаружи → видима»), в F3 строка `Reversed Frustum Culling enabled`.
+
+В порте `PackShadowDirectives.cullingState` и `ShadowRenderer.packCullingState` —
+`OptionalBoolean`, значение `reversed` теряется. План: завести enum
+`net.coderbot.iris.shaderpack.ShadowCullState` (или в `shaderpack.properties`),
+перевести разбор и `PackShadowDirectives`/`ShadowRenderer` на него, добавить
+`ReversedAdvancedShadowCullingFrustum` по современному коду. Заодно вернуть
+**advanced culling как DEFAULT**: зависимость карты от поворота камеры давал
+`renderChunksMany`, а не advanced-фрустум, поэтому distance-only fallback —
+временный, не паритет.
+
+#### Третья задача: «глобальная тень не следует за солнцем/луной» (`unverified`)
+
+Скриншоты последней сессии агенту недоступны (в контексте только пометки
+«Attached image/jpeg»), поэтому нужны три факта от пользователя одним сообщением:
+(а) направление тени на земле совпадает с положением солнца в небе;
+(б) тень полосатая/блочная или сплошная; (в) это тень на поверхности или
+затемнение всего кадра.
+
+Что уже измерено и не подозревается (лог 12.11, BSL 19:44):
+`[SHADOWX] hpl=256 res=2048 sun=-40 ang=0.1664→0.1702` (угол растёт со временем),
+`mv3==glMv3`, `pj==glPj`; `[SHADOWMAP] occluded=3196120/4194304 (76.2%)
+min=0.3951 max=0.5306 above06=0 below04=15689 glErr=0`.
+DEAD: пустая карта, неверный диапазон глубины, расхождение uniform-матрицы с
+матрицей растеризации, зависимость содержимого карты от поворота камеры (после
+`renderChunksMany`). Остаются выборка/фильтр пака и история кадров; новый зонд
+ставить только после ответа на (а)–(в), иначе это гадание.
+
+#### Что не делать
+
+- Не править zip-паки; пользователь меняет только настройки в игре.
+- Не читать `latest.log` напрямую — только `log-probe`.
+- Не деплоить `-all`/`-dev`; не выбирать jar по маске.
+- Не воскрешать DEAD-гипотезы без нового доказательства.
+- В рабочем дереве ещё висят TEMPORARY-зонды: `[SHADOWX]`, `[SHADOWMAP]`,
+  `[PREVMAT]`, `[HAND-PRE]`, `[HAND]`, `[HANDFINAL]`, `[DEPTH]`,
+  `[SHADOW-ENTITY-CTX]`, `[TERRAIN FB]`, `[READBACK]`, `[GLCHK]`, `[CULL]`,
+  `[CHUNKGRAPH]`, `[SKYPATH]`, `[SUNPATH]`, `[SUN]` — уборка отдельным проходом,
+  не вместе с фиксом.
+
+
+### 2026-11-12 14:18 — задеплоен срез: SOE-цикл разорван, BIOME_*/CAT_* в выражениях
+
+Развёрнут `oculus-mc1.12.2-0.1.jar` 3 239 484 Б, SHA-256 `6B56DEE1…`, бэкап
+`.bak-20261112-1418`; `clean compileJava` + `reobfJar` (checkstyle) зелёные.
+Ниже — `compiled only` + deployed; в клиенте `unverified`.
+
+Что в этом jar сверх прошлого деплоя (`C772208C…`, 3 239 488 Б):
+- **`IrisLogging`**: набор перегрузок как в современном Oculus; `warn(Object...)` удалён.
+  Раньше каждый параметризованный WARN печатал `[Ljava.lang.Object;@hash` — из-за этого
+  сообщения об отказе пака в логе выглядели отсутствующими.
+- **Отложенный экран ошибки**: `Iris` больше не вызывает `Minecraft.displayGuiScreen`
+  синхронно из catch по `UnsupportedFeaturesException`, а ставит задачу через
+  `Minecraft.addScheduledTask`. Это разрывает цикл `onGuiClosed -> applyChanges ->
+  setShadersEnabledAndApply(true) -> reload`, дававший 144 итерации и `StackOverflowError`
+  в `isValidShaderpack`.
+- **`PropertiesPreprocessor.preprocessExpression`**: значение `variable.*` / `uniform.*`
+  из `shaders.properties` раскрывается макросами окружения перед парсингом выражения.
+  Файл в целом по-прежнему идёт через `#warning IRIS_PASSTHROUGH`.
+
+Проверить следующим запуском (холодный вход -> смена пака на `RenderPearl v2.8.0-beta.4.zip`
+-> затем BSL / Aurora / Mellow / Pastel):
+1. Нет `StackOverflowError` и нет рекурсивного reload; при паке с неподдерживаемой фичей
+   экран ошибки показывается один раз, пак остаётся выключенным, ZIP закрыт.
+2. В логе есть `[PACK-REJECTED]` с настоящим именем пака и списком фич (если пак отвергнут),
+   а не `[Ljava.lang.Object;@`.
+3. Пропали 10 прежних `Failed to resolve uniform`: `BIOME_PALE_GARDEN`, `BIOME_SWAMP`,
+   `BIOME_SWAMP_HILLS`, `CAT_SWAMP`, `CAT_DESERT`, `CAT_MESA`, `CAT_JUNGLE`, `CAT_ICY`,
+   `CAT_EXTREME_HILLS`, `CAT_TAIGA`. Если остались — временно инструментировать
+   `preprocessExpression` одним глобальным троттлированным тегом с пост-раскрытым текстом.
+4. `darknessFactor`: повторные регистрации — поведение современного Oculus
+   (`CustomUniforms.assignTo` + `ProgramUniforms.Builder.location`), не регрессия.
+
+Откат: `.bak-20261112-1418` (предыдущий деплой 3 239 488 Б).
+
+### Открытый дефект: розовая/пурпурная полоса от солнца (все паки)
+
+Недиагностирован, код не менялся. Уже исключено: `debugTerrainView=off` в
+`oculus.properties`, один `[SKYPATH]`-миксин, `IrisLogging`. В современном Oculus
+`sunPathRotation` применяется внутри ванильного sky-преобразования
+(`MixinLevelRenderer`, `Axis.ZP`), и ничего в sky-пути не рисует `GL_LINES`.
+Перед любой правкой нужно от пользователя: (а) полоса поворачивается вместе с солнцем при
+повороте камеры; (б) она в небе или на земле; (в) видна ли она с выключенными шейдерами.
+
+### 2026-11-12 12:41 — задеплоен срез: ZIP-отказ, uniform-совместимость, shadowcomp
+
+Развёрнут `oculus-mc1.12.2-0.1.jar` 3 236 781 Б, SHA-256 `F4C23BC7…`, бэкап
+`.bak-20261112-1241`; `clean compileJava` + `reobfJar` (checkstyle) зелёные.
+Всё ниже — `compiled only` + deployed, в клиенте `unverified`.
+
+Что в этом jar сверх прошлого деплоя (3 224 042 Б):
+- **XP-orb**: подготовка диспетчеров в `MixinLevelRenderer.iris$renderTerrainShadows`
+  (`TileEntityRendererDispatcher.prepare` + `renderManager.cacheActiveRenderInfo`);
+  TEMPORARY `[SHADOW-ENTITY-CTX]` (одно глобальное окно 5 с) всё ещё в коде.
+- **ZIP-отказ**: `ShaderPack` бросает `UnsupportedFeaturesException` вместо рекурсивного
+  `setShadersEnabledAndApply(false)`; `Iris` ловит после раскрутки, выключает и сохраняет
+  конфиг, показывает `FeatureMissingErrorScreen`, закрывает ZIP; ранние пути отказа тоже
+  закрывают ZIP.
+- **`framemod8`**: хардкод-юниформ и оба шима в `ProgramUniforms` удалены.
+- **`darknessFactor`**: константа `0.0F` в `generalCommonUniforms` + вход движка выражений.
+- **`BiomeUniforms`**: `biome`, `biome_category`, `biome_precipitation`, `rainfall`,
+  `temperature` (PER_TICK), Forge `BiomeDictionary` / `Biome.getIdForBiome`.
+- **`shadowcomp`**: `ShadowCompositeRenderer` (новый), `ProgramDirectives.hasUnknownDrawBuffers()`
+  с дефолтом `{0,1}`, вызов в `ShadowRenderer.renderShadows()` после restore и до
+  `setRenderBuffers`, `destroy()` до `shadowRenderTargets.destroy()`.
+
+Проверить следующим запуском (холодный вход в мир → перезаход → F3+T reload → смена пака):
+1. XP-orb не падает; `[SHADOW-ENTITY-CTX]` показывает `options=null` до подготовки и непустые
+   поля после (если `options` уже непустой — гипотеза жизненного цикла опровергнута).
+2. В логе нет `Failed to resolve uniform` для `biome*`, `darknessFactor`, `framemod8`
+   (было 107 = 93 + 3 + 11).
+3. Пак с неподдерживаемой фичей: экран ошибки, ZIP закрыт, пак выключен в конфиге, нет
+   рекурсивного reload и краша.
+4. Complementary: shadowcomp-программы компилируются и диспатчатся (в логе не должно быть
+   ошибок компиляции `shadowcomp`); Sildur's: тени без регрессии; после кадра не остаётся
+   shadow-вьюпорт.
+
+Откат: `.bak-20261112-1241` (предыдущий деплой 3 224 042 Б).
+
+
+## 2026-11-12 — приоритетный план: вылет и совместимость шейдерпаков на 1.12.2
+
+**Начать отсюда.** Этот раздел уточняет и заменяет спорные рекомендации из
+`docs/plan-2026-11-11-shadow-handoff.md` и старый порядок задач в `docs/kanban.md`.
+Старые документы остаются историей, а не разрешением повторять их предположения.
+Номера строк ниже — ориентиры на момент аудита; искать прежде всего имя метода.
+В этом срезе изменена документация, Java-код и развёрнутый jar не менялись.
+
+### 1. Цель и критерий результата
+
+Цель — перенести контракт шейдерного рендера Iris/Oculus на Forge 1.12.2:
+те же входные данные, пространства координат, стадии, ресурсы и зависимости,
+но через фактические API 1.12.2 и Relictium. Не подгонять вывод под Complementary.
+
+Наблюдение пользователя: Complementary близок к корректному; большинство других
+паков имеют многочисленные дефекты. Это не доказывает, что общий код корректен:
+разные паки используют разные атрибуты, формулы, samplers, форматы и стадии.
+Проверять каждый контракт на контроле Complementary и минимум одном отличающемся
+паке. Не считать отсутствие ошибки компиляции доказательством воспроизведения эффекта.
+
+Статусы: `implemented`, `partially implemented`, `parsed only`, `compiled only`,
+`unverified`, `verified <дата>`, `DEAD <опровергнутое утверждение>`.
+Статус относится к узкому факту: например, восстановленный перенос матрицы —
+`verified 2026-11-11`, полная корректность теней — `unverified`.
+
+### 2. Последний вылет: что найдено, чего ещё не измеряли
+
+**verified 2026-11-12, crash-report и log-probe:**
+
+- Последний найденный запуск: 00:08:56–00:09:25, 12 ноября.
+- Пак: `Sildur's Vibrant Shaders v1.541 Extreme.zip`, загрузка 00:09:06.
+- Отчёт: `G:\Minecraft\game\home\Forge 1.12.2\crash-reports\crash-2026-11-12_00.09.25-client.txt`.
+- `ReportedException: Rendering entity in world`, причина `NullPointerException`.
+- Корневой кадр: `RenderXPOrb.func_76986_a(SourceFile:60)`.
+- Цепочка: `RenderManager.renderEntityStatic` ->
+  `RenderGlobalLevelRenderer.renderEntity:93` -> `ShadowRenderer.renderEntities:494`
+  -> `ShadowRenderer.renderShadows:735` -> `DeferredWorldRenderingPipeline.renderShadows:1685`.
+- Объект: `minecraft:xp_orb`, ID 1498, `(3004.90, 74.00, -801.02)`.
+- Предыдущий отчёт `00.08.48` содержит тот же сбой и позицию, ID 1441.
+- Источник: последний report `:14,46-73`; `latest.log:4792-4814,4970`.
+  Это Java-вылет, не старый parser crash 16:00 и не подтверждённое падение драйвера.
+  Старый `launcher.log` и найденные `hs_err` не привязаны к этому запуску.
+
+**verified 2026-11-12, статическое объяснение из mc-source:**
+
+`RenderXPOrb.doRender` читает `this.renderManager.options.thirdPersonView`.
+`RenderManager.options` заполняется в
+`cacheActiveRenderInfo(World, FontRenderer, Entity, Entity, GameSettings, float)`.
+Ваниль вызывает его из `RenderGlobal.renderEntities:589`, а не из `setupTerrain`.
+В том же месте перед ним вызывается `TileEntityRendererDispatcher.instance.prepare`.
+
+**verified 2026-11-12, текущий порт:**
+
+`MixinLevelRenderer.iris$renderTerrainShadows:158-229` запускает тени перед
+`RenderGlobal.setupTerrain`. Обновляются лишь `staticPlayerX/Y/Z` и render origin.
+В исходниках порта не найден вызов `cacheActiveRenderInfo`. Поздний ванильный
+`renderEntities` ещё не успел подготовить диспетчеры перед первым shadow draw.
+
+**unverified, точное runtime-состояние:** `RenderManager.options == null` во время
+первого рисования сферы. Это основной кандидат, согласованный с жизненным циклом
+и стеком; отчёт значение поля не содержит. MCP line 58 и runtime `SourceFile:60`
+нельзя объявлять одной строкой без сопоставления bytecode. SRG-имена метода/поля
+ещё не найдены в mappings — не выводить их по шаблону.
+
+**Следующее действие агента — только этот срез:**
+
+1. До первого shadow entity draw проверить реальный RenderManager: `options`,
+   `world`, render-view entity, playerViewX/Y и факт подготовки текущего кадра.
+   Один TEMPORARY `[SHADOW-ENTITY-CTX]`, с общим ограничителем; само чтение не
+   должно разыменовать null. Не использовать `renderViewEntity.rotationPitch`
+   как объяснение XPOrb: ванильный RenderXPOrb этого не читает.
+2. Если `options` уже non-null в воспроизведённом падающем вызове, гипотеза
+   именно null options опровергнута; смотреть runtime bytecode/трансформации,
+   а не добавлять вслепую защиту.
+3. При подтверждении подготовить полный контекст перед тенями по ванильной схеме,
+   а не только присвоить `options` и не пропускать сферы опыта.
+   Подтверждённые вызовы в `RenderGlobal.renderEntities:588-603`:
+
+   ```java
+   TileEntityRendererDispatcher.instance.prepare(world, mc.getTextureManager(),
+       mc.fontRenderer, mc.getRenderViewEntity(), mc.objectMouseOver, partialTicks);
+   renderManager.cacheActiveRenderInfo(world, mc.fontRenderer,
+       mc.getRenderViewEntity(), mc.pointedEntity, mc.gameSettings, partialTicks);
+   // Затем интерполированный draw origin для entity и tile-entity renderer.
+   ```
+
+   Это проверенные аргументы-ориентиры, не патч: место вставки, ownership и
+   сохранение/восстановление состояния нужно проверить в живом mixin.
+   Не переносить туда `RenderGlobal.renderEntities` целиком: это повторный render.
+4. Проверить billboard orientation (XPOrb/частицы), свет, partialTicks, сон,
+   third-person и позиции tile entities. Решить отдельно, какие поля должны
+   описывать камеру игрока, какие — световую камеру; не крутить все по одному правилу.
+5. Восстанавливать временное GL/dispatcher-состояние через `finally`, где оно
+   действительно временное. Не перехватывать NPE для продолжения повреждённого кадра.
+6. `clean compileJava`, `reobfJar`, backup, deploy, затем холодный запуск мира
+   со сферой в зоне теней. Дополнительно: повторный вход в мир, reload пака,
+   переключение пака, первое/третье лицо. После игры — log-probe.
+
+Приёмка: сферы действительно рисуются без NPE, обычный entity pass не изменён,
+tile-entity контекст актуален; Complementary и Sildur's проходят эти сценарии.
+Устранение вылета само по себе не доказывает устранение тёмных блоков.
+
+### 3. Зафиксированный артефакт и состояние дерева
+
+Рабочий каталог: `I:\MINECRAFT_MODS\Oculus-1.12_` (именно с `_`).
+HEAD: `924f078c7`, checkpoint 2026-11-10. Много намеренных незакоммиченных изменений.
+Не делать reset/clean рабочего дерева и не восстанавливать старые файлы целиком.
+
+Деплой: `oculus-mc1.12.2-0.1.jar`, 3 223 346 байт, 11.11 23:41:43,
+backup `.bak-20261111-2341`. SHA256 сборочного и развёрнутого jar совпал:
+`825036655A1B2A643436ED99C774DEE698AF65D0F3343DF9732FF687E069888C`.
+Этот же артефакт падает на XPOrb; сборка без ошибок не делает его безопасным в клиенте.
+Последние срезы использовали incremental compile; следующая поставка обязательно
+через `clean compileJava`, как требует AGENTS.md.
+
+Ранее подтверждено:
+
+- `PoseStack.Pose.pose()` возвращает копию. Из-за мутаций копии терялись
+  `translate(0,0,-100)` и grid snap; исправлены stack-level translate/setIdentity.
+- Offline `ShadowMatrices$Tests` сообщил четыре passed; это четыре тестовых случая,
+  не доказательство всех пространств координат. Проверять текст результата:
+  старый main тестов печатает failed, но не обязан возвращать ненулевой exit code.
+- В 65 SHADOWX samples перенос стал ненулевым, z около -100, выбранные компоненты
+  CPU-матрицы и GL stack совпали. В последнем падающем запуске это также видно.
+- `createPerspectiveMatrix` m33=1 заменён на 0; legacy perspective path проверен
+  offline, его визуальное поведение на паке с shadowFov остаётся `unverified`.
+- Expression engine запускает разрешение custom uniforms; его upload/lifecycle
+  для всех программ/compute/Sodium после optimise ещё не доказан целиком.
+
+### 4. Исправления старого плана: не передавать следующему агенту ложные основания
+
+1. **SHADOWX не снимает все вопросы о матрицах.** Он проектирует синтетический
+   camera-relative `(0,0,0)`, а не живую вершину блока. `uvCam~0.5` сам по себе
+   не доказывает правильный origin геометрии. `mv3==glMv3` — сравнение трёх чисел,
+   не GL-readback uniforms конкретной программы. Нужны реальные vertices/offsets,
+   P/MV/inverses, projection capture time, distortion и depth. Поэтому прежние
+   широкие DEAD про «любые ошибки matrix/anchoring» сужены явно; подтверждённый
+   PoseStack-copy дефект и его исправление не пересматриваются.
+2. **Тёмные одинаковые блоки — симптом, не диагноз acne.** Проверить normal,
+   vertex color, AO, lightmap, material ID, атлас/PBR, теневой коэффициент и postprocess.
+   Не начинать с постоянного polygon offset или повышения resolution.
+3. **hpl не равен глубине фрустума.** ShadowDistance задаёт XY half-plane;
+   near/far задают Z. `hpl=110` при far=256 не доказывает ошибку bias.
+   Shadow directives бывают GLSL const, а не только строки shaders.properties:
+   отсутствие shadowDistance в properties не означает потерянную настройку.
+4. **Старый depth-зонд неверен как предписание.** Ступни/камера не обязаны лежать
+   на видимой поверхности; реальный shader меняет XY и Z, вводит bias, waves,
+   иногда pixelation. `P*S` без этих операций нельзя напрямую сравнивать с texel.
+   `glGetTexImage` читает уровень текстуры, не прямоугольник 1x1; выделение буфера
+   на один texel для полного уровня недопустимо. Выбирать проверенный LWJGL2 путь
+   безопасного полного readback или depth-FBO + readPixels региона, сохраняя state.
+5. **Raw depth и comparison sampler — разные контракты.** Неверный compare mode
+   для sampler2DShadow не гарантирует «жёсткие, но корректные тени»; результаты
+   невалидны. Сверять тип sampler и эффективные sampler-object/texture settings.
+   Совпадение фильтров с декларациями ещё не снимает transform/depth/binding вопросы.
+6. **darknessFactor не относится к BiomeUniforms.** Из прежних 107 предупреждений:
+   93 biome/weather, 3 darknessFactor, 11 framemod8. Точное число разных паков
+   не выводить из числа строк «Starting resolving»; были повторные загрузки.
+7. **Не чинить неисполняемый mixin как причину картинки.** `MixinModelViewBobbing`
+   ранее документирован незарегистрированным (evidence-log, запись около :458).
+   Copy-trap в нём не доказывает runtime-дефект. Сначала конфиг, target и факт apply.
+8. **shadowcomp не равен shadow.csh.** В прочитанном modern Oculus
+   `ShadowRenderer.renderShadows:567` вызывает shadow-composite после геометрии.
+   Kanban B-03 «поставить рядом с pre-shadow compute» не использовать.
+9. **setup/begin/end не исключать только из-за отсутствия в 1.16.5.** Для паритета
+   современных паков исследовать их lifecycle в modern Iris/Oculus. Отсутствующая
+   интеграция DH/Voxy и отсутствующая GL-стадия — разные категории ограничений.
+10. **HIGHER_SHADOWCOLOR не переводить как shadowcolor16f.** Проверить точный
+    смысл флага по современному источнику, число color targets и limits драйвера;
+    не смешивать количество буферов с точностью формата.
+11. **Поиск API 1.12.2:** действуют `Biome`/`BiomeProvider`, не старые
+    `BiomeGenBase`/`WorldChunkManager`. Числовые biome ID между версиями не равны.
+12. Строка старого плана о «clean Stopping в 23:51» была сильнее полученного
+    отчёта: тот сообщал, что файл ещё дописывается. Не распространять это на
+    последующие запуски; теперь есть два доказанных crash-report.
+
+### 5. Откуда брать знания — разделять поведение, реализацию и API
+
+| Вопрос | Источник и делегирование | Что записать |
+| --- | --- | --- |
+| Что уже проверено/опровергнуто? | `port-docs`: evidence-log + handoff; kanban/parity matrix как индекс | Дату, узкую область вывода, старые противоречия |
+| Каков контракт эффекта современного пака? | `iris-ref`: локальные `Iris` и `Oculus` 1.20+ | Реальное поведение и использованный commit/tree; не называть checkout последним релизом без проверки |
+| Как реализован механизм на Forge? | `iris-ref`: `I:\MINECRAFT_MODS\Oculus` | Порядок стадий, ownership, callbacks, resources, reset/reload; не копировать newer API |
+| Что унаследовано от baseline? | `iris-ref`: `Oculus_forked_1_12\Oculus-1.16.5` | Отличия от modern, а не запрет на новые функции |
+| Как именно рисует terrain 1.12? | `iris-ref`: `Relictium`; при необходимости Sodium/Embeddium как сравнительный источник | Vertex ABI, camera-relative offsets, buffer ownership, применённые hooks |
+| Какие методы/поля/сигнатуры реально есть? | `mc-source`: локальный MCP/Forge 1.12.2 | Member + visibility + параметры; SRG только из mappings |
+| Что реально исполнилось? | `log-probe`: latest/debug/crash, launcher при проверенной дате | Run identity, pack/options, fatal root, scoped probes |
+| Что реально компилировал GPU? | `iris-ref`: per-pack patched_shaders + исходный архив пака | Финальный source после всех transformations, hash/options/mtime/provenance |
+
+Пути:
+
+- Port: `I:\MINECRAFT_MODS\Oculus-1.12_`.
+- Modern Oculus: `I:\MINECRAFT_MODS\Oculus\src\main\java\net\irisshaders\iris`.
+- Modern Iris: `I:\MINECRAFT_MODS\Iris` (source root найти, не предполагать одинаковый).
+- Baseline: `I:\MINECRAFT_MODS\Oculus_forked_1_12\Oculus-1.16.5` существует;
+  временный `%TEMP%\opencode\iris-upstream` мог исчезнуть.
+- MCP: `I:\MINECRAFT_MODS\Relictium\build\rfg\minecraft-src\java\net\minecraft\`.
+- Packs: `I:\MINECRAFT_MODS\Shaders_examples`; конкретный архив в игровом shaderpacks
+  может отличаться — имя каталога не заменяет hash/version/options.
+- Patched GLSL: `G:\Minecraft\game\home\Forge 1.12.2\patched_shaders\`.
+- Logs/crashes: `G:\Minecraft\game\home\Forge 1.12.2\logs\` и `crash-reports\`.
+
+Для неизвестного GL-контракта сначала локальная реализация/LWJGL2, затем
+официальная Khronos specification/reference. Переписка и комментарий «PERMANENT»
+описывают историю, но не заменяют измерение; не отменять их без новой проверки.
+
+### 6. Карта адаптации 1.20+ -> 1.12.2
+
+| Современный механизм | Реальность 1.12.2 | Типичный дефект при механическом переносе |
+| --- | --- | --- |
+| RenderSystem/PoseStack/camera dispatcher | GL compatibility stack, EntityRenderer/RenderGlobal, ранняя подготовка диспетчеров | XPOrb NPE, прошлый camera context, матрица другого прохода |
+| JOML mutable view | Несколько wrappers/repack/vendored JOML; pose() может копировать | Потерянные translate/reset/normal updates |
+| DSA state assumptions | В этом порте DSA fallback bind-then-operate, оставляет объект bound | Tracked/raw FBO и texture divergence, запись не в тот attachment |
+| Modern sampler slots | 1.12 atlas=0, lightmap=1, не 2 | Неверная lightmap, тёмные блоки, wrong texture class |
+| Modern vertex format | Relictium ABI, strides/offsets, packed normals/lightmap/material attrs | Per-block darkening, полосы, неверные IDs/alpha/normal |
+| Depth attachment как sampleable texture | Main framebuffer depth — renderbuffer; port owns textures/copies | Пустой/старый depthtex, hand/water/fog artifacts |
+| Порядок hand/translucent | 1.12 рука позднее translucent; нужны осмысленные copies | Полупрозрачная/чёрная рука, fog поверх held item |
+| Modern registries/biome data/effects | Forge Biome registry, BiomeProvider, часть эффектов отсутствует | Неверные biome comparisons, сломанные expressions |
+| Modern stages/images/SSBO | GL backend может поддержать, но нужны Java8/LWJGL2 и lifecycle | Parsed-only graph, нули/stale voxel buffers |
+
+Не отвергать compute/images только потому, что vanilla запрашивает GL 2.1:
+на этом клиенте возможен compatibility context 4.6. Проверять реальные capabilities,
+limits, функции LWJGL2 и полноту реализации. Не рекламировать флаг на основании
+одного extension string. Константы/overloads уточнять, не переносить unit/enum наугад.
+
+### 7. Приоритет R-1: разложить «случайно тёмные одинаковые блоки» по слагаемым
+
+Связь с историей: parity `D8` (это НЕ kanban `D-08` viewport scale), S-1/S-2 старого плана.
+Статус причины: `unverified`. Не списывать массовые артефакты на качество 1024.
+
+**Воспроизводимая сцена:** плоская площадка одинакового материала и ориентации,
+вертикальная стенка и один столб для предсказуемой тени. Отдельно снег/полублоки.
+Одинаковый resource pack, время 4000, погода, render distance, FOV и profile.
+Зафиксировать две соседние поверхности: светлую и необоснованно тёмную.
+
+**Диагностическое разделение, не набор исправлений:**
+
+1. Выбрать финальный active program/пак и подтвердить, что debug output действительно
+   попал в живой main. Старый normals probe ищет `gl_FragData[0] = color`, тогда как
+   Sildur's сохраняет `cAlbedo`: отсутствие/неверный anchor уже встречались.
+2. В воспроизводимой локальной debug-копии по одному наблюдать:
+   raw albedo; vertex color/alpha; unpacked normal и длину; lightmap UV/value;
+   AO; direct-light dot product; shadow factor; результат до/после composite.
+   Для production GLSL никаких постоянных подмен: debug output временный,
+   с доказательством активной программы и restore после теста.
+3. Если пятнистость есть до применения shadow factor, первыми исследуются
+   vertex writer -> VAO -> transformed shader, normal/TBN, color/AO/lightmap/material.
+   Если её нет до shadow factor и она появляется после — исследуется shadow path.
+   Если гбуфер чист, а final пятнистый — искать deferred/composite/temporal inputs.
+4. Нейтрализация shadow term — только контролируемое диагностическое сравнение,
+   без смены compile branch, layout или остальных настроек. Исчезновение дефекта
+   локализует ветвь, но не доказывает конкретно bias. Не оставлять такой bypass.
+5. Для одинаковых верхних граней normals должны быть согласованы; color/lightmap/AO
+   должны отличаться лишь в объяснимых местах. Проверить signed/unsigned/normalized
+   атрибуты, stride, offsets, lightmap scale, winding, indices и разные chunk layers.
+6. `oldLighting`/`separateAo` проследить от properties до живого writer: парсер
+   сам по себе не исключает двойное затенение (AO уже в RGB плюс AO в shader).
+   Проверить реально применённые sodium mixins, а не только наличие класса.
+7. Контроль: тот же контракт на Complementary и Sildur's; дополнительный BSL/Mellow.
+   Не сравнивать «одинаковую яркость» разных художественных паков, сравнивать
+   правильные входы и отсутствие случайных различий одинаковых поверхностей.
+
+Приёмка R-1: локализован первый этап появления дефекта, названы измеренный
+неверный вход/операция и потребитель. Изменение имеет проверку, которая не просто
+осветляет всё изображение. Тёмная сторона/реальная тень и AO должны сохраниться.
+
+### 8. Приоритет R-2: единый контракт матриц и теневых выборок, не только SHADOWX
+
+Проверить по каждому пути: Sodium solid/cutout/translucent/shadow; vanilla entities,
+tile entities, hand, particles; полноэкранная reconstruction.
+
+- Указать координаты на каждой границе: block-local -> chunk offset ->
+  world/eye-relative -> view -> clip -> distorted shadow coordinate -> texture UV/depth.
+- Проверить точку отсчёта Y: `CameraUniforms.getUnshiftedCameraPosition` добавляет
+  eyeHeight, а terrain/entity origin получают интерполированную позицию сущности.
+  Это статическое различие, не доказанный баг: view matrix может компенсировать
+  его. Проверить один известный world point end-to-end, не добавлять eyeHeight дважды.
+- Проверить `gbufferModelView/Projection` capture на HEAD и перед setupTerrain,
+  момент `customUniforms.update`, PER_FRAME cache и previous matrices. Наличие
+  previous uniforms уже установлено; повторное предположение «их нет» не нужно.
+- Проверить активный program при upload, фактические 16 значений всех matrices,
+  `P*P_inverse`/`MV*MV_inverse`, finite values, текущий render phase и frame ID.
+  Выборочное чтение translation column не заменяет эти проверки.
+- `IrisChunkProgram.setup:89-103` сейчас выбирает gbufferModelView для
+  `iris_ModelViewMatrix`/`iris_NormalMatrix` без SHADOW ветки. А combined MVP
+  на shadow пути получается отдельно из Pshadow*S. Это риск для потребителей
+  explicit modelview/normal, не основание менять всё вслепую.
+- Ограничивающее доказательство: сохранённый Sildur's
+  `103_shadow_sodium.vsh:32-39` использует combined MVP, делает XY distortion и
+  `position.z /= 6.0`; `iris_ModelViewMatrix` в нём не используется. Следовательно,
+  изменение этого неиспользуемого uniform не исправит shadow position этого дампа.
+- Complementary `107_shadow_sodium.vsh:428-445`: inverse shadow reconstruction,
+  waves, forward shadow transform, XY distortion, Z *= 0.2. Поэтому аналитический
+  CPU depth без GLSL distortion/Z-scale для этих паков — неправильный прибор.
+  Дампы прочитаны по per-pack provenance, свежесть для последнего запуска ещё
+  требуется подтвердить. Изучить также принимающий shadow sample fragment shader.
+- `IrisChunkProgramOverrides:77-85` имеет PERMANENT `GBUFFER_SOLID` exact-string
+  FORKCLIP. Он исправлял измеренный total clip. Не удалять и не распространять
+  на shadow/translucent автоматически. Зафиксировать где замена срабатывает,
+  не теряет ли displacement; универсализацию делать отдельно с regression control.
+
+**Самплеры:** связать uniform name/type -> unit -> texture ID -> attachment ->
+effective min/mag/wrap/compare -> образец shader. Проверить `shadowtex0/1`, raw/HW
+aliases, depth-copy до translucent, DEPTH внутренний формат/реальную точность,
+политику compare для sampler2D и sampler2DShadow, sampler objects, если применяются.
+Unit 4 в setup — временный unit конфигурации, не доказательство unit выборки shader.
+
+**Только после локализации на shadow path:** сравнить depth на известной видимой
+поверхности и правильном distorted UV, включая pack bias и depth scaling.
+Если есть настоящий blocker ближе к свету, меньший depth законен. Не принимать
+разницу depths за acne без геометрической проверки. Не назначать polygon offset,
+depth range или near/far произвольно ради исчезновения рисунка.
+
+Приёмка R-2: один и тот же world point даёт согласованные coordinate chains в
+shadow writer и receiver; тени столба привязаны к миру при ходьбе/повороте/смене
+времени, нет новых утечек света. Отдельно проверить отсутствие кастеров за камерой,
+visibility/frustum/culling и entity shadows, если артефакт зависит от угла взгляда.
+
+### 9. Приоритет R-3: Photon, render-target graph и GL-state ownership
+
+Симптом: несколько уменьшенных/повторённых видов сцены. Причина `unverified`;
+не объявлять заранее только размером texture, wrap mode или отсутствием теней.
+
+1. Выписать разрешённые после options/preprocessor `size.buffer.*`, `scale.*`,
+   enabled passes, DRAWBUFFERS/RENDERTARGETS и flips. Повторные строки в исходном
+   properties могут находиться под `#if`: не трактовать как все активные сразу.
+2. Для каждого активного pass: входной texture ID/размер/mip; выходной attachment,
+   framebuffer, viewport/scissor; draw buffers, program; read/write side ping-pong;
+   clear/mipmap/barrier, порядок исполнения. Найти первый pass с неверным изображением.
+3. Проверить absolute и relative dimensions, reload и resize окна. Различать
+   число colortex и лимит draw buffers: множество targets не означает множество
+   одновременных MRT attachments. Checked FBO completeness не доказывает правильную
+   семантику attachment/viewport.
+4. В bind-then-operate fallback сопоставить tracked/raw GL state до и после
+   texture/FBO creation, resize, copy, mipmap. Проверка должна сама сохранять state.
+   Существование DSA-like метода не означает, что он не меняет binding.
+5. Не лечить forced clamp, удалением composite или понижением profile. Если
+   повреждён промежуточный packed atlas, layout может быть намеренным; проверять
+   consumer, а не считать любой tile arrangement ошибкой.
+
+Приёмка: корректен граф и вывод после resize, reload и обратного переключения
+с Complementary; конечный кадр не содержит повторённых видов; нет feedback reads
+из attachment, который одновременно перезаписывается без разрешённого механизма.
+
+### 10. Приоритет R-4: униформы, expression engine и данные мира
+
+**framemod8:** подтверждён конфликт legacy builtin int с pack-defined custom
+uniform. Сверить modern Oculus `SystemTimeUniforms`, `CustomUniforms.assignTo`,
+`ProgramUniforms` и убрать именно конфликт вместе с type-promotion shims, если
+они действительно больше не нужны. Принять int/float объявления по контракту
+пака. Проверка: значение меняется по кадрам, нужный program получает upload;
+отсутствие warning само по себе недостаточно.
+
+**BiomeUniforms:** переносить semantics, а не современные registry IDs.
+Подтверждённые MCP 1.12 API: `net.minecraft.world.biome.Biome`, `BiomeProvider`,
+`World.getBiome(BlockPos)`, `Biome.getIdForBiome(Biome)`,
+`Biome.getTemperature(BlockPos)`, `getRainfall()`. Что именно возвращать в shader,
+включая категории/precipitation/modded biomes, определить по modern reference.
+Реестровый ID 1.12 не равен условному modern ID пака. `BIOME_*` может приходить
+из macros/preprocessor: проследить источник констант, не изобретать IDs/сентинелы.
+Отсутствующий биом не подменять случайным существующим.
+
+**darknessFactor/darknessLightFactor:** отдельная ветвь `CommonUniforms`, а не biome.
+В 1.12 нет современного эффекта darkness: выбрать и документировать соответствие
+по доступным эффектам/отсутствию эффекта; не добавлять произвольную заглушку ради
+подавления warning. Осмысленный neutral value возможен только при установленной
+семантике отсутствующего эффекта и проверке потребителей.
+
+**Полный lifecycle custom uniforms:** parse -> resolve -> dependencies -> assign
+before program build -> map holder to pass -> frame update -> push after use ->
+optimise -> destroy/reload. Отдельно проверить программы Sodium, созданные после
+optimise: custom uniform, используемый только terrain, не должен исчезать.
+Факт, что Oculus вызывает optimise в похожем месте, не доказывает одинаковую
+временную последовательность объектов в нашем порте.
+
+Приёмка: важные expressions разрешаются и дают проверенные значения в активной
+программе; Mellow day/night, E-LITE time/light mix, biome/weather переходы,
+terrain-only custom uniform и reload проверены, без дублирования legacy inputs.
+
+### 11. Приоритет R-5: современные возможности — перенос графа, не только парсера
+
+Связь с kanban:
+
+| Карточка | Установленный разрыв / статус | Что агент обязан перенести и проверить |
+| --- | --- | --- |
+| B-01/B-02 | Robustness directive parser, `unverified` текущий результат | Valid/invalid fixtures, spaces, empty tokens, bounds; не считать главным лечением визуальных дефектов |
+| B-03 | shadowcomp источники `parsed only`, потребитель не найден | Modern ShadowCompositeRenderer lifecycle после shadow geometry, graphics+compute passes, ordering, flips, mipmaps, barriers, destruction; не подмена pre-shadow shadow.csh |
+| B-04 | image.* parser/creation gap, `partially implemented` image infrastructure | Точная грамматика modern reference, formats/sizes/type, creation/upload/clear, ownership, binding, resize/destroy, error path |
+| B-05 | RawData paths не соединены, `partially implemented` texture support | 1D/2D/3D formats, byte counts, unpack alignment/type, dynamic resolution при наличии; не только принять строку |
+| B-06 | Программы/маршрутизация `partially implemented` | Настоящие 1.12 hooks для translucent blocks/entities/particles, fallback/inputs и порядок; одного ProgramId мало |
+| B-07 | SSBO `unverified` реализация, в аудите отсутствует | Declaration -> allocation/binding/clear/upload -> barriers -> resize/reload/free; это не только glBufferSubData |
+| B-08 | Расширения/16-bit/subgroup `unverified` поддержка | Real caps+limits, exact reference requirements, compiler/runtime semantics; не рекламировать недоступное |
+| B-09 | Feature flags `partially implemented` | Флаг true только после всей реализации; HIGHER_SHADOWCOLOR, SSBO, CUSTOM_IMAGES, separate hardware samplers не путать |
+| B-10 | image3D часть B-04/B-03, `partially implemented` | Layered binding по dimension/type, доступ к нужным слоям, producer/consumer барьер; blanket layered=false не переносить на 3D |
+
+Дополнительный backlog вне прежнего «out of scope»: `setup`, `begin`, `end`
+и соответствующие compute/graphics entry points, насколько они есть в выбранном
+modern reference. Записать точное время выполнения: init/resize/frame start/frame
+end, зависимости ресурсов. Не делать вызов «в похожем месте». Если конкретный
+stage в одном референсе отсутствует — проверить другой и указать расхождение.
+
+Для B-03 точный прочитанный ориентир: modern Oculus
+`shadows/ShadowRenderer.java:567` вызывает `compositeRenderer.renderAll()` после
+shadow geometry; `ShadowCompositeRenderer.renderAll:183-246` включает compute
+barriers, fullscreen passes и cleanup. Не переносить туда размеры главного target
+или barrier mask без проверки фактического producer/consumer нашего графа.
+
+B-03/B-04 зависимы для voxel/floodfill эффекта, но внедрять их можно отдельными
+проверяемыми срезами. Не объявлять coloured lighting проверенным после одного
+dispatch или выделения пустой image. Нужен ненулевой осмысленный output и его
+видимое влияние у consumer. Флаг enable с пустым ресурсом — ложная совместимость.
+
+### 12. Приоритет R-6: оставшиеся реальные сценарии, не забытые ради теней
+
+- **P-01 hand NaN:** проверять конкретный Unbound gbuffer/pass и shader inputs.
+  Предыдущие DEAD о destination NaN и fullscreen depth scoped; не повторять
+  те же эксперименты, но не объявлять все NaN навсегда исключёнными.
+- **P-03 hand/translucency/depth, вода/лава/лёд:** сопоставить время depthtex0/1/2
+  copies с hand depth compression и фактическим consumer. `copyPostHandDepth`
+  — адаптация 1.12 порядка, а не автоматически нарушение upstream.
+- **Held block/Pastel, атлас/PBR:** program/FBO/atlas unit0/lightmap unit1,
+  normal/specular defaults, blend/alpha, material/block IDs на реальной draw call.
+- **BSL/Sildur's mob shadows disappear at angles:** frustum/visibility/origin и
+  подготовка сущностей отдельно от filtering; нет данных, чтобы закрыть это R-2.
+- **E-LITE/Aurora/Sundial:** time inputs, draw-buffer directives, raw noise/lookup
+  textures и compute имена по настоящим pack sources, не по семейному сходству.
+- **RenderPearl/Shrimple ZIP lifetime:** ClosedFileSystemException в
+  IdMap.readProperties подтверждён. Сам факт exception не локализует close owner.
+  Проверить open/close/cache owner при первичной загрузке, error recovery, toggle,
+  повторном выборе того же ZIP; не лечить вечным удержанием открытых FS.
+- **Код на stub targets:** сверить каждый подозрительный mixin с configs/plugins,
+  MCP/SRG target и apply. «Класс с нужным именем есть» не значит живой hook.
+
+Parity `D1..D14` и kanban `D-01..D-18` — разные пространства ID. Исторические
+random shading, moonlight leak, volumetrics, wireframe, disappearing mob shadows
+нужно вести как симптомы со статусом `unverified`, а не терять за parser backlog.
+Не повторять устаревшее «Pastel/BSL mostly correct» вопреки наблюдениям пользователя.
+
+### 13. План следующих срезов и условия перехода
+
+| Очередь | Срез | Гипотеза / основание | Условие остановки/приёмки |
+| --- | --- | --- | --- |
+| 0 | XPOrb lifecycle (§2) | Shadow entities рисуются до normal dispatcher preparation | Если options non-null в падающей точке — пересмотреть exact dereference; иначе полная подготовка и холодный запуск со сферой |
+| 1 | R-1: найти первое неверное слагаемое цвета | Ошибка может быть до shadow sample | Выбран live shader; показан первый повреждённый input/output, не просто dark screenshot |
+| 2 | R-2 или R-3 по локализованному пути | Transform/sampler/depth либо render-target graph | Измерен нарушенный контракт; одна адаптация, две pack-проверки |
+| 3 | R-4 по потребностям воспроизведения | Missing input/framemod8/optimise могут ломать конкретный путь | Значение и GPU upload проверены, а не только исчез warning |
+| 4 | B-04/B-05 и lifecycle B-03/modern stages | Реальные resource/stage gaps по pack feature graph | Producer пишет корректные данные, consumer использует их, cleanup/reload проходят |
+| 5 | B-06/B-07/B-08/B-09/B-10 и R-6 | Расширение совместимости без ломания основы | По-функциональные regression tests и честная capability matrix |
+
+Это порядок по риску и наблюдаемому нарушению, не «самые короткие карточки первыми».
+Если текущий дефект зависит от отсутствующей image/униформы, соответствующий
+подпункт R-4/R-5 становится его предпосылкой. Один срез — одна причинная проверка.
+Аудит независимого источника можно делегировать параллельно; смешанные изменения
+в одном тестовом jar лишают запуск различающей силы.
+
+### 14. Протокол доказательства и сборки
+
+Перед каждым срезом записать: symptom -> hypothesis -> наблюдение, которое её
+опровергнет -> reference mechanism -> 1.12 adaptation -> regression risk.
+Один глобальный `lastLogTime` примерно 5 с для нового диагностического прохода;
+не per-program/per-slot. Новые probes TEMPORARY + квадратный тег + cleanup entry.
+Не читать glGetError везде: он потребляет состояние и легко создаёт ложную
+привязку к следующей строке. Не переоткрывать старое «1282 причина всех артефактов»;
+новую ошибку привязывать к конкретной операции и run.
+
+Для пробника заранее проверить buffer size/position/limit, текущий program/FBO,
+тип sampler и формат. Неуспешная выборка тега сначала проверяет сам пробник.
+`[SHADOWX]` сохранить до измерения полной цепочки или удалить отдельным cleanup
+срезом; его существование не заменяет shader-visible readback.
+
+Минимальные runtime scenarios:
+
+1. Холодный вход к XPOrb/entity/tile-entity; повторный вход и shader reload.
+2. Sildur's + плоская площадка одинаковых блоков, столб и снег; stand/walk/rotate.
+3. Complementary Reimagined/Unbound как контроль, **не** единственный acceptance.
+4. Mellow/BSL для отличающейся lighting/depth формы; Photon для размера targets.
+5. FOV, resize, pack A -> B -> A, время 4000 и ночь, изменение погоды,
+   рука/вода/лава/лёд по затронутому контракту. Заморозить время для spatial теста.
+
+На каждый прогон: jar SHA256, git revision/dirty state, pack archive/version/options,
+resource pack, GL vendor/version/caps, сцена/время, log boundaries, shader-dump
+provenance. Сравнивать нельзя случайные снимки разных профилей или старые dumps.
+Современный клиент полезен как поведенческий контроль; прямое pixel equality
+между 1.12 и 1.20 не требовать из-за различий мира/блоков/API.
+
+Java 8 Zulu `N:\Programs\Java_8_ZULU`, `org.gradle.jvmargs` сохраняет UTF-8:
+
+```powershell
+$env:JAVA_HOME = 'N:\Programs\Java_8_ZULU'
+.\gradlew.bat clean compileJava
+# продолжать ТОЛЬКО при успешном завершении
+.\gradlew.bat reobfJar
+# затем точный reobf jar, backup .bak-yyyyMMdd-HHmm, hash compare
+```
+
+Деплоить только `oculus-mc1.12.2-0.1.jar` и при реальном изменении Relictium
+только `relictium-1.2.0.jar`, не `-all`/`-dev`. Не копировать jar после упавшей
+сборки. Не завершать все Java-процессы вслепую; проверить game JVM/lock сначала.
+После deploy-and-play — обязательно log-probe. Проверять отсутствие регрессии
+на реальном shaderpack, а не только compileJava.
+
+### 15. Точное поручение следующему агенту
+
+Начни с §2: докажи контекст RenderManager на первом shadow draw XPOrb, затем
+адаптируй ванильную подготовку диспетчеров к раннему теневому проходу и проверь
+холодный вход/reload. Не пропускай сущность и не подавляй исключение.
+
+После этого локализуй затемнение одинаковых блоков через R-1, используя actual
+patched GLSL и GPU-входы двух паков. Не ставь polygon offset по картинке и не
+объявляй shadow math/GL state целиком исключёнными по SHADOWX. Не удаляй FORKCLIP
+без отдельного двустороннего теста и сохранения исправленного coordinate contract.
+
+На выход каждого среза: точные файлы/методы reference и port, один доказанный
+разрыв, минимальная адаптация 1.12, результат сборки, hash деплоя, run evidence,
+узкий статус и следующий тест. Обновлять только evidence-log и agent-handoff;
+другие старые документы читать как индекс, с поправками этого раздела.
+
+---
+
+## Исторические записи — читать с поправками раздела 2026-11-12
+
 Архив: старые секции (до 2026-09-22) — docs/archive/agent-handoff-full-20260924.md. Ниже — только последние 3 дня.
 
 ## 2026-09-23 22:10 — точка возобновления
@@ -668,3 +1431,144 @@ VBO. Статус: **compiled only** — в клиенте не проверен
 - Следующие карточки: B-01/B-02 (парсер директив), B-03
   (`shadowcomp.csh` не диспатчится — `getShadowCompCompute()` без вызовов),
   B-04 (`image.*`).
+
+## 2026-11-11 — сборка задеплоена; трёхстороннее сравнение алгоритмов
+
+**Развёрнуто:** `compileJava` 14:33:20 + `reobfJar` OK; `build\libs\oculus-mc1.12.2-0.1.jar`
+(3 078 212 Б, 14:33) скопирован в `G:\Minecraft\game\home\Forge 1.12.2\mods\`, предыдущий —
+`.bak-20261110-1436` (3 078 212 Б — совпадает по размеру с прошлым, это ожидаемо: изменился
+только код зондов). Чекпоинт: коммит `924f078c7`, тег `checkpoint-2026-11-10`.
+**В клиенте этот джар ещё не запускался.** `-all` не деплоился.
+
+**Сравнение (только алгоритмы; 1.16.5+ API не переносятся):**
+- `shadowcomp` в modern Iris **диспатчится** (`pipeline/IrisRenderingPipeline.java:461-462`,
+  `shadows/ShadowCompositeRenderer.java:58,70,329`), в 1.16.5 — нет. B-03 — реальный разрыв,
+  не унаследованный TODO.
+- `image.*` в modern Iris парсится (`ShaderProperties.java:514-570`, `ImageInformation`, лимит 16)
+  и гейтится `CUSTOM_IMAGES` (`ShaderPack.java:220`). В порте парсера нет. B-04 — реальный разрыв.
+- Порядок руки: референсы рисуют solid-руку **до** `beginTranslucents()`, поэтому `depthtex1`
+  уже содержит руку (Oculus 1.20.1 `MixinLevelRenderer.java:265-267`,
+  `IrisRenderingPipeline.java:1040,1044-1053`). Пост-копии руки у modern Iris нет
+  (`targets/RenderTargets.java:222-244`). Порт компенсирует `copyPostHandDepth()` — это адаптация
+  порядка 1.12.2; implemented 2026-11-04, in-client `unverified`.
+- `gbufferPrevious*` и `previousCameraPosition` в порте есть и обновляются не чаще раза на
+  программу на кадр (`MatrixUniforms.java:39`, `CameraUniforms.java:28`,
+  `ProgramUniforms.update()` `:199-205`) — «их нет / они двигаются чаще кадра» как причину шума
+  при движении можно не проверять повторно.
+- Расхождение: порт пере-захватывает матрицы на `setupTerrain` (`MixinLevelRenderer.java:171`),
+  поэтому composite видит terrain-проекцию (far*sqrt2), а не основную. Референсы захватывают
+  один раз за кадр. Видимость не проверена.
+
+**Следующий прогон (один, для P-01/P-03):** Unbound с камнем в руке — постоять и повертеть,
+затем Sildur's то же, Reimagined как контроль; переключить паки, чтобы дампы `patched_shaders`
+накопились. Затем `log-probe`: `[DEPTH] pre-composite` (`main.hand` / `noTrans.hand`),
+`[HAND-PRE]`, `[HAND]` (`c5main/c5alt`), `[HANDUNI]`, `[HANDFINAL]`, `[HANDBLEND]`, `[GLCHK]`.
+Плюс уточнить у пользователя, в каких паках виден «grain» и только ли при вращении камеры.
+
+## 2026-11-11 - custom uniform engine wired, deployed
+
+Built and deployed: clean `compileJava` OK, `reobfJar` OK, `build\libs\oculus-mc1.12.2-0.1.jar`
+(3 221 951 B, 15:57:54) copied to `G:\Minecraft\game\home\Forge 1.12.2\mods\`; previous =
+`.bak-20261111-1558` (3 078 212 B). Deployed jar is the reobf one; `-all`/`-dev` untouched.
+
+Done this slice (status: `compiled only`, in-client `unverified`):
+- stages A-C custom uniform code (stareval, parsing, uniforms/custom) already compiled;
+- fixed `IrisRenderSystem.getActiveUniform` length out-param so `buildUniforms()` really scans;
+- `HardcodedCustomUniforms` no longer registered (newest Oculus never calls it);
+- `CommonUniforms.addNonDynamicUniforms` = fixed inputs for the expression engine;
+- `ShaderProperties` parses `uniform.*`/`variable.*`, `ShaderPack.customUniforms` exposed;
+- pipeline / composite / final / sodium wiring as described in evidence-log 2026-11-11.
+
+Next run: load Mellow v3.5, set time 4000, check the day sky is lit (was dark because
+`nightStrength`/`dayStrength` stayed 0). `log-probe`: look for `Starting custom uniform resolving`
+and for `Failed to resolve uniform` warnings naming Mellow uniforms. `biome`,
+`biome_precipitation`, `BIOME_PALE_GARDEN` are expected to fail until `BiomeUniforms` is ported -
+known gap, does not affect the sky test. Then E-LITE: check `world_time`/`light_mix` advance.
+Kill condition: Mellow still dark at 4000 while no `Failed to resolve uniform timeAngle` /
+`CustomUniforms` message is logged => expression engine is not the cause; inspect the upload path.
+## 2026-11-11 - startup crash fixed, redeployed; awaiting Mellow test
+
+Deployed: clean `compileJava` OK + `reobfJar` OK; `build\libs\oculus-mc1.12.2-0.1.jar`
+(3 221 908 B, 16:18) copied to `G:\Minecraft\game\home\Forge 1.12.2\mods\`, previous =
+`.bak-20261111-1618` (3 221 951 B). Reobf jar only; `-all`/`-dev` untouched.
+
+Changed since the crash: removed the three Unicode binary-op aliases from
+`net.coderbot.iris.parsing.IrisOptions` (ASCII `!=`, `<=`, `>=` already cover them), and forced
+the Gradle JVM to UTF-8 via `org.gradle.jvmargs = -Xmx3G -Dfile.encoding=UTF-8`; the stale
+CP1251 daemon was stopped. Root cause and byte evidence in evidence-log 2026-11-11.
+Status: `compiled only`, in-client `unverified`.
+
+Next run: load Mellow v3.5, set time 4000, check the day sky is lit. `log-probe` for
+`Starting custom uniform resolving`, `Failed to resolve uniform`, `Duplicate uniform`, and any
+new `ExceptionInInitializerError`. `biome` / `biome_precipitation` / `BIOME_PALE_GARDEN` are still
+expected to warn until `BiomeUniforms` is ported (known gap, does not affect the sky test).
+Then E-LITE: `world_time` / `light_mix` advance.
+Kill condition unchanged: Mellow still dark at 4000 with no custom-uniform messages =>
+expression engine is not the cause; inspect the upload path.
+## 2026-11-11 - shadow probe deployed, awaiting one run
+
+Deployed `oculus-mc1.12.2-0.1.jar` (3 223 334 B, 23:13), previous `.bak-20261111-2313`.
+Status: probe only, `unverified`.
+
+Why: user reports "shadow projection not stuck to the player" in Sildur's / Mellow / Photon,
+correct in Complementary / Solas. Static work first:
+- `shadow/ShadowMatrices.java` is 1.16.5's algorithm verbatim and still carries 1.16.5's own
+  expected-value self tests (`ShadowMatrices.Tests`), so the matrix maths is not re-derived here.
+- transform chain checked and consistent: shadow FBO + viewport set in `Pass.use()`
+  (`shadowViewport` -> `0,0,shadowMapResolution,shadowMapResolution`), depth cleared every frame in
+  `prepareRenderTargets` (`DeferredWorldRenderingPipeline.java:940-942`), sodium chunks get
+  `P * S` via `ShadowRenderingState.getShadowModelViewProjection()`, entities get P (fixed-function
+  projection) and S (absolute model-view load in `setupGlState`), and Relictium makes chunk
+  geometry camera-relative, which is the space the absolute shadow model-view expects.
+- therefore the two unverified links are: (a) does the light-space view follow the camera at all,
+  (b) are the matrices the shaders read the same ones the map is rasterised with.
+
+Probe added (TEMPORARY, remove after this slice): `ShadowRenderer.shadowAnchorProbe`, tag
+`[SHADOWX]`, one line per 5 s, single global timer `lastShadowAnchorLog`. Prints hpl, resolution,
+interval, sunPathRotation, shadow angle, camera position, `uvCam` = camera origin projected through
+P*S (0.5,0.5 means the map is centred on the player; drift while walking means world-anchored),
+`uvFeet`, the model-view translation, and the GL-readback projection against the uniform
+projection.
+
+Next run: Sildur's Vibrant Extreme, stand still ~10 s, then walk ~30 blocks for ~10 s.
+`log-probe` for `[SHADOWX]`. Interpretation:
+- uvCam stays ~(0.5,0.5) while walking and glPj == pj => the map follows the player; the defect is
+  in what the shaders read (shadowLightPosition / the inverse matrices) or in sampling state.
+- uvCam drifts with X/Z => the shadow view is world-anchored; fix the camera translation.
+- glMv3/glPj differ from mv3/pj => the map is rasterised with different matrices than the uniforms.
+Photon's tiled "many copies" is a separate defect (render-target size/UV), not covered by this probe.
+## 2026-11-11 - shadow model-view translation fixed, redeployed
+
+Deployed `oculus-mc1.12.2-0.1.jar` (3 223 346 B, 23:41), previous `.bak-20261111-2341`.
+Status: `compiled only` + offline self-test green, in-client `unverified`.
+
+Root cause (measured, not inferred): `PoseStack.Pose.pose()` returns a copy, so `ShadowMatrices`
+lost both `translate(0,0,-100)` and the grid-snap offset. Probe evidence and the exact numbers are
+in evidence-log 2026-11-11 ("shadow anchor"). `PoseStack.setIdentity()` added; both translates now
+go through `PoseStack.translate`. Also fixed `createPerspectiveMatrix` m33=1 -> 0.
+
+Verification already done offline: `ShadowMatrices$Tests` passes all four cases, including
+`model view at dawn` vs 1.16.5's expected `(0.38002151, 1.0264281, -100.44631)`.
+
+Next run: Sildur's Vibrant Extreme (then Mellow v3.5, then Photon). `[SHADOWX]` must now print a
+non-zero `mv3`, magnitude around 100 (e.g. `~(-0.4, 1.0, -100.4)`), and `uvCam` depth must differ
+from `-1.953e-4`. Visual check: block shadows attached to blocks, no crawling while walking.
+If `mv3` is still zero, the probe is reading a different matrix than the one loaded into GL and
+that becomes the next question - do not re-open the PoseStack copy finding.
+Photon's tiled "many copies" and the `framemod8` / `BiomeUniforms` items are still unstarted.
+Probe cleanup list: `[SHADOWX]` (`ShadowRenderer.shadowAnchorProbe`) is TEMPORARY, remove once
+shadows are confirmed in-client.
+## 2026-11-12 - full shadow handoff plan written
+
+`docs/plan-2026-11-11-shadow-handoff.md` (543 lines) is now the single self-contained brief for
+shadow work: environment/build rules, verified state with probe numbers, pipeline map with
+file:line, fixed defects, DEAD list, ten open defects (S-1..S-10) each with symptom / evidence /
+hypotheses / instrument / acceptance, instrumentation rules and trap catalogue, test protocol,
+invariants, and an ordered execution plan.
+
+Status after the 23:41 deploy, verified 2026-11-11 in-client (65 `[SHADOWX]` samples, Sildur's
+Vibrant Extreme): shadow model-view translation is correct (`mv3` non-zero, |z| ~ 100,
+`glMv3 == mv3` in all 65), `[SHADOW] be=` non-zero, `err=0`. Remaining shadow complaints from the
+user are quality-shaped and recorded as S-1 (random per-block darkening / acne) and S-2 (blocky
+stair-stepped silhouettes); neither has an instrument yet, both have a stated kill condition.
+`[SHADOWX]` is still TEMPORARY and is still in the jar.

@@ -53,13 +53,18 @@ public final class CommonUniforms {
         ViewportUniforms.addViewportUniforms(uniforms);
         WorldTimeUniforms.addWorldTimeUniforms(uniforms);
         SystemTimeUniforms.addSystemTimeUniforms(uniforms);
+        BiomeUniforms.addBiomeUniforms(uniforms);
         new CelestialUniforms(directives != null ? directives.getSunPathRotation() : 0.0f).addCelestialUniforms(uniforms);
         IdMapUniforms.addIdMapUniforms(updateNotifier, uniforms, idMap, directives != null && directives.isOldHandLight());
         IrisExclusiveUniforms.addIrisExclusiveUniforms(uniforms);
         if (directives != null) {
             MatrixUniforms.addMatrixUniforms(uniforms, directives);
         }
-        HardcodedCustomUniforms.addHardcodedCustomUniforms(uniforms, updateNotifier);
+        // HardcodedCustomUniforms is deliberately NOT registered here. It was a shim for packs that
+        // declared `uniform.<type>.<name>` in shaders.properties while Iris had no expression engine;
+        // newest Oculus keeps the class but never calls it. Registering it now would shadow the
+        // pack's own definitions (e.g. Mellow's `uniform.float.timeAngle`) and make
+        // ProgramUniforms.location() reject the custom uniform as a duplicate.
         FogUniforms.addFogUniforms(uniforms);
 
         uniforms.uniform2i("atlasSize", () -> {
@@ -97,6 +102,31 @@ public final class CommonUniforms {
         CommonUniforms.generalCommonUniforms(uniforms, updateNotifier, directives);
     }
 
+    /**
+     * Registers the subset of common uniforms that can be expressed through the plain
+     * {@link UniformHolder} API. Used only to seed the fixed inputs of the custom uniform
+     * expression engine, mirroring Oculus' {@code CommonUniforms.addNonDynamicUniforms}.
+     *
+     * <p>Uniforms that require a {@link net.coderbot.iris.gl.state.ValueUpdateNotifier}
+     * (IdMapUniforms, FogUniforms) are intentionally absent: the fixed-input holder has no
+     * notifier plumbing, and Oculus' list likewise contains only non-notified mirrors.
+     */
+    public static void addNonDynamicUniforms(UniformHolder uniforms, IdMap idMap, PackDirectives directives, FrameUpdateNotifier updateNotifier) {
+        CameraUniforms.addCameraUniforms(uniforms, updateNotifier);
+        ViewportUniforms.addViewportUniforms(uniforms);
+        WorldTimeUniforms.addWorldTimeUniforms(uniforms);
+        SystemTimeUniforms.addSystemTimeUniforms(uniforms);
+        BiomeUniforms.addBiomeUniforms(uniforms);
+        new CelestialUniforms(directives != null ? directives.getSunPathRotation() : 0.0f).addCelestialUniforms(uniforms);
+        IrisExclusiveUniforms.addIrisExclusiveUniforms(uniforms);
+
+        if (directives != null) {
+            MatrixUniforms.addMatrixUniforms(uniforms, directives);
+        }
+
+        generalCommonUniforms(uniforms, updateNotifier, directives);
+    }
+
     public static void generalCommonUniforms(UniformHolder uniforms, FrameUpdateNotifier updateNotifier, PackDirectives directives) {
         ExternallyManagedUniforms.addExternallyManagedUniforms116(uniforms);
 
@@ -109,6 +139,10 @@ public final class CommonUniforms {
                 .uniform1i(PER_FRAME, "isEyeInWater", CommonUniforms::isEyeInWater)
                 .uniform1f(PER_FRAME, "blindness", CommonUniforms::getBlindness)
                 .uniform1f(PER_FRAME, "nightVision", CommonUniforms::getNightVision)
+                // 1.12.2 has no Darkness effect, so modern Oculus' factor is always its
+                // "effect absent" value of zero. Registering the value keeps pack custom
+                // uniforms that reference darknessFactor resolvable.
+                .uniform1f(PER_FRAME, "darknessFactor", () -> 0.0F)
                 .uniform1b(PER_FRAME, "is_sneaking", CommonUniforms::isSneaking)
                 .uniform1b(PER_FRAME, "is_sprinting", CommonUniforms::isSprinting)
                 .uniform1b(PER_FRAME, "is_hurt", CommonUniforms::isHurt)

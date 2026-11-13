@@ -1,5 +1,7 @@
 # Evidence Log
 
+> 2026-11-12: latest crash and corrections to the scope of earlier conclusions are recorded in the final section below. In particular, the shadow translation fix does not establish full shader/terrain parity.
+
 Архив: записи до 2026-09-22 — docs/archive/evidence-log-2026-08-23_2026-09-16.md, полная копия — docs/archive/evidence-log-full-20260924.md. Ниже — только последние 3 дня (2026-09-22..24).
 
 Статус-слова: implemented / partially implemented / parsed only / compiled only / unverified / verified <дата> / DEAD <что опровергнуто>.
@@ -858,3 +860,468 @@ warnings: Tessellator.end unmappable), `fabulous/MixinDisableFabulousGraphics`.
   задеплоено `oculus-mc1.12.2-0.1.jar` SHA-256 `D27CBB954D2805695C031C10525EF94BCFFFFEB8C3C2AED13550319E2685B020`;
   бэкап `.bak-20261105-2131` (`891E3E80…`).
 - unverified: запуск с Sundial Lite (загрузка мира + переключение пака) на новом джаре.
+
+## 2026-11-11 — трёхстороннее сравнение алгоритмов (Iris newest / Oculus 1.20.1 / 1.16.5)
+
+Приоритет референсов (указание пользователя): поведение — `I:\MINECRAFT_MODS\Iris`
+(самый новый Iris); идеи реализации — `I:\MINECRAFT_MODS\Oculus` (1.20.1, Forge 47.1.105);
+baseline порта — `I:\MINECRAFT_MODS\Oculus_forked_1_12\Oculus-1.16.5`. Сравниваются только
+алгоритмы: 1.16.5+ используют API, которых в 1.12.2 нет (`PoseStack`, `RenderSystem`, JOML и т.п.).
+
+- verified 2026-11-11 (статика, modern Iris): `shadowcomp` **диспатчится**. Есть
+  `shadows/ShadowCompositeRenderer.java` (класс `:58`, конструктор принимает `ComputeSource[][]`
+  `:70`, компиляция compute с ошибкой `:329`), подключён в
+  `pipeline/IrisRenderingPipeline.java:461-462` (`getComposite(ProgramArrayId.ShadowComposite)` +
+  `getCompute(ProgramArrayId.ShadowComposite)`). В 1.16.5 `getShadowCompCompute()` есть только в
+  `ProgramSet` и не вызывается. Вывод: B-03 — **реальный разрыв с современным поведением**, а не
+  унаследованный TODO 1.16.5; отсутствие в baseline не оправдание.
+- verified 2026-11-11 (статика, modern Iris): `image.<name>` парсится в
+  `shaderpack/properties/ShaderProperties.java:514-570` в `ImageInformation` (лимит 16, `:518-519`),
+  фича гейтится `FeatureFlags.CUSTOM_IMAGES` в `ShaderPack.java:220`. В порте есть классы
+  `IrisImages`/`CustomImage`, но парсера нет. B-04 — реальный разрыв.
+- verified 2026-11-11 (статика, все три): в референсах **solid-рука рисуется до**
+  `beginTranslucents()`: Oculus 1.20.1 `mixin/MixinLevelRenderer.java:265-267`
+  (`HandRenderer.renderSolid` → `pipeline.beginTranslucents()`), `IrisRenderingPipeline.java:1040,1044-1053`;
+  1.16.5 — `beginHand()`/`beginTranslucents()`. Поэтому `copyPreTranslucentDepth()` в `depthtex1`
+  уже содержит руку. У modern Iris есть только `copyPreTranslucentDepth`/`copyPreHandDepth` —
+  пост-копии руки нет (`Iris/targets/RenderTargets.java:222-244`).
+- Следствие для порта: 1.12.2 рисует руку после прозрачных, поэтому `copyPostHandDepth()`
+  (`RenderTargets.java:124-127`, вызов в `finalizeLevelRendering`,
+  `DeferredWorldRenderingPipeline.java:1771-1774`) — это **адаптация порядка 1.12.2**, а не
+  расхождение алгоритма. implemented 2026-11-04, in-client `unverified`.
+- verified 2026-11-11 (статика, порт): `gbufferPreviousModelView/Projection` и
+  `previousCameraPosition` в порте есть (`MatrixUniforms.java:39` собирает имя как
+  `"gbufferPrevious" + name`; `CameraUniforms.java:28`), а `PER_FRAME`-униформы обновляются не чаще
+  раза на программу на кадр (`ProgramUniforms.update()`, гейт по `SystemTimeUniforms.COUNTER`,
+  `:199-205`). DEAD 2026-11-11: «previous-матриц/`previousCameraPosition` нет, либо они двигаются
+  чаще раза на кадр» — как причина шума при движении не подтверждается статикой.
+- divergence 2026-11-11: точка захвата матриц. Референсы ставят `gbufferModelView/Projection`
+  один раз за кадр на старте level render (modern `MixinLevelRenderer.java:126-127`;
+  1.16.5 `:59-60`). Порт ловит их на HEAD `renderWorldPass` (`MixinLevelRenderer.java:95`) и
+  **пере-захватывает** на `setupTerrain` (`:171`) с восстановленной terrain-проекцией (far*sqrt2).
+  Значит на момент composite `gbufferProjection` — terrain-проекция, а не основная. Видимость
+  последствия не проверена; отличается от обоих референсов.
+- `noisetex`: modern Iris использует sampler-object `GlSampler.LINEAR_REPEAT`
+  (`IrisSamplers.java:114`); 1.16.5 (`:74`) и порт (`IrisSamplers.java:78-80`) передают только
+  динамический сэмплер без filter/wrap — как в baseline. Генерируемая текстура порта — 256² RGBA,
+  `Random(0)`, загрузка один раз, LINEAR (`NativeImageBackedNoiseTexture.java:17-54`); пакетный
+  `texture.noise` — LINEAR (verified 2026-10-24). Алгоритм совпадает с 1.16.5.
+- Состояние сборки: `compileJava` OK 14:33:20, `reobfJar` OK, задеплоен
+  `oculus-mc1.12.2-0.1.jar` (3 078 212 Б), бэкап `.bak-20261110-1436`, чекпоинт-коммит
+  `924f078c7`, тег `checkpoint-2026-11-10`. В клиенте этот джар ещё не запускался.
+- 2026-11-11 custom uniforms slice (port): wiring finished, copied from newest Oculus
+  (`IrisRenderingPipeline.java:263,492,569,631,880,904`;
+  `compat/dh/IrisLodRenderProgram.java:114-118,243`). Points wired:
+  `DeferredWorldRenderingPipeline` builds `CustomUniforms` after `packDirectives` and before the
+  render targets; `createPassInner`/`createShadowComputes` call `assignTo(builder)` before
+  `build()/buildCompute()` and `mapholderToPass` after; `Pass.use()` pushes after `program.use()`
+  (skipped while `sodiumTerrainRendering` is true, where `IrisChunkProgram.setup()` pushes after
+  its own `bind()`); `beginWorldRender` calls `update()` right after `updateNotifier.onNewFrame()`;
+  `optimise()` runs at the end of the constructor, after `ProgramTable` has built all world passes.
+  Sodium path: `SodiumTerrainPipeline.initUniforms` now returns `ProgramUniforms.Builder` and calls
+  `customUniforms.assignTo(uniforms)` (mirrors Oculus `SodiumTerrainPipeline.java:614-623`);
+  `IrisChunkProgramOverrides` keeps the builder, builds the `ProgramUniforms`, constructs
+  `IrisChunkProgram`, then calls `mapholderToPass(builder, chunkProgram)`. compileJava + reobfJar
+  green; in-client `unverified`.
+- 2026-11-11 (newest Oculus): `optimise()` is called exactly once, at the end of the pipeline
+  constructor (`IrisRenderingPipeline.java:492`), i.e. before sodium terrain programs are built.
+  Kept identical. Consequence: a custom uniform used only by a sodium terrain program would be
+  pruned before that program exists; no pack in the test set has shown this yet - unverified.
+- 2026-11-11: the `Duplicate uniform` warning in `ProgramUniforms.Builder.location` is upstream
+  behaviour (`Oculus ProgramUniforms.java:293-310` has the same branch), so
+  `[<program>] Duplicate uniform: ...` lines are expected when `assignTo` probes an input uniform
+  that `CommonUniforms` also registers dynamically. Not a port bug.
+- 2026-11-11 startup crash in custom-uniform parsing (encoding), fixed.
+  verified 2026-11-11 (crash report + byte evidence): `LoaderExceptionModCrash` ->
+  `ExceptionInInitializerError` -> `RuntimeException: unimplemented: Cannot currently build an
+  optimized operator resolver tree when more than two operators start with the same character`,
+  thrown from `OpResolver$Builder.build` during `IrisOptions.<clinit>`, reached from
+  `CustomUniforms$Builder.addVariable` while parsing Mellow `shaders.properties` in preInit.
+  Trigger: the three Unicode aliases U+2260/U+2264/U+2265 registered in `IrisOptions`. Source
+  bytes are valid UTF-8 (`E2 89 A0`, `E2 89 A4`, `E2 89 A5`), but the compiled `IrisOptions.class`
+  contained `D0 B2 E2 80 B0` - the UTF-8 encoding of the mojibake text produced by decoding the
+  UTF-8 source as CP1251. All three mangled strings therefore shared the first character, every
+  first-char group had 3 entries, and stareval's deliberate `map.size() > 2` limit threw. The
+  message was truthful; the trigger was the build encoding, not a wrong operator set.
+  Cause of the wrong decoder: the Gradle daemon JVM ran with `-Dfile.encoding=windows-1251`
+  (seen in the process list); `build.gradle` `JavaCompile.options.encoding = "UTF-8"` did not
+  protect this path. Fixed by `gradle.properties`
+  `org.gradle.jvmargs = -Xmx3G -Dfile.encoding=UTF-8` plus stopping the stale daemon.
+  Code fix: Unicode aliases removed from `IrisOptions`; ASCII `!=`, `<=`, `>=` were already
+  registered and are what the test packs use. Status: `compiled only`, in-client `unverified`.
+  DEAD 2026-11-11: "the Unicode operator aliases in `IrisOptions` are harmless" - refuted by the
+  preInit crash above. DEAD 2026-11-11: "the crash is a stareval logic bug" - newest Oculus has
+  the same stareval code; the port fed it three same-first-char strings because of the encoding.
+  Build: clean `compileJava` OK (2m40s), `reobfJar` OK; deployed `oculus-mc1.12.2-0.1.jar`
+  (3 221 908 B, 16:18), backup `.bak-20261111-1618` (3 221 951 B).
+- 2026-11-11 in-client run (16:19-16:45, latest.log 216k lines; clean `Stopping!`, no crash).
+  verified 2026-11-11: the custom uniform engine runs. `Starting custom uniform resolving` appears
+  once per pack load (14 loads across ComplementaryUnbound, Aurora, E-LITE, Mellow, Pastel,
+  Sildur's x4, Sundial, superDuperVanilla, ComplementaryReimagined, BSL x2, Solas). For Mellow the
+  only failures were `precipitationSmooth` and `fogAmount`, i.e. `timeAngle`, `nightStrength`,
+  `dayStrength` resolved - the day-sky inputs exist. Whether the sky is visibly lit is still the
+  user's visual check, not established by logs.
+- verified 2026-11-11 (log): 107 `Failed to resolve uniform` total, 96 of them are the known
+  `BiomeUniforms` gap - `biome` 67, `biome_category` 12, `biome_precipitation` 8, `temperature` 5,
+  `rainfall` 1, `darknessFactor` 3. Porting `BiomeUniforms` (present in newest Oculus,
+  `CommonUniforms.addNonDynamicUniforms:120`) removes 90% of all custom-uniform noise. Not started.
+- verified 2026-11-11 (log + newest Oculus): the remaining 11 failures are all `framemod8`,
+  one per pack that declares `uniform.float.framemod8 = frameCounter % 8` (BSL v10.1.8/v8.4.01,
+  ComplementaryReimagined/Unbound, Pastel, Solas, Sildur's x4, Bliss-style int variant).
+  `CustomUniforms.addVariable:185` throws `Variable shadows build in uniform: framemod8` because
+  this port still registers a built-in int `framemod8` in `SystemTimeUniforms.addSystemTimeUniforms`
+  (the inherited 1.16.5 hardcode with the "Don't hardcode framemod8 here for Sildur's" TODO),
+  pulled into the expression holder by `CommonUniforms.addNonDynamicUniforms:117`.
+  Newest Oculus has **no** `framemod8` anywhere under `src/main/java`; its `SystemTimeUniforms`
+  registers only `frameCounter`, `frameTime`, `frameTimeCounter`. So the hardcode is the
+  divergence, and the pack's own `uniform.float.framemod8` would resolve normally without it.
+  Not fixed yet; the `ProgramUniforms:271,341-342` shim depends on it and must be re-checked in
+  the same change.
+- verified 2026-11-11 (log): `RenderPearl v2.8.0-beta.4` (16:40:04) and `Shrimple_v0.12` (16:40:49)
+  fail to load with `java.nio.file.ClosedFileSystemException` at
+  `IdMap.readProperties(IdMap.java:103)` <- `ShaderPack.<init>(ShaderPack.java:273)` <-
+  `Iris.loadExternalShaderpack`. The pack zip FS is closed before IdMap reads it. Separate bug,
+  independent of the shader pipeline; not fixed.
+- 2026-11-11 instrument note: `[FINAL] err = 0` fired 198 times; `[SYNC DEBUG]` never fired in the
+  whole session. Either unreachable or its condition is wrong - unverified which, and a tag that
+  never fires must not be read as "no problem".
+- 2026-11-11 shadow anchor, root cause found and fixed.
+  verified 2026-11-11 (in-client `[SHADOWX]` probe, 8 lines, Sildur's Vibrant Extreme,
+  hpl=110 res=1024 int=2.0 sun=-40): the shipped shadow model-view had **no translation at
+  all**. `mv3=(0.0, 0.0, 0.0)` and `glMv3` agreed, and the camera origin projected through P*S
+  gave depth `-1.9532442E-4`, which is exactly `0.5 * pj[14] + 0.5` - the value you get when
+  `MV * (0,0,0,1) = (0,0,0,1)`. Neither the `translate(0,0,-100)` baseline nor the grid-snap
+  offset was in the matrix.
+  Cause: `compat/sodium/wrapper/vertex/PoseStack.java` - `Pose.pose()` repacks Relictium's JOML
+  into the vendored JOML and returns a **copy**. `ShadowMatrices` mutated that copy
+  (`pose().setIdentity()`, `pose().multiply(createTranslateMatrix(...))` twice), so both
+  translations were silently discarded. Only `mulPose` survived, because it routes through
+  `MatrixStack.rotateX/Y/Z` on the live entry.
+  Fix: added `PoseStack.setIdentity()` (in-place reset of the top entry, model + normal) and
+  converted both shadow translates to `PoseStack.translate(...)`, which goes through
+  `MatrixStack.translate` -> live `translateCustom` -> `M * T`. Composition order preserved:
+  translate(0,0,-100), rotX(90), rotZ(skyAngle*-360), rotX(sunPathRotation), then the snap.
+  Verification (offline, deterministic, no client needed): `ShadowMatrices$Tests` now passes all
+  four cases, including `model view at dawn` against 1.16.5's own expected 4th column
+  `(0.38002151, 1.0264281, -100.44631)`. Before the fix the same test produced a zero
+  translation column. Run with
+  `java -cp build/classes/java/main;libs/relictium-1.2.0-dev.jar;<guava> ShadowMatrices$Tests`.
+  DEAD 2026-11-11: "the shadow view is world-anchored / does not follow the player" - refuted.
+  `uvCam` stayed (0.5, 0.5) across 8 samples while the camera moved from X 2993 to X 2823 and
+  Z -803 to -878. The map did follow the player; what was missing was the 100-block offset along
+  the light axis and the grid snap.
+- verified 2026-11-11 (self-test): `ShadowMatrices.createPerspectiveMatrix` wrote `m33 = 1.0`
+  instead of `0.0`, making the legacy FOV shadow projection non-projective (`w = -z + 1` instead
+  of `w = -z`). Fixed; only packs that request a perspective shadow projection (`shadowFov`)
+  are affected. This was the third failing case in the self-test, pre-existing.
+- 2026-11-11 (same trap, NOT fixed): `MixinModelViewBobbing.java:40` (`pose().setIdentity()`) and
+  `:66` (`pose().multiply(bobbingEffectsModel)`) mutate the same discarded copy. Suspect for
+  missing/incorrect view bob; unverified, untouched by this slice.
+
+## 2026-11-12 - XP-orb crash; scope corrections for the next agent
+
+- verified 2026-11-12 (log-probe): latest available fatal run starts 00:08:56 and crashes
+  at 00:09:25 with Sildur's Vibrant Shaders v1.541 Extreme. Source:
+  `crash-2026-11-12_00.09.25-client.txt:14,46-73`; `latest.log:4792-4814,4970`.
+  `ReportedException: Rendering entity in world` -> `NullPointerException` at
+  `RenderXPOrb.func_76986_a(SourceFile:60)`, reached through
+  `RenderGlobalLevelRenderer.renderEntity:93` -> `ShadowRenderer.renderEntities:494` ->
+  `ShadowRenderer.renderShadows:735`. Entity: `minecraft:xp_orb`, ID 1498,
+  position `(3004.90,74.00,-801.02)`. The 00:08:48 report records the same failure
+  at the same position (entity ID 1441). The launcher capture is older; neither
+  old native-driver reports nor the 16:00 expression-parser crash describe this failure.
+- verified 2026-11-12 (mc-source, local MCP): RenderXPOrb reads
+  `renderManager.options.thirdPersonView` (decompiled line 58); it does not read
+  `renderViewEntity.rotationPitch`. RenderManager assigns `options` only in
+  `cacheActiveRenderInfo(World, FontRenderer, Entity, Entity, GameSettings, float)`
+  at RenderManager.java:277-281. Vanilla invokes that method in
+  RenderGlobal.renderEntities:589, not setupTerrain.
+- verified 2026-11-12 (port source): MixinLevelRenderer.iris$renderTerrainShadows
+  runs before setupTerrain, refreshes draw origins (:220-227), then calls the shadow
+  renderer (:229). A scoped source search found no cacheActiveRenderInfo call in the port.
+  `unverified` runtime mechanism: RenderManager.options is still null on the first
+  shadow XP-orb draw because normal entity preparation has not run. Crash reports
+  do not print this field; runtime SourceFile:60 is not line-identical to MCP line 60.
+  Confirm with a targeted pre-draw state check or matching runtime bytecode before
+  describing that exact dereference as measured. No crash fix is deployed by this audit.
+- verified 2026-11-12 (artifact hashes): build and deployed reobf jar both equal
+  SHA256 `825036655A1B2A643436ED99C774DEE698AF65D0F3343DF9732FF687E069888C`,
+  3,223,346 bytes, file timestamp 2026-11-11 23:41:43. Source checkpoint remains
+  `924f078c7`; the working tree contains intentional uncommitted changes.
+- Correction of earlier broad DEAD claims: SHADOWX projects a synthetic
+  camera-relative origin and compares selected CPU/GL matrix components. It does
+  NOT read shader uniform values, distorted shadow UV/depth, live chunk offsets,
+  full inverse matrices or normals. A centred uvCam and matching mv3 therefore
+  cannot eliminate every coordinate-space/upload error. Keep the measured
+  PoseStack-copy defect and restored translation verified; full shadow parity
+  remains `unverified`. This narrows, rather than silently repeats, the earlier
+  world-anchoring/matrix-maths eliminations.
+- Correction (iris-ref, newest Oculus CommonUniforms:139-140): darknessFactor is
+  NOT a BiomeUniforms member. The reported 96 missing-input failures split into
+  93 biome/weather failures and 3 darknessFactor failures; the remaining 11 of
+  107 are framemod8 collisions. These are warnings, not the XP-orb fatal exception.
+- Correction (port-docs): MixinModelViewBobbing was documented as unregistered
+  (earlier evidence-log:458). Its copy-mutation defect is not evidence of a live
+  runtime cause. Check registration and actual applied targets before scheduling
+  a behavioral fix. Do not activate a stub-target mixin merely to make it live.
+- Correction (iris-ref, newest Oculus ShadowRenderer.renderShadows:567):
+  shadow-composite renderAll is called AFTER shadow geometry in that reference.
+  Do not implement B-03 by blindly dispatching shadowcomp beside pre-shadow
+  shadow.csh. Preserve dependencies, image barriers, flips and resource lifetime.
+- verified 2026-11-12 (iris-ref, saved dump provenance only):
+  `Sildur_s_Vibrant_Shaders_v1.541_Extreme.zip/103_shadow_sodium.vsh:32-39` uses
+  combined u_ModelViewProjectionMatrix, XY distortion and position.z /= 6.0;
+  iris_ModelViewMatrix is declared but unused. Control
+  `ComplementaryUnbound_r5.2.2.zip/107_shadow_sodium.vsh:428-445` uses inverse
+  shadow-matrix reconstruction, waves, forward projection, XY distortion and
+  gl_Position.z *= 0.2. Dump recency is not established. The generic SHADOW
+  model-view upload deserves an audit for other consumers, but cannot explain
+  position through an unused uniform in these Sildur's shader dumps.
+
+- verified 2026-11-12 (Khronos OpenGL Wiki, Texture Storage, Pixel download section):
+  glGetTexImage returns a texture mip level, not a 1x1 rectangle. The destination
+  must account for full dimensions, format/type, pack alignment and any pixel-pack
+  buffer binding. This corrects the unsafe 1x1 glGetTexImage suggestion in the old
+  shadow plan. Select an actually supported LWJGL2 readback path and verify the
+  instrument before using its values as evidence.
+
+## 2026-11-12 12:41 — shadowcomp отсутствовал целиком; framemod8 / darknessFactor / BiomeUniforms; деплой
+
+**DEAD (опровергнуто): «shadowcomp не работает из-за порядка вызовов».** В порте `shadowcomp`
+не создавался и не рисовался вообще: `ProgramGroup.ShadowComposite("shadowcomp")`,
+`ProgramArrayId.ShadowComposite` и `ProgramSet.getShadowComposite()/getShadowCompCompute()`
+существуют, но grep по `src/main/java` не нашёл ни одного `ProgramBuilder`/`Program` для
+shadowcomp — все 31 совпадение относятся к парсингу, image binding и `shadow.csh`. Современный
+Oculus исполняет его из `ShadowRenderer` отдельным `ShadowCompositeRenderer`, а не в общем
+composite-цикле.
+
+**verified 2026-11-12 (современный Oculus, iris-ref): контракт shadowcomp.**
+- `ShadowCompositeRenderer` создаётся в `IrisRenderingPipeline` при `shadowRenderTargets != null`;
+  хранится в `ShadowRenderer` полем `private final`; вызов `compositeRenderer.renderAll()` —
+  голая инструкция без null-check, после `bindWrite(false)` + восстановления viewport на main RT
+  и `CullingDataCache.restoreState()`, до `setRenderBuffers(playerBuffers)`.
+- Программа shadowcomp не читает `colortex*`/`depthtex*`: только noise, custom textures,
+  `addShadowSamplers` и `addShadowColorImages`.
+- Framebuffer — `createColorFramebuffer(flipped, drawBuffers)`; при `hasUnknownDrawBuffers()`
+  дефолт `{0,1}`, а не `{0}`.
+- `ProgramDirectives.hasUnknownDrawBuffers()` = true только когда во фрагментном источнике нет
+  ни `DRAWBUFFERS`, ни `RENDERTARGETS` (ошибку парсинга не покрывает; copy-ctor сбрасывает в false).
+- `MAX_SHADOW_COLOR_BUFFERS = 2` (`PackShadowDirectives:14`), поэтому дефолт `{0,1}` в 1.12.2
+  не выходит за пределы shadow-таргетов.
+
+**verified 2026-11-12 (современный Oculus): `framemod8` не является builtin.** Grep по всему
+репозиторию — ноль совпадений; `SystemTimeUniforms.addSystemTimeUniforms` регистрирует только
+`frameCounter`, `frameTime`, `frameTimeCounter`. Паки (BSL, Sildur's, Solas, Complementary,
+Pastel) объявляют `uniform.float.framemod8 = frameCounter % 8` сами через движок custom
+uniforms. Хардкод и оба шима в `ProgramUniforms` удалены; 11 прежних отказов должны уйти без
+спецкода. Статус — `compiled only`.
+
+**verified 2026-11-12 (современный Oculus): `darknessFactor`.** В baseline 1.16.5 он объявлен
+внешним (`ExternallyManagedUniforms:16`), но поставщика не имел — отсюда 3 отказа. В 1.12.2
+эффекта Darkness нет, поэтому значение равно «эффект отсутствует» = 0.0; зарегистрировано
+константой в `generalCommonUniforms` и как вход движка выражений. Статус — `compiled only`.
+
+**verified 2026-11-12 (современный Oculus): `BiomeUniforms`.** В baseline 1.16.5 класса нет
+вовсе; в современном Oculus — PER_TICK `biome`, `biome_category`, `biome_precipitation`,
+`rainfall`, `temperature`. Порт: Forge `BiomeDictionary` вместо тегов биомов,
+`Biome.getIdForBiome` вместо registration-order id. `SAVANNA` намеренно падает в `PLAINS`
+(современный объявляет категорию, но никогда её не возвращает). Статус — `compiled only`,
+в клиенте `unverified`.
+
+**Сборка и деплой (2026-11-12 12:41).** `clean compileJava` + `reobfJar` (checkstyle) —
+зелёные. Развёрнут `oculus-mc1.12.2-0.1.jar`, 3 236 781 Б, SHA-256
+`F4C23BC74D651457C2BAC2F5D87F0D8C9E424A3E24305B78F9222668B965E8B2`; бэкап
+`.bak-20261112-1241`. Хэши источника и цели совпали. В клиенте НЕ проверено.
+
+## 2026-11-12 14:18 — SOE при отказе пака: виноват инструмент, а не catch; BIOME_*/CAT_* в выражениях
+
+**verified 2026-11-12 (crash-report `crash-2026-11-12_13.10.37-client.txt`): механизм
+`StackOverflowError`.** 144 одинаковых цикла, по 2 кадра `loadExternalShaderpack` на цикл (288
+кадров): `Iris.loadExternalShaderpack:332` -> `Minecraft.func_147108_a:989` (показ
+`FeatureMissingErrorScreen`) -> `ShaderPackScreen.func_146281_b:416` (`onGuiClosed`) ->
+`ShaderPackScreen.applyChanges:454` -> `IrisApiV0ConfigImpl.setShadersEnabledAndApply:28` ->
+`Iris.reload:554` -> `loadShaderpack:219` -> `loadExternalShaderpack:239` ->
+`isValidShaderpack:480` (`Files.newFileSystem`). Причина цикла — синхронный
+`displayGuiScreen` из catch: 1.12.2 сначала закрывает старый экран, `onGuiClosed` снова
+применяет конфиг (`enableShaders=false` в конфиге, тумблер в GUI всё ещё `true`), что снова
+включает шейдеры и перезагружает пак. Конфиг и тумблер расходятся на каждом цикле.
+
+**DEAD (опровергнуто): «отказ пака не срабатывает, catch не достигается».** В логе
+109 580 строк ноль `[PACK-REJECTED]`, ноль `FeatureMissingErrorScreen`, ноль
+`unsupported.pack` — но это следствие битого логгера, а не отсутствия отказа.
+
+**verified 2026-11-12 (исходники порта): `IrisLogging` терял аргументы WARN.**
+В `IrisLogging` был `warn(Object...)`, но не было `warn(String, Object...)`; вызов
+`Iris.logger.warn("... {}", name)` разрешался в `warn(Object...)`, и в лог попадала строка
+`[Ljava.lang.Object;@<hash>`. Так были уничтожены ~45 сообщений об отказе перед крашем.
+`IrisLogging` переписан на набор перегрузок современного Oculus: `warn(String, Object...)`,
+`warn(Throwable)`, `fatal(String, Throwable)` и т.д.; `warn(Object...)` удалён.
+
+**compiled only (в клиенте `unverified`): отложенный показ экрана ошибки.**
+`Iris.java` в catch по `UnsupportedFeaturesException` больше не вызывает
+`Minecraft.displayGuiScreen` синхронно, а ставит задачу через `Minecraft.addScheduledTask`
+на следующий тик. Это разрывает цепочку `onGuiClosed -> applyChanges -> reload` в том же
+стеке. Проверять: экран ошибки появляется, пак выключен в конфиге, рекурсии и SOE нет.
+
+**verified 2026-11-12 (современный Oculus, iris-ref): почему `BIOME_*`/`CAT_*` не доходили.**
+Современный `PropertiesPreprocessor` снимает `#` с каждой непустой строки, не начинающейся с
+известной директивы, и отдаёт её препроцессору — то есть макросы раскрываются и в строках
+свойств (`Oculus/.../preprocessor/PropertiesPreprocessor.java:83-99`). Порт сохранил приём
+1.16.5: каждая не-`#` строка оборачивается в `#warning IRIS_PASSTHROUGH <line>`, поэтому
+макросы в `shaders.properties` не раскрывались, и `BIOME_SWAMP`/`CAT_*` попадали в парсер
+выражений как имена юниформ (10 отказов `Failed to resolve uniform`).
+
+**compiled only (в клиенте `unverified`): точечное раскрытие значения выражения.**
+Добавлен `PropertiesPreprocessor.preprocessExpression(value, environmentDefines)`; оба ветвления
+`variable.` и `uniform.` в `ShaderProperties` раскрывают `value` перед
+`customUniforms.addVariable(...)`. Файл свойств в целом по-прежнему идёт через passthrough,
+поэтому имена опций и ключи не меняются. Это осознанное отклонение от современного Oculus:
+там passthrough-хака нет, а здесь он нужен остальному разбору `shaders.properties`.
+Раскрытие применяется только к выражениям custom uniforms — единственному месту, где
+встречаются `BIOME_*`/`CAT_*`.
+
+**Проверка прибора (JCPP).** Попытка собрать отдельный пробник `JcppProbe` на jcpp 1.4.14
+не удалась: инструменты запретили запись в `build\tmp\jcpptest` и запуск шелла в том же
+вызове. Вывод о раскрытии макросов в выражениях опирается только на код современного
+Oculus; в клиенте он не подтверждён — статус `compiled only`.
+
+**DEAD (опровергнуто): «дубли `darknessFactor` — ошибка порта».** Современный Oculus ведёт
+себя так же: `CustomUniforms.assignTo` включает входные юниформы в `uniformOrder`, и
+`ProgramUniforms.Builder.location` предупреждает о повторной регистрации того же имени.
+Это не дефект 1.12.2-порта; правок не вносилось.
+
+**Сборка и деплой (2026-11-12 14:18).** `clean compileJava` (7 мин 27 с; перед этим убиты
+зависшие Gradle-JVM, иначе `compilePatchedMcJava` падал с `OutOfMemoryError: GC overhead
+limit exceeded` при форкнутом воркере `-Xmx512m`) и `reobfJar` (checkstyle) — зелёные.
+Развёрнут `oculus-mc1.12.2-0.1.jar`, 3 239 484 Б, SHA-256
+`6B56DEE191B9FFB657D0D7D5F5E5DE85AB54380B4EE280FD7042E1529B718C2F`; бэкап
+`.bak-20261112-1418` (3 239 488 Б). Хэши источника и цели совпали. В клиенте НЕ проверено.
+
+## 2026-11-12 17:20 — теневая карта Mellow измерена: она корректна
+
+**verified 2026-11-12 (in-client, зонд `[SHADOWMAP]`, 259 строк, Mellow-v3.5,
+`sunPathRotation=0`, `shadowDistance=96`, `shadowMapResolution=512`).** Зонд читает весь depth
+attachment теневой карты раз в 5 с (один глобальный таймер) и печатает классы значений, а не
+один пиксель.
+
+Устойчивое состояние: `complete=true occluded=216714/262144 (82.7%) min=0.3968 max=0.5679
+mean=0.4683 above06=0 below04=115 glErr=0`.
+
+- **DEAD (опровергнуто): «террейн не попадает в теневую карту / карта пуста».** 82.7% текселей
+  заняты геометрией; на первом кадре после загрузки `occluded=0`, на следующих — полная карта.
+- **DEAD (опровергнуто): «диапазон глубины не совпадает с `distort(z*0.2)` пака».** Mellow
+  сжимает z в 0.2 и читает обратно тем же преобразованием; ожидаемая полоса [0.4, 0.6],
+  измеренная 0.3968…0.5679; `above06=0`, `below04` — 115 текселей (0.04%), т.е. выбросы, а не
+  систематический сдвиг.
+- **DEAD (опровергнуто): «матрица в юниформе отличается от матрицы растеризации».** В
+  `[SHADOWX]` `mv3=(0.313129, 2.3642578, -99.64011)` ровно равно `glMv3`, `pj=(0.010416667,
+  0.010416667, -0.007814026, -1.0003906)` ровно равно `glPj`; `hpl=96`, `res=512`, `sun=0.0`,
+  `ang=0.35890797` не меняются от поворота камеры.
+- Каждый пак пересоздаёт карту своего размера (512/1024/2048), `complete=true`, `glErr=0`.
+  `[SHADOWMAP] readback failed` — 0.
+
+Вывод: дефект не в содержимом и не в матрицах теневой карты, а в выборке/последующей обработке
+(PCF-дither `dither(gl_FragCoord.xy)` + TAA-история Mellow). Следующий тест — `SHADOW_FILTER=0`
+и `SHADOW_MAP_RESOLUTION=2048` в паке; если полосы остаются, следующий подозреваемый — история
+кадров/TAA, а не `ShadowRenderer`.
+
+
+
+## 2026-11-13 — Complementary падал в ваниль из-за опции в мёртвой ветке фичи
+
+**verified 2026-11-12 по логу клиента (сессия 19:19–19:45) и по распакованному паку.**
+
+Симптом: Complementary Unbound r5.2.2 и Reimagined r5.5.1 грузятся, но картинка
+полностью ванильная. В логе при каждом включении: `Failed to create shader rendering
+pipeline` → `RuntimeException: Shader compilation failed!` → `Failed to compile COMPUTE
+shader for program shadowcomp.csh`, `0(1446) : error C1503: undefined variable
+"voxel_sampler"` (у Reimagined — `0(1522)`); стек
+`ShadowCompositeRenderer.createComputes(ShadowCompositeRenderer.java:307|310)` →
+`ProgramBuilder.beginCompute(ProgramBuilder.java:73)`. Повторы: 19:23:17, 19:23:34,
+19:23:41, 19:23:46, 19:24:14, 19:25:27, 19:25:30, 19:33:38, 19:33:44.
+
+Причина (каждое звено проверено):
+- пак объявляет `iris.features.optional = CUSTOM_IMAGES` (`shaders.properties:126`);
+- в порте `FeatureFlags` не содержит `CUSTOM_IMAGES`, поэтому
+  `IRIS_FEATURE_CUSTOM_IMAGES` не определён, `lib/common.glsl:30` идёт в `#else`
+  и `COLORED_LIGHTING` компилируется в 0;
+- `lib/uniforms.glsl:122-126` при `COLORED_LIGHTING == 0` выбрасывает
+  `uniform usampler3D voxel_sampler;`, а `program/shadowcomp.glsl:88` использует его
+  без защиты;
+- при этом сохранённое `COLORED_LIGHTING=384`
+  (`G:\Minecraft\game\home\Forge 1.12.2\shaderpacks\ComplementaryUnbound_r5.2.2.zip.txt`)
+  всё равно попадало в `PropertiesPreprocessor` как макрос, поэтому
+  `#if COLORED_LIGHTING == 0` в `shaders.properties:103` было ложным и
+  `program.world0/shadowcomp.enabled=false` не подставлялось.
+
+Фикс (в дереве, `compiled only`): `ShaderPackOptions.findUnsupportedFeatureBranchLines`
+находит строки в заведомо мёртвых ветках, гейтованных неподдерживаемым
+`IRIS_FEATURE_*`, а `declaredOptionName` вытаскивает из них имя опции; сохранённые
+значения этих опций отбрасываются до построения `MutableOptionValues`. Сама опция
+остаётся в `OptionSet` — иначе `OptionMenuElement.create` (`OptionMenuElement.java:44`)
+кинет `IllegalArgumentException` на её имя из `screen.PERFORMANCE_SETTINGS` и пак не
+загрузится. В результате `COLORED_LIGHTING` остаётся на дефолте 0, и
+`shaders.properties` и GLSL согласованно видят 0.
+Правило консервативное: `||`, `#elif` и отрицания не считаются мёртвыми. В Iris и
+современном Oculus такого правила нет, потому что там `CUSTOM_IMAGES` поддерживается
+(`FeatureFlags.java:14` в `I:\MINECRAFT_MODS\Oculus`), — это осознанное отличие порта.
+
+**DEAD (опровергнуто): «Complementary ломается из-за последних правок теневого
+прохода (`renderChunksMany` / distance-only frustum)».** Ошибка — компиляция
+compute-программы `shadowcomp.csh`, к содержимому теневой карты отношения не имеет.
+
+**DEAD (опровергнуто): «пак отвергнут из-за требуемых фич».** Для Complementary в логе
+нет `[PACK-REJECTED]`; отказы той же сессии относятся к Noble, RenderPearl, Reverie,
+Shrimple.
+
+**Найдено попутно (не исправлено):** `shadow.culling = reversed` в современном Oculus
+разбирается в `ShadowCullState {DEFAULT, ADVANCED, REVERSED, DISTANCE}`
+(`ShaderProperties.java:179-189`) и включает `ReversedAdvancedShadowCullingFrustum`
+(`ShadowRenderer.createShadowFrustum:296-343`); порт хранит `OptionalBoolean` и
+печатает `Unexpected value for boolean key shadow.culling … got reversed` (21 раз
+в сессии, Mellow).
+
+
+## 2026-11-13 — Complementary рендерится: option-gate подтверждён в клиенте
+
+**verified 2026-11-13 по `latest.log`, сессия 18:12:58–18:16:58** (холодный
+перезапуск после деплоя `oculus-mc1.12.2-0.1.jar` 3 245 270 Б, SHA-256
+`204831B8…`, бэкап `.bak-20261113-1811`).
+
+- 18:15:26 `Using shaderpack: ComplementaryUnbound_r5.2.2.zip`; в ту же секунду
+  ровно одна строка
+  `[OPTION-GATE] ignoring stored value for COLORED_LIGHTING: its declaration is
+  inside a branch gated by a feature this port does not support`.
+- 18:15:26 `Creating pipeline for dimension NamespacedId{minecraft:overworld}` →
+  18:15:28 `Installed shader pipeline: DeferredWorldRenderingPipeline`. Пак
+  рендерится, а не падает в ваниль.
+- За всю сессию: 0 × `Failed to compile COMPUTE shader`, 0 ×
+  `Failed to create shader rendering pipeline`, 0 × `error C1503`, 0 ×
+  `voxel_sampler`, 0 × `Shader compilation failed`.
+- `Restored default Sodium shader pipeline` встретился трижды, и все три —
+  штатные: 18:15:26 перед установкой пака; 18:16:39 при переключении на BSL
+  (следом `Destroying pipeline` → `Using shaderpack: BSL_v10.1.8.zip` →
+  `Creating pipeline`); 18:16:57 при выходе из мира. Ни одна из них не является
+  fallback-ом после ошибки компиляции.
+- Reimagined r5.5.1 в этой сессии не включался — для него статус остаётся
+  `unverified` (механизм тот же, сохранённое значение 512).
+
+**DEAD (опровергнуто): «фикс сломает загрузку пака: `OptionMenuElement.create`
+кинет `IllegalArgumentException` на неизвестный элемент».** Опция осталась
+зарегистрированной, отброшено только сохранённое значение; пак загрузился и
+построил pipeline.
+
+**Найдено попутно, не исправлено (`unverified`):** при загрузке Complementary
+пять пойманных исключений `java.lang.RuntimeException: Unknown variable:
+BIOME_NETHER_WASTES`, далее `BIOME_CRIMSON_FOREST`, `BIOME_WARPED_FOREST`,
+`BIOME_BASALT_DELTAS`, `BIOME_SOUL_SAND_VALLEY`; стек —
+`ExpressionResolver.resolveExpressionInternal:226` →
+`CustomUniforms.<init>` (`DeferredWorldRenderingPipeline.<init>:184`). Исключения
+не прерывают создание pipeline, но какие uniform-ы при этом теряются — не
+проверено. Похоже, выражения пака обращаются к именам биомов 1.16+, которых в
+1.12.2 нет (`nether_wastes` и т.д.); к option-gate это отношения не имеет,
+отдельная задача.
+
+**Не исследовано в этом срезе:** `Unknown variable: PPT_RAIN` / `PPT_SNOW`
+(photon v1.4) и `Invalid alpha test directive for gbuffers_skybasic: false`
+(Mellow v3.5) — другие паки, другая подсистема; в этом срезе не трогались.

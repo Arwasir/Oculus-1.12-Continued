@@ -16,6 +16,10 @@ public class IrisLogging {
         this.logger.fatal(fatal);
     }
 
+    public void fatal(String fatal, Throwable t) {
+        this.logger.fatal(fatal, t);
+    }
+
     public void error(String error) {
         this.logger.error(error);
     }
@@ -32,12 +36,16 @@ public class IrisLogging {
         this.logger.warn(warning);
     }
 
+    public void warn(String warning, Object... o) {
+        this.logger.warn(warning, o);
+    }
+
     public void warn(String warning, Throwable t) {
         this.logger.warn(warning, t);
     }
 
-    public void warn(Object... o) {
-        this.logger.warn(o);
+    public void warn(Throwable t) {
+        this.logger.warn("", t);
     }
 
     public void info(String info) {

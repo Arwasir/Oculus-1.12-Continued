@@ -9,6 +9,7 @@ import net.coderbot.iris.shaderpack.ProgramSet;
 import net.coderbot.iris.shaderpack.ProgramSource;
 import net.coderbot.iris.uniforms.CommonUniforms;
 import net.coderbot.iris.uniforms.builtin.BuiltinReplacementUniforms;
+import net.coderbot.iris.uniforms.custom.CustomUniforms;
 
 import java.util.Map;
 import java.util.Objects;
@@ -21,6 +22,7 @@ public class SodiumTerrainPipeline {
     private final IntFunction<ProgramSamplers> createShadowSamplers;
     private final IntFunction<ProgramImages> createTerrainImages;
     private final IntFunction<ProgramImages> createShadowImages;
+    private final CustomUniforms customUniforms;
     Optional<String> terrainVertex = Optional.empty();
     Optional<String> terrainGeometry = Optional.empty();
     Optional<String> terrainFragment = Optional.empty();
@@ -37,8 +39,10 @@ public class SodiumTerrainPipeline {
                                  ProgramSet programSet, IntFunction<ProgramSamplers> createTerrainSamplers,
                                  IntFunction<ProgramSamplers> createShadowSamplers,
                                  IntFunction<ProgramImages> createTerrainImages,
-                                 IntFunction<ProgramImages> createShadowImages) {
+                                 IntFunction<ProgramImages> createShadowImages,
+                                 CustomUniforms customUniforms) {
         this.parent = Objects.requireNonNull(parent);
+        this.customUniforms = Objects.requireNonNull(customUniforms);
 
         Optional<ProgramSource> terrainSource = first(programSet.getGbuffersTerrain(), programSet.getGbuffersTexturedLit(), programSet.getGbuffersTextured(), programSet.getGbuffersBasic());
         Optional<ProgramSource> translucentSource = first(programSet.getGbuffersWater(), terrainSource);
@@ -138,13 +142,18 @@ public class SodiumTerrainPipeline {
         return shadowFragment;
     }
 
-    public ProgramUniforms initUniforms(int programId) {
+    public ProgramUniforms.Builder initUniforms(int programId) {
         ProgramUniforms.Builder uniforms = ProgramUniforms.builder("<sodium shaders>", programId);
 
         CommonUniforms.addCommonUniforms(uniforms, programSet.getPack().getIdMap(), programSet.getPackDirectives(), parent.getFrameUpdateNotifier());
+        customUniforms.assignTo(uniforms);
         BuiltinReplacementUniforms.addBuiltinReplacementUniforms(uniforms);
 
-        return uniforms.buildUniforms();
+        return uniforms;
+    }
+
+    public CustomUniforms getCustomUniforms() {
+        return customUniforms;
     }
 
     public boolean hasShadowPass() {

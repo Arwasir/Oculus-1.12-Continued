@@ -124,6 +124,11 @@ public class IrisRenderSystem {
         GL20.glUniform3f(location, v0, v1, v2);
     }
 
+    public static void uniform3i(int location, int v0, int v1, int v2) {
+        //// RenderSystem.assertThread(RenderSystem::isOnRenderThreadOrInit);
+        GL20.glUniform3i(location, v0, v1, v2);
+    }
+
     public static void uniform4f(int location, float v0, float v1, float v2, float v3) {
         //// RenderSystem.assertThread(RenderSystem::isOnRenderThreadOrInit);
         GL20.glUniform4f(location, v0, v1, v2, v3);
@@ -189,12 +194,16 @@ public class IrisRenderSystem {
 
     public static String getActiveUniform(int program, int index, IntBuffer size, IntBuffer type, ByteBuffer name) {
         //// RenderSystem.assertThread(RenderSystem::isOnRenderThreadOrInit);
-        // LWJGL 2 void overload fills size, type, and name buffer
+        // LWJGL 2: `length` is a required out-parameter. Passing null leaves the name buffer's
+        // position at 0, so deriving the string length from the buffer produced "" for every
+        // uniform and silently disabled ProgramUniforms.buildUniforms()'s unsupported-uniform
+        // scan. Query the real length (including the NUL terminator) instead.
+        IntBuffer length = org.lwjgl.BufferUtils.createIntBuffer(1);
         name.clear();
-        GL20.glGetActiveUniform(program, index, null, size, type, name);
-        name.flip();
-        int len = name.remaining();
-        byte[] bytes = new byte[len];
+        GL20.glGetActiveUniform(program, index, length, size, type, name);
+        int len = Math.min(length.get(0), name.capacity());
+        byte[] bytes = new byte[Math.max(len, 0)];
+        name.clear();
         name.get(bytes);
         return new String(bytes, java.nio.charset.StandardCharsets.US_ASCII).trim();
     }

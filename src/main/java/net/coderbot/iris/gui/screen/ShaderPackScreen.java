@@ -452,6 +452,11 @@ public class ShaderPackScreen extends GuiScreen implements HudHideable {
         if (!name.equals(previousPackName) || enabled != previousShadersEnabled || !Iris.getShaderPackOptionQueue().isEmpty() || Iris.shouldResetShaderPackOptionsOnNextReload()) {
             Iris.getIrisConfig().setShaderPackName(name);
             IrisApi.getInstance().getConfig().setShadersEnabledAndApply(enabled);
+
+            // A rejected pack disables shaders inside the reload and leaves the config at false.
+            // Without this resync the toggle keeps its old value, and the next onGuiClosed sees
+            // enabled != previousShadersEnabled and applies the same rejected pack again.
+            this.shaderPackList.getTopButtonRow().shadersEnabled = Iris.getIrisConfig().areShadersEnabled();
         }
 
         refreshForChangedPack();

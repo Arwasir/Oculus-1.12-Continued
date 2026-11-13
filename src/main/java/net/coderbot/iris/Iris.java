@@ -4,10 +4,12 @@ import com.google.common.base.Throwables;
 import io.github.singlerr.TextComponentExtension;
 import lombok.experimental.ExtensionMethod;
 import net.coderbot.iris.config.IrisConfig;
+import net.coderbot.iris.features.FeatureFlags;
 import net.coderbot.iris.gl.GLDebug;
 import net.coderbot.iris.gl.IrisRenderSystem;
 import net.coderbot.iris.gl.shader.StandardMacros;
 import net.coderbot.iris.gbuffer_overrides.state.StateTracker;
+import net.coderbot.iris.gui.FeatureMissingErrorScreen;
 import net.coderbot.iris.gui.screen.ShaderPackScreen;
 import net.coderbot.iris.pipeline.DeferredWorldRenderingPipeline;
 import net.coderbot.iris.pipeline.FixedFunctionWorldRenderingPipeline;
@@ -17,6 +19,7 @@ import net.coderbot.iris.shaderpack.DimensionId;
 import net.coderbot.iris.shaderpack.OptionalBoolean;
 import net.coderbot.iris.shaderpack.ProgramSet;
 import net.coderbot.iris.shaderpack.ShaderPack;
+import net.coderbot.iris.shaderpack.UnsupportedFeaturesException;
 import net.coderbot.iris.shaderpack.discovery.ShaderpackDirectoryManager;
 import net.coderbot.iris.shaderpack.materialmap.NamespacedId;
 import net.coderbot.iris.shaderpack.option.OptionSet;
@@ -26,6 +29,8 @@ import net.coderbot.iris.shaderpack.option.values.OptionValues;
 import net.coderbot.iris.shadows.ShadowRenderingState;
 import net.coderbot.iris.texture.pbr.PBRTextureManager;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiScreen;
 import net.minecraft.client.multiplayer.WorldClient;
 import net.minecraft.client.renderer.GlStateManager;
 import net.minecraft.client.renderer.OpenGlHelper;
@@ -43,6 +48,7 @@ import net.minecraftforge.fml.common.ModContainer;
 import net.minecraftforge.fml.common.event.FMLPreInitializationEvent;
 import net.minecraftforge.fml.common.eventhandler.SubscribeEvent;
 import net.minecraftforge.fml.common.gameevent.InputEvent;
+import net.minecraftforge.fml.common.gameevent.TickEvent;
 import net.minecraftforge.fml.relauncher.FMLLaunchHandler;
 import org.apache.commons.lang3.tuple.Pair;
 import org.jetbrains.annotations.NotNull;
@@ -55,10 +61,12 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.file.*;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Properties;
 import java.util.stream.Stream;
+import java.util.stream.Collectors;
 import java.util.zip.ZipError;
 import java.util.zip.ZipException;
 
@@ -94,6 +102,10 @@ public class Iris {
     private static boolean resetShaderPackOptions = false;
     private static String IRIS_VERSION;
     private static boolean fallback;
+
+    // Screen queued by the pack-rejection path; displayed from ClientTickEvent so that the
+    // screen which triggered the reload has already finished its onGuiClosed().
+    private static GuiScreen pendingErrorScreen;
 
     public Iris() {
     }
@@ -255,6 +267,8 @@ public class Iris {
                 logger.error("Failed to load the shaderpack \"{}\"!", name);
                 logger.error("", e);
 
+                closeShaderPackZip();
+
                 return false;
             }
 
@@ -262,6 +276,7 @@ public class Iris {
                 shaderPackPath = optionalPath.get();
             } else {
                 logger.error("Could not load the shaderpack \"{}\" because it appears to lack a \"shaders\" directory", name);
+                closeShaderPackZip();
                 return false;
             }
         } else {
@@ -276,6 +291,7 @@ public class Iris {
 
         if (!Files.exists(shaderPackPath)) {
             logger.error("Could not load the shaderpack \"{}\" because it appears to lack a \"shaders\" directory", name);
+            closeShaderPackZip();
             return false;
         }
 
@@ -302,9 +318,49 @@ public class Iris {
             changedConfigsValues.getStringValues().forEach(configsToSave::setProperty);
 
             tryUpdateConfigPropertiesFile(shaderPackConfigTxt, configsToSave);
+        } catch (UnsupportedFeaturesException e) {
+            // Handle rejection only after construction has unwound. Never call reload()
+            // from a ShaderPack constructor: that closes a ZIP which is still in use.
+            logger.warn("[PACK-REJECTED] {}: {}", name, e.getMessage());
+            currentPack = null;
+            closeShaderPackZip();
+            irisConfig.setShadersEnabled(false);
+            try {
+                irisConfig.save();
+            } catch (IOException saveError) {
+                logger.error("Error saving shader configuration after pack rejection", saveError);
+            }
+
+            if (Minecraft.getMinecraft().currentScreen instanceof ShaderPackScreen) {
+                List<FeatureFlags> flags = e.getFeatureNames().stream()
+                        .map(FeatureFlags::getValue).collect(Collectors.toList());
+                List<String> humanReadableNames = flags.stream()
+                        .map(FeatureFlags::getHumanReadableName).collect(Collectors.toList());
+
+                GuiScreen rejectedFrom = Minecraft.getMinecraft().currentScreen;
+
+                // 1.12.2's displayGuiScreen() calls the current screen's onGuiClosed() before
+                // swapping screens, and ShaderPackScreen.onGuiClosed() applies its pending
+                // selection by calling reload() again. Opening the error screen synchronously
+                // from here therefore re-entered the loader through this same catch until the
+                // stack overflowed (crash-2026-11-12_13.10.37-client.txt, 144 cycles).
+                // Minecraft.addScheduledTask() is not a deferral either: on the client thread it
+                // runs the runnable inline, which reproduced the same cycle 935 times
+                // (crash-2026-11-12_14.28.09-client.txt). Defer to ClientTickEvent instead.
+                pendingErrorScreen = new FeatureMissingErrorScreen(
+                        rejectedFrom,
+                        new TextComponentTranslation("iris.unsupported.pack"),
+                        new TextComponentTranslation("iris.unsupported.pack.description",
+                                FeatureFlags.getInvalidStatus(flags),
+                                String.join(", ", humanReadableNames)));
+            }
+            return false;
         } catch (Exception e) {
             logger.error("Failed to load the shaderpack \"{}\"!", name);
             logger.error("", e);
+
+            currentPack = null;
+            closeShaderPackZip();
 
             return false;
         }
@@ -561,9 +617,15 @@ public class Iris {
         // Close the zip filesystem that the shaderpack was loaded from
         //
         // This prevents a FileSystemAlreadyExistsException when reloading shaderpacks.
-        if (zipFileSystem != null) {
+        closeShaderPackZip();
+    }
+
+    private static void closeShaderPackZip() {
+        FileSystem closing = zipFileSystem;
+        zipFileSystem = null;
+        if (closing != null) {
             try {
-                zipFileSystem.close();
+                closing.close();
             } catch (NoSuchFileException e) {
                 logger.warn("Failed to close the shaderpack zip when reloading because it was deleted, proceeding anyways.");
             } catch (IOException e) {
@@ -741,5 +803,16 @@ public class Iris {
     @SubscribeEvent
     public void onKeyInput(InputEvent.KeyInputEvent event) {
         handleKeybinds(Minecraft.getMinecraft());
+    }
+
+    @SubscribeEvent
+    public void onClientTick(TickEvent.ClientTickEvent event) {
+        if (event.phase != TickEvent.Phase.START || pendingErrorScreen == null) {
+            return;
+        }
+
+        GuiScreen screen = pendingErrorScreen;
+        pendingErrorScreen = null;
+        Minecraft.getMinecraft().displayGuiScreen(screen);
     }
 }

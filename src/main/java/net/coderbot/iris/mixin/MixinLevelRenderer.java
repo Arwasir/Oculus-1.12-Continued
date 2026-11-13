@@ -18,6 +18,7 @@ import net.minecraft.client.renderer.EntityRenderer;
 import net.minecraft.client.renderer.GlStateManager;
 import net.minecraft.client.renderer.ItemRenderer;
 import net.minecraft.client.renderer.RenderGlobal;
+import net.minecraft.client.renderer.entity.RenderManager;
 import net.minecraft.client.renderer.tileentity.TileEntityRendererDispatcher;
 import net.minecraft.entity.Entity;
 import org.lwjgl.BufferUtils;
@@ -64,6 +65,11 @@ public class MixinLevelRenderer {
 
     @Unique
     private static long iris$lastShadowLog;
+
+    // TEMPORARY [SHADOW-ENTITY-CTX]: one global window, not per entity/program.
+    // Remove after cold-entry XP-orb and tile-entity lifecycle validation.
+    @Unique
+    private static long iris$lastShadowContextLog;
 
     @Unique
     private static int iris$depthKeepLogCounter;
@@ -211,6 +217,38 @@ public class MixinLevelRenderer {
 
         iris$shadowLevelRenderer.setCamera(cameraEntity, partialTicks);
 
+        // This hook precedes RenderGlobal.renderEntities, which normally prepares both
+        // dispatchers before drawing anything. Updating the draw origin alone is insufficient:
+        // RenderXPOrb reads RenderManager.options (null on a fresh manager until preparation),
+        // and tile-entity renderers also need the current world/camera/texture context.
+        // Use the same player-camera context as vanilla; the shadow matrices are installed
+        // separately by ShadowRenderer. These are current-frame inputs, not temporary light-
+        // camera overrides, so the subsequent vanilla preparation can repeat them unchanged.
+        RenderManager renderManager = iris$shadowLevelRenderer.getEntityRenderDispatcher();
+        long contextNow = System.currentTimeMillis();
+        boolean logContext = contextNow - iris$lastShadowContextLog >= 5000L;
+        if (logContext) {
+            iris$lastShadowContextLog = contextNow;
+            // TEMPORARY: null options before preparation supports the cold-entry crash
+            // mechanism; non-null at a reproduced failing draw would refute that mechanism.
+            Iris.logger.info("[SHADOW-ENTITY-CTX] before options={} worldCurrent={} cameraCurrent={}",
+                    renderManager.options != null, renderManager.world == mc.world,
+                    renderManager.renderViewEntity == cameraEntity);
+        }
+
+        TileEntityRendererDispatcher.instance.prepare(mc.world, mc.getTextureManager(),
+                mc.fontRenderer, cameraEntity, mc.objectMouseOver, partialTicks);
+        renderManager.cacheActiveRenderInfo(mc.world, mc.fontRenderer, cameraEntity,
+                mc.pointedEntity, mc.gameSettings, partialTicks);
+
+        if (logContext) {
+            Iris.logger.info("[SHADOW-ENTITY-CTX] prepared optionsCurrent={} worldCurrent={}"
+                            + " cameraCurrent={} viewYaw={} viewPitch={}",
+                    renderManager.options == mc.gameSettings, renderManager.world == mc.world,
+                    renderManager.renderViewEntity == cameraEntity,
+                    renderManager.playerViewY, renderManager.playerViewX);
+        }
+
         // Vanilla refreshes the entity / block-entity draw origin only in
         // RenderGlobal.renderEntities (RenderGlobal:598-604), which runs after this hook. Without
         // this, the shadow pass would place entities and block entities using the previous frame's
@@ -224,7 +262,7 @@ public class MixinLevelRenderer {
         TileEntityRendererDispatcher.staticPlayerX = shadowOriginX;
         TileEntityRendererDispatcher.staticPlayerY = shadowOriginY;
         TileEntityRendererDispatcher.staticPlayerZ = shadowOriginZ;
-        iris$shadowLevelRenderer.getEntityRenderDispatcher().setRenderPosition(shadowOriginX, shadowOriginY, shadowOriginZ);
+        renderManager.setRenderPosition(shadowOriginX, shadowOriginY, shadowOriginZ);
 
         pipeline.renderShadows(iris$shadowLevelRenderer, null);
 

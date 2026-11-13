@@ -117,7 +117,7 @@ public class ProgramUniforms {
         } else if (type == GL20.GL_FLOAT_VEC3) {
             return UniformType.VEC3;
         } else if (type == GL20.GL_INT_VEC3) {
-            return null;
+            return UniformType.VEC3I;
         } else if (type == GL20.GL_FLOAT_MAT2) {
             return null;
         } else if (type == GL20.GL_FLOAT_VEC2) {
@@ -267,8 +267,7 @@ public class ProgramUniforms {
                 return OptionalInt.empty();
             }
 
-            // TODO: Temporary hack until custom uniforms are merged.
-            if ((!locations.containsKey(id) && !uniformNames.containsKey(name)) || name.equals("framemod8")) {
+            if (!locations.containsKey(id) && !uniformNames.containsKey(name)) {
                 locations.put(id, name);
                 uniformNames.put(name, type);
             } else {
@@ -335,12 +334,6 @@ public class ProgramUniforms {
                     }
 
                     continue;
-                }
-
-                // TODO: This is an absolutely horrific hack, but is needed until custom uniforms work.
-                if ("framemod8".equals(name) && expected == UniformType.FLOAT && provided == UniformType.INT) {
-                    SystemTimeUniforms.addFloatFrameMod8Uniform(this);
-                    provided = UniformType.FLOAT;
                 }
 
                 if (provided != null && provided != expected) {

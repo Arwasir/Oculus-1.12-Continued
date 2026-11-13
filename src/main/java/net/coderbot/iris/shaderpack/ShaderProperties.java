@@ -9,6 +9,7 @@ import net.coderbot.iris.gl.texture.TextureScaleOverride;
 import net.coderbot.iris.shaderpack.option.ShaderPackOptions;
 import net.coderbot.iris.shaderpack.preprocessor.PropertiesPreprocessor;
 import net.coderbot.iris.shaderpack.texture.TextureStage;
+import net.coderbot.iris.uniforms.custom.CustomUniforms;
 
 import java.io.IOException;
 import java.io.StringReader;
@@ -26,7 +27,7 @@ public class ShaderProperties {
     private final Map<String, List<String>> subScreenOptions = new HashMap<>();
     private final Map<String, Integer> subScreenColumnCount = new HashMap<>();
     // TODO: private Map<String, String> optifineVersionRequirements;
-    // TODO: Parse custom uniforms / variables
+    private final CustomUniforms.Builder customUniforms = new CustomUniforms.Builder();
     private final Object2ObjectMap<String, AlphaTestOverride> alphaTestOverrides = new Object2ObjectOpenHashMap<>();
     private final Object2FloatMap<String> viewportScaleOverrides = new Object2FloatOpenHashMap<>();
     private final Object2ObjectMap<String, TextureScaleOverride> textureScaleOverrides = new Object2ObjectOpenHashMap<>();
@@ -134,7 +135,33 @@ public class ShaderProperties {
             handleBooleanDirective(key, value, "supportsColorCorrection", bool -> supportsColorCorrection = bool);
 
             // TODO: Min optifine versions, shader options layout / appearance / profiles
-            // TODO: Custom uniforms
+
+            // Custom uniforms / variables, mirroring Oculus' ShaderProperties parsing.
+            // Java Properties has already folded backslash line continuations, which packs such
+            // as Mellow and E-LITE rely on.
+            handlePassDirective("variable.", key, value, pass -> {
+                String[] parts = pass.split("\\.");
+
+                if (parts.length != 2) {
+                    Iris.logger.warn("Custom variables should take the form of `variable.<type>.<name> = <expression>. Ignoring " + key);
+                    return;
+                }
+
+                customUniforms.addVariable(parts[0], parts[1],
+                        PropertiesPreprocessor.preprocessExpression(value, environmentDefines), false);
+            });
+
+            handlePassDirective("uniform.", key, value, pass -> {
+                String[] parts = pass.split("\\.");
+
+                if (parts.length != 2) {
+                    Iris.logger.warn("Custom uniforms should take the form of `uniform.<type>.<name> = <expression>. Ignoring " + key);
+                    return;
+                }
+
+                customUniforms.addVariable(parts[0], parts[1],
+                        PropertiesPreprocessor.preprocessExpression(value, environmentDefines), true);
+            });
 
             handlePassDirective("scale.", key, value, pass -> {
                 float scale;
@@ -606,5 +633,9 @@ public class ShaderProperties {
 
     public OptionalBoolean supportsColorCorrection() {
         return supportsColorCorrection;
+    }
+
+    public CustomUniforms.Builder getCustomUniforms() {
+        return customUniforms;
     }
 }

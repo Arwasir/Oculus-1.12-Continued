@@ -15,6 +15,13 @@ public class ProgramDirectives {
     private static final ImmutableList<String> LEGACY_RENDER_TARGETS = PackRenderTargetDirectives.LEGACY_RENDER_TARGETS;
 
     private final int[] drawBuffers;
+    /**
+     * True when the program had no {@code DRAWBUFFERS} / {@code RENDERTARGETS} directive at all,
+     * so {@link #drawBuffers} is an inferred default rather than an explicit declaration. Modern
+     * Oculus uses this to give shadow composite programs a two-target default; the screen-space
+     * composite chain keeps using {@link #getDrawBuffers()} unchanged.
+     */
+    private final boolean unknownDrawBuffers;
     private final float viewportScale;
     @Nullable
     private final AlphaTestOverride alphaTestOverride;
@@ -28,6 +35,8 @@ public class ProgramDirectives {
                               Optional<BlendModeOverride> blendModeOverride, List<BufferBlendInformation> bufferBlendInformations, ImmutableSet<Integer> mipmappedBuffers,
                               ImmutableMap<Integer, Boolean> explicitFlips) {
         this.drawBuffers = drawBuffers;
+        // withOverriddenDrawBuffers() supplies an explicit buffer list, so it is never "unknown".
+        this.unknownDrawBuffers = false;
         this.viewportScale = viewportScale;
         this.alphaTestOverride = alphaTestOverride;
         this.blendModeOverride = blendModeOverride;
@@ -49,15 +58,17 @@ public class ProgramDirectives {
         Optional<CommentDirective> optionalRendertargetsDirective = findRendertargetsDirective(source.getFragmentSource());
 
         Optional<CommentDirective> optionalCommentDirective = getAppliedDirective(optionalDrawbuffersDirective, optionalRendertargetsDirective);
-        drawBuffers = optionalCommentDirective.map(commentDirective -> {
-            if (commentDirective.getType() == CommentDirective.Type.DRAWBUFFERS) {
-                return parseDigits(commentDirective.getDirective().toCharArray());
-            } else if (commentDirective.getType() == CommentDirective.Type.RENDERTARGETS) {
-                return parseDigitList(commentDirective.getDirective());
-            } else {
-                throw new IllegalStateException("Unhandled comment directive type!");
-            }
-        }).orElse(new int[]{0});
+
+        if (optionalCommentDirective.isPresent()) {
+            CommentDirective commentDirective = optionalCommentDirective.get();
+            drawBuffers = commentDirective.getType() == CommentDirective.Type.DRAWBUFFERS
+                    ? parseDigits(commentDirective.getDirective().toCharArray())
+                    : parseDigitList(commentDirective.getDirective());
+            unknownDrawBuffers = false;
+        } else {
+            drawBuffers = new int[]{0};
+            unknownDrawBuffers = true;
+        }
 
         if (properties != null) {
             viewportScale = properties.getViewportScaleOverrides().getOrDefault(source.getName(), 1.0f);
@@ -153,6 +164,10 @@ public class ProgramDirectives {
 
     public int[] getDrawBuffers() {
         return drawBuffers;
+    }
+
+    public boolean hasUnknownDrawBuffers() {
+        return unknownDrawBuffers;
     }
 
     public float getViewportScale() {

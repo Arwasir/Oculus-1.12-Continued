@@ -21,6 +21,7 @@ import net.coderbot.iris.shaderpack.*;
 import net.coderbot.iris.shadows.ShadowRenderTargets;
 import net.coderbot.iris.uniforms.CommonUniforms;
 import net.coderbot.iris.uniforms.FrameUpdateNotifier;
+import net.coderbot.iris.uniforms.custom.CustomUniforms;
 import net.minecraft.client.Minecraft;
 import org.jetbrains.annotations.Nullable;
 import org.lwjgl.opengl.GL11;
@@ -45,6 +46,7 @@ public class FinalPassRenderer {
     private final FrameUpdateNotifier updateNotifier;
     private final CenterDepthSampler centerDepthSampler;
     private final Object2ObjectMap<String, IntSupplier> customTextureIds;
+    private final CustomUniforms customUniforms;
     private int lastColorTextureId;
     private int lastColorTextureVersion;
 
@@ -54,10 +56,12 @@ public class FinalPassRenderer {
                              CenterDepthSampler centerDepthSampler,
                              Supplier<ShadowRenderTargets> shadowTargetsSupplier,
                              Object2ObjectMap<String, IntSupplier> customTextureIds,
-                             ImmutableSet<Integer> flippedAtLeastOnce) {
+                             ImmutableSet<Integer> flippedAtLeastOnce,
+                             CustomUniforms customUniforms) {
         this.updateNotifier = updateNotifier;
         this.centerDepthSampler = centerDepthSampler;
         this.customTextureIds = customTextureIds;
+        this.customUniforms = customUniforms;
 
         final PackRenderTargetDirectives renderTargetDirectives = pack.getPackDirectives().getRenderTargetDirectives();
         final Map<Integer, PackRenderTargetDirectives.RenderTargetSettings> renderTargetSettings =
@@ -189,6 +193,7 @@ public class FinalPassRenderer {
 
             for (ComputeProgram computeProgram : finalPass.computes) {
                 if (computeProgram != null) {
+                    customUniforms.push(computeProgram);
                     computeProgram.dispatch(baseWidth, baseHeight);
                 }
             }
@@ -204,6 +209,7 @@ public class FinalPassRenderer {
             }
 
             finalPass.program.use();
+            customUniforms.push(finalPass.program);
             FullScreenQuadRenderer.INSTANCE.renderQuad();
 
             FullScreenQuadRenderer.end();
@@ -313,7 +319,10 @@ public class FinalPassRenderer {
         // TODO: Don't duplicate this with CompositeRenderer
         centerDepthSampler.setUsage(builder.addDynamicSampler(centerDepthSampler::getCenterDepthTexture, "iris_centerDepthSmooth"));
 
-        return builder.build();
+        customUniforms.assignTo(builder);
+        Program program = builder.build();
+        customUniforms.mapholderToPass(builder, program);
+        return program;
     }
 
     private ComputeProgram[] createComputes(ComputeSource[] compute, ImmutableSet<Integer> flipped, ImmutableSet<Integer> flippedAtLeastOnceSnapshot, Supplier<ShadowRenderTargets> shadowTargetsSupplier) {
@@ -351,7 +360,9 @@ public class FinalPassRenderer {
                 // TODO: Don't duplicate this with FinalPassRenderer
                 centerDepthSampler.setUsage(builder.addDynamicSampler(centerDepthSampler::getCenterDepthTexture, "iris_centerDepthSmooth"));
 
+                customUniforms.assignTo(builder);
                 programs[i] = builder.buildCompute();
+                customUniforms.mapholderToPass(builder, programs[i]);
 
                 programs[i].setWorkGroupInfo(source.getWorkGroupRelative(), source.getWorkGroups());
             }

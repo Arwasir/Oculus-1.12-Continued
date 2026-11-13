@@ -32,6 +32,29 @@ packs render; it says nothing about the other 12 directories.
 
 ---
 
+## Visual defects — active, 2026-11-12
+
+| ID | What | State | Next |
+| --- | --- | --- | --- |
+| V-01 | Pink/magenta streak coming from the sun, visible with every pack | `unverified`; DEAD: `debugTerrainView` setting, the `[SKYPATH]` mixin alone, `IrisLogging`. `sunPathRotation` set to 0 in-client (log: `sun=0.0`) and the user reports no visual change, so the sky-rotation injection is the next candidate to mark DEAD once the line is confirmed still visible | confirm the line at `sun=0.0`; in the 16:25–16:27 screenshots it shares the screen corner with the giant black `gbuffers_hand` cube, so check whether it is hand geometry, not sky |
+| V-02 | Random per-block darkening / banding on snow, tied to Mellow `DYNAMIC_SHADOWS`, changes with camera rotation | shadow map itself `verified 2026-11-12` in-client (`[SHADOWMAP]`): 82.7% occluded, depth 0.3968–0.5679 = Mellow's `distort(z*0.2)` band, `mv3==glMv3`, `pj==glPj`; DEAD: empty map, wrong depth range, uniform-vs-raster mismatch. Remaining: pack-side PCF dither `dither(gl_FragCoord.xy)` + TAA history | `SHADOW_FILTER=0` and `SHADOW_MAP_RESOLUTION=2048` in Mellow: if banding persists, probe TAA/history next, not `ShadowRenderer` |
+
+Related but distinct, already closed: horizon band (fixed and confirmed 2026-11-03), GL 1282 flood
+(verified 2026-10-24 as one invalid operation per frame in the main pass, not the shadow pass).
+
+---
+
+## Regressions and parity gaps — 2026-11-13
+
+| ID | What | State | Next |
+| --- | --- | --- | --- |
+| R-01 | Complementary Unbound/Reimagined renders fully vanilla: pipeline falls back after `Failed to compile COMPUTE shader for program shadowcomp.csh`, `error C1503: undefined variable "voxel_sampler"` | root cause `verified 2026-11-12` from the log: stored `COLORED_LIGHTING=384` reached the `shaders.properties` preprocessor while `IRIS_FEATURE_CUSTOM_IMAGES` (unsupported here) makes GLSL compile the option as 0, so `shadowcomp` stayed enabled with an undeclared uniform. Fix **`verified 2026-11-13`** for Unbound r5.2.2 (log 18:15:26–18:15:28: one `[OPTION-GATE] … COLORED_LIGHTING` line, `Installed shader pipeline`, zero compute/pipeline failures); Reimagined r5.5.1 was not loaded in that session, so it stays `unverified` | load Reimagined once and confirm the same three log facts |
+| R-04 | Complementary logs five caught `Unknown variable: BIOME_NETHER_WASTES / BIOME_CRIMSON_FOREST / BIOME_WARPED_FOREST / BIOME_BASALT_DELTAS / BIOME_SOUL_SAND_VALLEY` from `CustomUniforms.<init>` (`DeferredWorldRenderingPipeline:184`, `ExpressionResolver:226`); pipeline still installs | `unverified` — which uniforms are lost is unknown; the names look like 1.16+ biome ids the 1.12.2 resolver cannot map | check by `port-docs`/`mc-source` how `BiomeUniforms`/`CustomUniforms` name biomes in 1.12.2; no fix before the exact symbol is known |
+| R-02 | `shadow.culling = reversed` is rejected: 21 × `Unexpected value for boolean key shadow.culling … got reversed`, Mellow uses it with colored lighting | `unverified` gap vs modern Oculus, which has `ShadowCullState {DEFAULT, ADVANCED, REVERSED, DISTANCE}` (`ShaderProperties.java:179-189`) and `ReversedAdvancedShadowCullingFrustum` (`ShadowRenderer.createShadowFrustum:296-343`); our port stores `OptionalBoolean` | add the enum + reversed frustum by the modern code; then restore advanced culling as the DEFAULT branch (distance-only was a diagnostic fallback, the view dependence came from `renderChunksMany`) |
+| R-03 | User reports a "global shadow that does not follow the sun/moon" | `unverified`; screenshots not available to the agent; `[SHADOWX]`/`[SHADOWMAP]` on 12.11 prove the map, depth band and matrices correct and camera-independent | ask three facts: does the shadow direction match the sun's position in the sky, is it striped/blocky, is it a ground shadow or a full-frame darkening; no new probe before the answers |
+
+---
+
 ## Done — implemented and statically verified in this tree (2026-11-10)
 
 | ID | What | Evidence |
@@ -61,8 +84,9 @@ packs render; it says nothing about the other 12 directories.
 
 | ID | What | State | Next |
 | --- | --- | --- | --- |
-| P-01 | Unbound `gbuffers_hand` RGB becomes NaN inside its own shading path; final composite samples the alt buffer and shows black | `unverified` fix; root cause localised; `[HAND-PRE]`/`[HAND]`/`[HANDUNI]`/`[HANDFINAL]` probes added, not yet deployed | build → deploy → user run → `log-probe`; if uniforms finite, diff patched `gbuffers_hand` per pack |
+| P-01 | Unbound `gbuffers_hand` RGB becomes NaN inside its own shading path; final composite samples the alt buffer and shows black | `unverified` fix; root cause localised; `[HAND-PRE]`/`[HAND]`/`[HANDUNI]`/`[HANDFINAL]` probes added and deployed 2026-11-11, not yet exercised in-client | user run → `log-probe`; if uniforms finite, diff patched `gbuffers_hand` per pack |
 | P-02 | 16-pack static audit | analysis complete, this file is the consolidation | delete `docs/tmp_shader_audit.*` after the backlog below is accepted |
+| P-03 | Hand transparency in Unbound/Complementary and Sildur's (Reimagined solid): candidate is composite reading `depthtex1`/`depthtex0` where the hand must be, so depth-based fog/volumetrics composite over it | `implemented` 2026-11-04 (`copyPostHandDepth`), in-client `unverified`; references draw solid hand **before** translucents, 1.12.2 after, so the port must refresh `depthtex1` after the hand | `[DEPTH] pre-composite`: `noTrans.hand ≈ main.hand ≈ 0.5537` ⇒ depth is not the cause, inspect pack-specific composite path; still 0.88–0.99 ⇒ copy not executing / wrong buffer |
 
 ---
 
@@ -74,14 +98,15 @@ Size: **S** ≤ 1 file / low risk · **M** = parser + one renderer path · **L**
 | --- | --- | --- | --- | --- | --- |
 | B-01 | S | none today | `RENDERTARGETS` with `" 1"` tokens would throw `NumberFormatException` | `parseDigitList`: `trim()` each token; filter empty | unit-style check; no pack changes |
 | B-02 | S | none today | `DRAWBUFFERS` with spaces yields buffer `-1` | `parseDigits`: ignore non-digits after trim, log once if empty | same |
-| B-03 | S | Complementary (VERYHIGH/ULTRA), Photon, Bliss | coloured-lighting floodfill never runs (`shadowcomp.csh` parsed, never dispatched); `getShadowCompCompute()` has **no call site** | dispatch `getShadowCompCompute()` before shadow pass, same place as `shadowComputes` | `[SHADOWCOMP]` log: N programs dispatched when `COLORED_LIGHTING>0`; no GL 1286 |
-| B-04 | M | Complementary, Noble, Bliss | `image.<name> = ...` directives in `shaders.properties` are not parsed at all; `voxel_img`/`floodfill_img*` never created/bound | parse `image.*` (name + 9-token spec) into custom image data; create textures; bind by uniform name in compute programs | Unbound ULTRA: images created at declared sizes/formats, `glGetError()==0` |
+| B-03 | S | Complementary (VERYHIGH/ULTRA), Photon, Bliss | coloured-lighting floodfill never runs (`shadowcomp.csh` parsed, never dispatched); `getShadowCompCompute()` has **no call site**. Modern Iris **does** dispatch it (`IrisRenderingPipeline.java:461-462` → `shadows/ShadowCompositeRenderer.java:58`); only 1.16.5 lacked it, so this is a real modern-parity gap, not an inherited TODO | dispatch `getShadowCompCompute()` before shadow pass, same place as `shadowComputes` | `[SHADOWCOMP]` log: N programs dispatched when `COLORED_LIGHTING>0`; no GL 1286 |
+| B-04 | M | Complementary, Noble, Bliss, RenderPearl | `image.<name> = ...` directives in `shaders.properties` are not parsed at all; `voxel_img`/`floodfill_img*` never created/bound. Modern Iris parses them at `ShaderProperties.java:514-570` into `ImageInformation` (limit 16) and gates on `FeatureFlags.CUSTOM_IMAGES` (`ShaderPack.java:220`); the port has `IrisImages`/`CustomImage` but no parser. RenderPearl declares `image.edge=edgeS rg rg8 unsigned_byte true true 1.0 1.0` and `image.blendWeight=blendWeightS rgba rgba8 unsigned_byte true true 1.0 1.0`, read by `composite{,1,2,3}.csh` and `deferred.csh` | parse `image.*` (name + 9-token spec) into custom image data; create textures; bind by uniform name in compute programs | Unbound ULTRA: images created at declared sizes/formats, `glGetError()==0` |
 | B-05 | M | Mellow, Sundial, Photon | raw `TEXTURE_1D/2D/3D` `.bin` custom textures rejected (`ShaderProperties` multi-part value rejected; `ShaderPack.readTexture` TODO; `CustomTextureData.RawData*` never instantiated) | implement raw texture specs + upload path | Mellow `gaux3` worley 64³ R8 loads; Sundial RGB16 2D loads; no "more parts" warning |
 | B-06 | M | Bliss, Noble, Photon | `gbuffers_block_translucent` (and `gbuffers_particles*` in Photon) has no `ProgramId`, so translucent blocks/particles fall back to another gbuffer program | add modern program IDs + route 1.12.2 translucent block/particle draws to them | Bliss `TRANSLUCENT_ENTITIES` path renders; program listed in startup dump |
-| B-07 | L | Noble, Reverie, Bliss | SSBO blocks not implemented; Noble/Reverie voxel paths cannot work | implement shader storage buffers (creation, binding by block name, `glBufferSubData` for known uniforms) | Noble/Bliss load and voxel path runs without missing-buffer errors |
+| B-07 | L | Noble, Reverie, Bliss, RenderPearl | SSBO blocks not implemented; Noble/Reverie voxel paths cannot work. RenderPearl's whole light list is SSBO: `buf/auto_exp.glsl`, `hl.glsl`, `hlq.glsl`, `ll.glsl`, `llq.glsl` declare `layout(std430, binding = 0..4)`, sizes come from `bufferObject.0..4` in `shaders.properties:171-253` (inside `#ifdef BUFFER_16_8`), and the port parses neither `bufferObject.*` nor `buffer.*` | implement shader storage buffers: parse `bufferObject.<n>`/`buffer.<n>` + `relative`, create `ShaderStorageBufferHolder`, bind by index before compute dispatch and draws | Noble/Bliss load and voxel path runs without missing-buffer errors; RenderPearl light list binds 5 buffers with `glGetError()==0` |
 | B-08 | L | Noble, Photon | 16-bit storage / subgroup extensions not declared or advertised | add `#extension` support check + `GL_NV_gpu_shader5`/`GL_KHR_shader_subgroup_*` capability advertising | extension-dependent shaders compile on a capable driver |
 | B-09 | S (after B-04/B-07) | Reverie | **pack refused at load**: required `SSBO CUSTOM_IMAGES SEPARATE_HARDWARE_SAMPLERS HIGHER_SHADOWCOLOR`; last two are unknown → `FeatureMissingErrorScreen` | extend `FeatureFlags` to modern-Iris set, but only mark a flag supported when the underlying feature exists (SSBO → B-07, CUSTOM_IMAGES → B-04, HIGHER_SHADOWCOLOR → shadowcolor16f) | Reverie loads; no error screen on default hardware |
 | B-10 | M | Complementary (VERYHIGH/ULTRA), Bliss | `image3D` / custom image uniforms are absent even though `ProgramImages` exists; shadowcomp compute expects them | part of B-04 + B-03; verify `image3D` binding (not only render-target 2D) | floodfill produces non-zero output; no 1286 |
+| B-11 | M | RenderPearl (also any pack reading `at_midBlock`) | `BLOCK_EMISSION_ATTRIBUTE` is an unknown flag, so the pack is refused; the attribute itself is never supplied. Packs read `in vec4 at_midBlock`: `.w` is packed block emission, `.xyz` are block-relative mid coordinates used to sample block light (`prog/lit.vsh` in RenderPearl) | add a 4th generic vertex attribute (`at_midBlock`, 3 packed bytes) to the Relictium/Sodium chunk vertex format and populate it from the block position; expose `FeatureFlags.BLOCK_EMISSION_ATTRIBUTE` only once it is populated | `prog/lit.vsh` compiles with the attribute bound; emission and block-light sampling are non-zero and stable |
 
 ---
 

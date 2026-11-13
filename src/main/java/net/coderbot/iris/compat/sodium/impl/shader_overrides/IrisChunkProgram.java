@@ -9,6 +9,7 @@ import net.coderbot.iris.gl.program.ProgramSamplers;
 import net.coderbot.iris.Iris;
 import net.coderbot.iris.gl.program.ProgramUniforms;
 import net.coderbot.iris.uniforms.CapturedRenderingState;
+import net.coderbot.iris.uniforms.custom.CustomUniforms;
 import net.minecraft.util.ResourceLocation;
 import org.jetbrains.annotations.Nullable;
 import org.lwjgl.BufferUtils;
@@ -32,15 +33,23 @@ public class IrisChunkProgram extends ChunkProgram {
     @Nullable
     private final ProgramImages irisProgramImages;
 
+    /**
+     * Expression-engine uniforms for this terrain program. May be {@code null} in the shadow
+     * program case when the pipeline had no pack-level custom uniforms; push is a no-op then.
+     */
+    @Nullable
+    private final CustomUniforms customUniforms;
+
     public IrisChunkProgram(RenderDevice owner, ResourceLocation name, int handle,
                             @Nullable ProgramUniforms irisProgramUniforms, @Nullable ProgramSamplers irisProgramSamplers,
-                            @Nullable ProgramImages irisProgramImages) {
+                            @Nullable ProgramImages irisProgramImages, @Nullable CustomUniforms customUniforms) {
         super(owner, name, handle, ChunkShaderFogComponent.None::new);
         this.uModelViewMatrix = this.getUniformLocation("iris_ModelViewMatrix");
         this.uNormalMatrix = this.getUniformLocation("iris_NormalMatrix");
         this.irisProgramUniforms = irisProgramUniforms;
         this.irisProgramSamplers = irisProgramSamplers;
         this.irisProgramImages = irisProgramImages;
+        this.customUniforms = customUniforms;
     }
 
     public void setup(float modelScale, float textureScale) {
@@ -70,6 +79,13 @@ public class IrisChunkProgram extends ChunkProgram {
         // (and feed the 1282 flood). Re-bind explicitly: harmless if already
         // bound, required if not.
         this.bind();
+
+        // Custom uniforms upload into the currently-bound program, so they must be pushed after
+        // the explicit bind() above for the same reason the matrix uploads below are.
+        if (customUniforms != null) {
+            customUniforms.push(this);
+        }
+
         net.coderbot.iris.vendored.joml.Matrix4f modelViewMatrix;
         if (CapturedRenderingState.INSTANCE.getGbufferModelView() != null) {
             modelViewMatrix = new net.coderbot.iris.vendored.joml.Matrix4f(

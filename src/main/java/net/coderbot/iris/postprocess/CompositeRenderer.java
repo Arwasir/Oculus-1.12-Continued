@@ -20,6 +20,7 @@ import net.coderbot.iris.shaderpack.*;
 import net.coderbot.iris.shadows.ShadowRenderTargets;
 import net.coderbot.iris.uniforms.CommonUniforms;
 import net.coderbot.iris.uniforms.FrameUpdateNotifier;
+import net.coderbot.iris.uniforms.custom.CustomUniforms;
 import net.minecraft.client.Minecraft;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL13;
@@ -39,17 +40,20 @@ public class CompositeRenderer {
     private final CenterDepthSampler centerDepthSampler;
     private final Object2ObjectMap<String, IntSupplier> customTextureIds;
     private final ImmutableSet<Integer> flippedAtLeastOnceFinal;
+    private final CustomUniforms customUniforms;
 
     public CompositeRenderer(PackDirectives packDirectives, ProgramSource[] sources, ComputeSource[][] computes, RenderTargets renderTargets,
                              IntSupplier noiseTexture, FrameUpdateNotifier updateNotifier,
                              CenterDepthSampler centerDepthSampler, BufferFlipper bufferFlipper,
                              Supplier<ShadowRenderTargets> shadowTargetsSupplier,
-                             Object2ObjectMap<String, IntSupplier> customTextureIds, ImmutableMap<Integer, Boolean> explicitPreFlips) {
+                             Object2ObjectMap<String, IntSupplier> customTextureIds, ImmutableMap<Integer, Boolean> explicitPreFlips,
+                             CustomUniforms customUniforms) {
         this.noiseTexture = noiseTexture;
         this.updateNotifier = updateNotifier;
         this.centerDepthSampler = centerDepthSampler;
         this.renderTargets = renderTargets;
         this.customTextureIds = customTextureIds;
+        this.customUniforms = customUniforms;
 
         final PackRenderTargetDirectives renderTargetDirectives = packDirectives.getRenderTargetDirectives();
         final Map<Integer, PackRenderTargetDirectives.RenderTargetSettings> renderTargetSettings =
@@ -199,6 +203,7 @@ public class CompositeRenderer {
             for (ComputeProgram computeProgram : renderPass.computes) {
                 if (computeProgram != null) {
                     ranCompute = true;
+                    customUniforms.push(computeProgram);
                     net.minecraft.client.shader.Framebuffer main = Minecraft.getMinecraft().getFramebuffer();
                     computeProgram.dispatch(main.framebufferWidth, main.framebufferHeight);
                 }
@@ -228,6 +233,7 @@ public class CompositeRenderer {
 
             renderPass.framebuffer.bind();
             renderPass.program.use();
+            customUniforms.push(renderPass.program);
 
             FullScreenQuadRenderer.INSTANCE.renderQuad();
         }
@@ -295,7 +301,10 @@ public class CompositeRenderer {
         // TODO: Don't duplicate this with FinalPassRenderer
         centerDepthSampler.setUsage(builder.addDynamicSampler(centerDepthSampler::getCenterDepthTexture, "iris_centerDepthSmooth"));
 
-        return builder.build();
+        customUniforms.assignTo(builder);
+        Program program = builder.build();
+        customUniforms.mapholderToPass(builder, program);
+        return program;
     }
 
     private ComputeProgram[] createComputes(ComputeSource[] compute, ImmutableSet<Integer> flipped, ImmutableSet<Integer> flippedAtLeastOnceSnapshot, Supplier<ShadowRenderTargets> shadowTargetsSupplier) {
@@ -333,7 +342,9 @@ public class CompositeRenderer {
                 // TODO: Don't duplicate this with FinalPassRenderer
                 centerDepthSampler.setUsage(builder.addDynamicSampler(centerDepthSampler::getCenterDepthTexture, "iris_centerDepthSmooth"));
 
+                customUniforms.assignTo(builder);
                 programs[i] = builder.buildCompute();
+                customUniforms.mapholderToPass(builder, programs[i]);
 
                 programs[i].setWorkGroupInfo(source.getWorkGroupRelative(), source.getWorkGroups());
             }

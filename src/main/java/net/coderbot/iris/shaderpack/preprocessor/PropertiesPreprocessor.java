@@ -60,6 +60,40 @@ public class PropertiesPreprocessor {
         return process(preprocessor, source);
     }
 
+    /**
+     * Expands the environment macros inside a single value, such as a custom-uniform expression
+     * taken from {@code shaders.properties}.
+     *
+     * <p>This port keeps the 1.16.5 {@link #process} behaviour for the properties file as a
+     * whole: non-directive lines are emitted through {@code #warning IRIS_PASSTHROUGH} so that
+     * layout keys are not substituted. Modern Oculus dropped that indirection and macro-expands
+     * every property line, which is how {@code BIOME_*} / {@code CAT_*} reach expressions like
+     * {@code if(in(biome, BIOME_SWAMP), 1, 0)}. Expanding the expression value itself gives the
+     * same result for the only place those identifiers are used, without changing how option
+     * names are handled elsewhere in the file.
+     */
+    public static String preprocessExpression(String source, Iterable<StringPair> environmentDefines) {
+        try (Preprocessor preprocessor = new Preprocessor()) {
+            for (StringPair envDefine : environmentDefines) {
+                preprocessor.addMacro(envDefine.getKey(), envDefine.getValue());
+            }
+
+            preprocessor.addInput(new StringLexerSource(source + "\n", true));
+            preprocessor.addFeature(Feature.KEEPCOMMENTS);
+
+            StringBuilder builder = new StringBuilder();
+            for (; ; ) {
+                final Token tok = preprocessor.token();
+                if (tok == null || tok.getType() == Token.EOF) break;
+                builder.append(tok.getText());
+            }
+
+            return builder.toString();
+        } catch (Exception e) {
+            throw new RuntimeException("Failed to preprocess expression \"" + source + "\"", e);
+        }
+    }
+
     private static String process(Preprocessor preprocessor, String source) {
         preprocessor.setListener(new PropertiesCommentListener());
         PropertyCollectingListener listener = new PropertyCollectingListener();

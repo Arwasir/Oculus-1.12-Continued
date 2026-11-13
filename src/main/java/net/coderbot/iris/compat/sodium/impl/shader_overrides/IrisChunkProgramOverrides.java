@@ -251,7 +251,9 @@ public class IrisChunkProgramOverrides {
                     .bindAttribute("mc_Entity", IrisChunkShaderBindingPoints.BLOCK_ID)
                     .bindAttribute("at_midBlock", IrisChunkShaderBindingPoints.MID_BLOCK)
                     .build((program, name) -> {
-                        ProgramUniforms uniforms = pipeline.initUniforms(name);
+                        // Keep the builder as the custom-uniform holder key: locations are assigned
+                        // on it here, then re-keyed to the IrisChunkProgram once it exists.
+                        ProgramUniforms.Builder uniformBuilder = pipeline.initUniforms(name);
                         ProgramSamplers samplers;
                         ProgramImages images;
 
@@ -263,7 +265,10 @@ public class IrisChunkProgramOverrides {
                             images = pipeline.initTerrainImages(name);
                         }
 
-                        return new IrisChunkProgram(device, program, name, uniforms, samplers, images);
+                        IrisChunkProgram chunkProgram = new IrisChunkProgram(device, program, name,
+                                uniformBuilder.buildUniforms(), samplers, images, pipeline.getCustomUniforms());
+                        pipeline.getCustomUniforms().mapholderToPass(uniformBuilder, chunkProgram);
+                        return chunkProgram;
                     });
 
             // TEMPORARY probe (2026-10-08, remove with the terrain-normal verdict):

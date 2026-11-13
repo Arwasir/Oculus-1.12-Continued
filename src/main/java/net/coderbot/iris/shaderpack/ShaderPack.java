@@ -11,8 +11,6 @@ import it.unimi.dsi.fastutil.objects.Object2ObjectOpenHashMap;
 import net.coderbot.iris.Iris;
 import net.coderbot.iris.colorspace.ColorSpace;
 import net.coderbot.iris.features.FeatureFlags;
-import net.coderbot.iris.gui.FeatureMissingErrorScreen;
-import net.coderbot.iris.gui.screen.ShaderPackScreen;
 import net.coderbot.iris.shaderpack.include.AbsolutePackPath;
 import net.coderbot.iris.shaderpack.include.IncludeGraph;
 import net.coderbot.iris.shaderpack.include.IncludeProcessor;
@@ -28,9 +26,7 @@ import net.coderbot.iris.shaderpack.preprocessor.PropertiesPreprocessor;
 import net.coderbot.iris.shaderpack.texture.CustomTextureData;
 import net.coderbot.iris.shaderpack.texture.TextureFilteringData;
 import net.coderbot.iris.shaderpack.texture.TextureStage;
-import net.irisshaders.iris.api.v0.IrisApi;
-import net.minecraft.client.Minecraft;
-import net.minecraft.util.text.TextComponentTranslation;
+import net.coderbot.iris.uniforms.custom.CustomUniforms;
 import org.jetbrains.annotations.Nullable;
 
 import java.io.BufferedReader;
@@ -63,6 +59,11 @@ public class ShaderPack {
 
     private final Function<AbsolutePackPath, String> sourceProvider;
     private final ShaderProperties shaderProperties;
+    /**
+     * Parsed {@code uniform.<type>.<name>} / {@code variable.<type>.<name>} declarations, kept as a
+     * builder until the rendering pipeline supplies the fixed input uniforms.
+     */
+    public final CustomUniforms.Builder customUniforms;
     private final List<String> dimensionIds;
     private Map<NamespacedId, String> dimensionMap;
 
@@ -81,6 +82,15 @@ public class ShaderPack {
     public ShaderPack(Path root, Map<String, String> changedConfigs, Iterable<StringPair> environmentDefines) throws IOException, IllegalStateException {
         // A null path is not allowed.
         Objects.requireNonNull(root);
+
+        // Port of modern Oculus' ShaderPack wiring: the Iris replacements (BIOME_* / CAT_*) are
+        // part of the environment defines for everything that follows — shaders.properties
+        // preprocessing, GLSL preprocessing and the id map — not only for program compilation.
+        // Without this, packs that compare `biome`/`biome_category` against those identifiers in
+        // their custom-uniform expressions fail to resolve (Mellow v3.5, 2026-11-12).
+        List<StringPair> irisEnvironmentDefines = new ArrayList<>(ImmutableList.copyOf(environmentDefines));
+        irisEnvironmentDefines.addAll(IrisDefines.createIrisReplacements());
+        environmentDefines = ImmutableList.copyOf(irisEnvironmentDefines);
 
 
         ImmutableList.Builder<AbsolutePackPath> starts = ImmutableList.builder();
@@ -146,16 +156,16 @@ public class ShaderPack {
         this.shaderProperties = loadProperties(root, "shaders.properties")
                 .map(source -> new ShaderProperties(source, shaderPackOptions, finalEnvironmentDefines))
                 .orElseGet(ShaderProperties::empty);
+        this.customUniforms = shaderProperties.getCustomUniforms();
 
-        List<FeatureFlags> invalidFlagList = shaderProperties.getRequiredFeatureFlags().stream().filter(FeatureFlags::isInvalid).map(FeatureFlags::getValue).collect(Collectors.toList());
-        List<String> invalidFeatureFlags = invalidFlagList.stream().map(FeatureFlags::getHumanReadableName).collect(Collectors.toList());
+        List<String> invalidFeatureFlags = shaderProperties.getRequiredFeatureFlags().stream()
+                .filter(FeatureFlags::isInvalid).collect(Collectors.toList());
 
         if (!invalidFeatureFlags.isEmpty()) {
-            if (Minecraft.getMinecraft().currentScreen instanceof ShaderPackScreen) {
-                Minecraft.getMinecraft().displayGuiScreen(new FeatureMissingErrorScreen(Minecraft.getMinecraft().currentScreen, new TextComponentTranslation("iris.unsupported.pack"), new TextComponentTranslation("iris.unsupported.pack.description", FeatureFlags.getInvalidStatus(invalidFlagList), invalidFeatureFlags.stream()
-                        .collect(Collectors.joining(", ", ": ", ".")))));
-            }
-            IrisApi.getInstance().getConfig().setShadersEnabledAndApply(false);
+            // Calling setShadersEnabledAndApply here recursively reloads Iris and closes
+            // this pack's ZIP, then returns to this constructor's IdMap/texture reads.
+            // Abort construction; the loader owns UI, configuration and ZIP cleanup.
+            throw new UnsupportedFeaturesException(invalidFeatureFlags);
         }
         List<StringPair> newEnvDefines = new ArrayList<>();
         environmentDefines.forEach(newEnvDefines::add);

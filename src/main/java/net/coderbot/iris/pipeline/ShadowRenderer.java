@@ -10,6 +10,7 @@ import net.coderbot.batchedentityrendering.impl.RenderBuffersExt;
 import net.coderbot.iris.Iris;
 import net.coderbot.iris.debug.GlErrorProbe;
 import net.coderbot.iris.gl.IrisRenderSystem;
+import net.coderbot.iris.gl.framebuffer.GlFramebuffer;
 import net.coderbot.iris.gui.option.IrisVideoSettings;
 import net.minecraft.client.renderer.LevelRenderer;
 import net.coderbot.iris.shaderpack.OptionalBoolean;
@@ -19,6 +20,7 @@ import net.coderbot.iris.shaderpack.ProgramSource;
 import net.coderbot.iris.shadow.ShadowMatrices;
 import net.coderbot.iris.shadows.CullingDataCache;
 import net.coderbot.iris.shadows.Matrix4fAccess;
+import net.coderbot.iris.shadows.ShadowCompositeRenderer;
 import net.coderbot.iris.shadows.ShadowRenderTargets;
 import net.coderbot.iris.shadows.frustum.BoxCuller;
 import net.coderbot.iris.shadows.frustum.CullEverythingFrustum;
@@ -36,6 +38,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.WorldClient;
 import net.minecraft.client.renderer.LevelRenderer;
 import net.minecraft.client.renderer.MultiBufferSource;
+import net.minecraft.client.renderer.OpenGlHelper;
 import net.minecraft.client.renderer.RenderBuffers;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.tileentity.TileEntityRendererDispatcher;
@@ -52,6 +55,7 @@ import org.lwjgl.opengl.GL14;
 import org.lwjgl.opengl.ARBTextureSwizzle;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL13;
+import org.lwjgl.opengl.GL30;
 
 import java.nio.FloatBuffer;
 import java.util.ArrayList;
@@ -78,6 +82,8 @@ public class ShadowRenderer {
     private final float intervalSize;
     private final Float fov;
     private final ShadowRenderTargets targets;
+    /** Shadow composite programs, run after the shadow map is complete. Never null. */
+    private final ShadowCompositeRenderer compositeRenderer;
     private final OptionalBoolean packCullingState;
     private final boolean shouldRenderTerrain;
     private final boolean shouldRenderTranslucent;
@@ -90,6 +96,8 @@ public class ShadowRenderer {
     private final List<MipmapPass> mipmapPasses = new ArrayList<>();
     private final String debugStringOverall;
     private boolean packHasVoxelization;
+    private boolean savedRenderChunksMany = true;
+    private boolean renderChunksManySaved = false;
     private FrustumHolder terrainFrustumHolder;
     private FrustumHolder entityFrustumHolder;
     private String debugStringTerrain = "(unavailable)";
@@ -103,9 +111,10 @@ public class ShadowRenderer {
     private Profiler profiler;
 
     public ShadowRenderer(ProgramSource shadow, PackDirectives directives,
-                          ShadowRenderTargets shadowRenderTargets) {
+                          ShadowRenderTargets shadowRenderTargets, ShadowCompositeRenderer compositeRenderer) {
 
         this.profiler = Minecraft.getMinecraft().profiler;
+        this.compositeRenderer = compositeRenderer;
 
         final PackShadowDirectives shadowDirectives = directives.getShadowDirectives();
 
@@ -257,15 +266,26 @@ public class ShadowRenderer {
         // TODO: Cull entities / block entities with Advanced Frustum Culling even if voxelization is detected.
         String distanceInfo;
         String cullingInfo;
-        if ((packCullingState == OptionalBoolean.FALSE || packHasVoxelization) && packCullingState != OptionalBoolean.TRUE) {
+        if (packCullingState != OptionalBoolean.TRUE) {
             double distance = halfPlaneLength * renderMultiplier;
 
             String reason;
 
             if (packCullingState == OptionalBoolean.FALSE) {
                 reason = "(set by shader pack)";
-            } else /*if (packHasVoxelization)*/ {
+            } else if (packHasVoxelization) {
                 reason = "(voxelization detected)";
+            } else {
+                // 2026-11-12: distance-only for packs that do not explicitly request advanced
+                // culling. In-client, with Mellow's DYNAMIC_SHADOWS the shadow map contents
+                // changed when the player only rotated the camera, while [SHADOWMAP] proved the
+                // map, its depth range and the uniform matrices correct. The only view-dependent
+                // input left is AdvancedShadowCullingFrustum, which is built from the camera's
+                // gbuffer frustum. Distance-only renders every caster within the shadow distance
+                // and cannot depend on the view direction. Modern Oculus defaults to advanced
+                // culling, so this is a port fallback, not parity; restore the DEFAULT branch
+                // once the frustum matches the reference.
+                reason = "(advanced culling disabled in port)";
             }
 
             if (distance <= 0 || distance > Minecraft.getMinecraft().gameSettings.renderDistanceChunks * 16) {
@@ -364,7 +384,174 @@ public class ShadowRenderer {
         GlStateManager.disableCull();
     }
 
+    // TEMPORARY PROBE 2026-11-11 [SHADOWX] rate limiter: one line per 5 s, global (not per
+    // program, not per pass) per the instrumentation rule in AGENTS.md.
+    private static long lastShadowAnchorLog = 0L;
+
+    private void shadowAnchorProbe(double cameraX, double cameraY, double cameraZ) {
+        long now = System.currentTimeMillis();
+
+        if (now - lastShadowAnchorLog < 5000L) {
+            return;
+        }
+
+        lastShadowAnchorLog = now;
+
+        if (MODELVIEW == null || PROJECTION == null) {
+            Iris.logger.info("[SHADOWX] matrices missing: MODELVIEW={} PROJECTION={}", MODELVIEW, PROJECTION);
+            return;
+        }
+
+        float[] mv = ((Matrix4fAccess) (Object) MODELVIEW).copyIntoArray();
+        float[] pj = ((Matrix4fAccess) (Object) PROJECTION).copyIntoArray();
+
+        // Camera-relative origin is what the shadow model view is built around: the chunk
+        // geometry arrives camera-relative, so (0,0,0) is the player's eye in that space.
+        float[] atCamera = projectToShadowMap(pj, mv, 0.0F, 0.0F, 0.0F);
+        float[] atFeet = projectToShadowMap(pj, mv, 0.0F, -1.62F, 0.0F);
+
+        FloatBuffer glBuffer = BufferUtils.createFloatBuffer(16);
+        float[] glMv = new float[16];
+        float[] glPj = new float[16];
+
+        GlStateManager.getFloat(GL11.GL_MODELVIEW_MATRIX, glBuffer);
+        for (int i = 0; i < 16; i++) {
+            glMv[i] = glBuffer.get(i);
+        }
+
+        GlStateManager.getFloat(GL11.GL_PROJECTION_MATRIX, glBuffer);
+        for (int i = 0; i < 16; i++) {
+            glPj[i] = glBuffer.get(i);
+        }
+
+        Iris.logger.info("[SHADOWX] hpl={} res={} int={} sun={} ang={} cam=({}, {}, {})"
+                        + " uvCam=({}, {}, {}) uvFeet=({}, {}, {})"
+                        + " mv3=({}, {}, {}) glMv3=({}, {}, {})"
+                        + " pj=({}, {}, {}, {}) glPj=({}, {}, {}, {})",
+                halfPlaneLength, resolution, intervalSize, sunPathRotation, getShadowAngle(),
+                cameraX, cameraY, cameraZ,
+                atCamera[0], atCamera[1], atCamera[2],
+                atFeet[0], atFeet[1], atFeet[2],
+                mv[12], mv[13], mv[14],
+                glMv[12], glMv[13], glMv[14],
+                pj[0], pj[5], pj[10], pj[14],
+                glPj[0], glPj[5], glPj[10], glPj[14]);
+    }
+
+    /**
+     * Projects a camera-relative point through the shadow transform and returns
+     * (u, v, depth) in shadow-map space. Column-major throughout, like OpenGL.
+     */
+    private static float[] projectToShadowMap(float[] pj, float[] mv, float x, float y, float z) {
+        float vx = mv[0] * x + mv[4] * y + mv[8] * z + mv[12];
+        float vy = mv[1] * x + mv[5] * y + mv[9] * z + mv[13];
+        float vz = mv[2] * x + mv[6] * y + mv[10] * z + mv[14];
+        float vw = mv[3] * x + mv[7] * y + mv[11] * z + mv[15];
+
+        float cx = pj[0] * vx + pj[4] * vy + pj[8] * vz + pj[12] * vw;
+        float cy = pj[1] * vx + pj[5] * vy + pj[9] * vz + pj[13] * vw;
+        float cz = pj[2] * vx + pj[6] * vy + pj[10] * vz + pj[14] * vw;
+        float cw = pj[3] * vx + pj[7] * vy + pj[11] * vz + pj[15] * vw;
+
+        if (Math.abs(cw) < 1.0E-6F) {
+            return new float[]{Float.NaN, Float.NaN, Float.NaN};
+        }
+
+        return new float[]{cx / cw * 0.5F + 0.5F, cy / cw * 0.5F + 0.5F, cz / cw * 0.5F + 0.5F};
+    }
+
+    // TEMPORARY PROBE 2026-11-12 [SHADOWMAP] (remove with the other shadow probes; cleanup entry
+    // in docs/agent-handoff.md). User report: Mellow `DYNAMIC_SHADOWS` — the dynamic shadow path
+    // changes with camera rotation. [SHADOWX] already proved the matrices and the uniforms are
+    // camera-independent, so the remaining unknown is the map itself: whether terrain reaches it,
+    // and whether its depth values sit where Mellow's `distort()` (z * 0.2) expects them.
+    //
+    // Reads the whole depth attachment once per 5 s (single global timer) and reports classes of
+    // values rather than one pixel, so a single bad readback cannot fake the result.
+    // Kill criteria:
+    //   occluded < 1%             -> terrain never reaches the map (culling / rasterisation bug)
+    //   min < 0.4 or max > 0.6    -> depth range disagrees with the pack's distort(z * 0.2)
+    //   occluded high and in range -> the map is fine; look at sampling/uniforms instead
+    private static long iris$lastShadowMapLog;
+
+    private void shadowMapProbe() {
+        long now = System.currentTimeMillis();
+
+        if (now - iris$lastShadowMapLog < 5000L) {
+            return;
+        }
+
+        iris$lastShadowMapLog = now;
+
+        int drawBinding = GlStateManager.glGetInteger(GL30.GL_DRAW_FRAMEBUFFER_BINDING);
+        int readBinding = GlStateManager.glGetInteger(GL30.GL_READ_FRAMEBUFFER_BINDING);
+        GlFramebuffer fb = null;
+
+        try {
+            fb = new GlFramebuffer();
+            fb.addDepthAttachment(targets.getDepthTexture().getTextureId());
+            fb.noDrawBuffers();
+            fb.bindAsReadBuffer();
+            boolean complete = fb.isComplete();
+
+            float[] pixels = new float[resolution * resolution];
+            IrisRenderSystem.readPixels(0, 0, resolution, resolution, GL11.GL_DEPTH_COMPONENT, GL11.GL_FLOAT, pixels);
+            int err = GlStateManager.glGetError();
+
+            int occluded = 0;
+            int abovePointSix = 0;
+            int belowPointFour = 0;
+            float min = 1.0F;
+            float max = 0.0F;
+            double sum = 0.0;
+
+            for (float depth : pixels) {
+                if (depth < 0.999F) {
+                    occluded++;
+                    sum += depth;
+
+                    if (depth < min) {
+                        min = depth;
+                    }
+
+                    if (depth > max) {
+                        max = depth;
+                    }
+
+                    if (depth > 0.6F) {
+                        abovePointSix++;
+                    }
+
+                    if (depth < 0.4F) {
+                        belowPointFour++;
+                    }
+                }
+            }
+
+            Iris.logger.info("[SHADOWMAP] res={} complete={} occluded={}/{} ({}%) min={} max={} mean={} above06={} below04={} glErr={}",
+                    resolution, complete, occluded, pixels.length, (100.0 * occluded / pixels.length),
+                    min, max, occluded == 0 ? -1.0 : sum / occluded, abovePointSix, belowPointFour, err);
+        } catch (Exception e) {
+            Iris.logger.error("[SHADOWMAP] readback failed", e);
+        } finally {
+            // Restore the bindings before deleting the readback FBO; see debugReadbackAt in
+            // DeferredWorldRenderingPipeline for why deleting while bound corrupts the pipeline.
+            OpenGlHelper.glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, drawBinding);
+            OpenGlHelper.glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, readBinding);
+
+            if (fb != null) {
+                fb.destroy();
+            }
+        }
+    }
+
     private void restoreGlState() {
+        // Restore the shadow-pass override of Minecraft.renderChunksMany (see renderShadows).
+        if (renderChunksManySaved) {
+            Minecraft.getMinecraft().renderChunksMany = savedRenderChunksMany;
+            renderChunksManySaved = false;
+        }
+
         // Restore backface culling
         GlStateManager.enableCull();
 
@@ -554,8 +741,16 @@ public class ShadowRenderer {
         // as-is, however in the future it will be good to work on restoring it for a nice performance boost.
         //
         // TODO: Get chunk occlusion working with shadows
-        boolean wasChunkCullingEnabled = true;
-        // smartCull not available in 1.12.2
+        //
+        // 1.12.2 equivalent of modern Oculus' `client.smartCull = false` for the shadow pass.
+        // With renderChunksMany on, vanilla's terrain BFS refuses to step back into the direction
+        // it came from and will not cross faces marked non-visible, so chunks behind the camera
+        // never reach the shadow map and the map depends on where the player looks. Modern resets
+        // smartCull around the pass (`ShadowRenderer.java:412-413`); the fork does the same with
+        // this exact field. Restored in restoreGlState().
+        this.savedRenderChunksMany = client.renderChunksMany;
+        this.renderChunksManySaved = true;
+        client.renderChunksMany = false;
 
         // Always schedule a terrain update
         // TODO: Only schedule a terrain update if the sun / moon is moving, or the shadow map camera moved.
@@ -589,6 +784,21 @@ public class ShadowRenderer {
         profiler.startSection("terrain");
 
         setupGlState(projMatrix);
+
+        // TEMPORARY PROBE 2026-11-11 [SHADOWX] (remove with the other shadow probes; cleanup
+        // entry in docs/agent-handoff.md).
+        // User report: "shadow projection not stuck to the player" in Sildur's / Mellow /
+        // Photon, correct in Complementary / Solas. The matrix maths matches 1.16.5 (the
+        // self-test vectors in ShadowMatrices are 1.16.5's own), so this measures the two
+        // things that are still unverified:
+        //   uvCam  - the camera origin projected through P * S. If the shadow view follows the
+        //            player this stays at ~0.5,0.5 across lines while walking; if the map is
+        //            world-anchored rather than camera-anchored it drifts with X/Z.
+        //   glMv3 / glPj - the matrices actually loaded into GL, against the matrices the
+        //            shader uniforms are built from. A mismatch here means the map is
+        //            rasterised with one view and sampled with another.
+        // One line per 5 s, single global timer.
+        shadowAnchorProbe(cameraX, cameraY, cameraZ);
 
         // Render all opaque terrain unless pack requests not to
         if (shouldRenderTerrain) {
@@ -674,6 +884,9 @@ public class ShadowRenderer {
             terrainLayersDrawn += 1;
         }
 
+        // TEMPORARY PROBE 2026-11-12 [SHADOWMAP]: see shadowMapProbe().
+        shadowMapProbe();
+
         // Note: Apparently tripwire isn't rendered in the shadow pass.
         // worldRenderer.invokeRenderType(RenderType.getTripwire(), modelView, cameraX, cameraY, cameraZ);
 
@@ -695,6 +908,11 @@ public class ShadowRenderer {
             ((CullingDataCache) levelRenderer).restoreState();
         }
 
+        // Shadow composite programs run once the shadow map is complete and before the main pass
+        // samples it. Modern Oculus calls this at the same point: after GL state restore and the
+        // main framebuffer bind, before the player render buffers are restored.
+        compositeRenderer.renderAll();
+
         levelRenderer.setRenderBuffers(playerBuffers);
 
         GlErrorProbe.check("post-shadow");
@@ -702,6 +920,10 @@ public class ShadowRenderer {
         ACTIVE = false;
         profiler.endSection();
         profiler.startSection("updatechunks");
+    }
+
+    public void destroy() {
+        compositeRenderer.destroy();
     }
 
     public void addDebugText(List<String> messages) {

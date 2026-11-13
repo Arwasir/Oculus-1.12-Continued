@@ -43,6 +43,7 @@ import net.coderbot.iris.samplers.IrisSamplers;
 import net.coderbot.iris.shaderpack.*;
 import net.coderbot.iris.shaderpack.loading.ProgramId;
 import net.coderbot.iris.shaderpack.texture.TextureStage;
+import net.coderbot.iris.shadows.ShadowCompositeRenderer;
 import net.coderbot.iris.shadows.ShadowRenderTargets;
 import net.coderbot.iris.texture.TextureInfoCache;
 import net.coderbot.iris.texture.format.TextureFormat;
@@ -53,6 +54,7 @@ import net.coderbot.iris.texture.pbr.PBRType;
 import net.coderbot.iris.uniforms.CapturedRenderingState;
 import net.coderbot.iris.uniforms.CommonUniforms;
 import net.coderbot.iris.uniforms.FrameUpdateNotifier;
+import net.coderbot.iris.uniforms.custom.CustomUniforms;
 import net.coderbot.iris.vendored.joml.Vector3d;
 import net.coderbot.iris.vendored.joml.Vector4f;
 import net.minecraft.client.renderer.ActiveRenderInfo;
@@ -90,6 +92,8 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
     private final CompositeRenderer prepareRenderer;
     @Nullable
     private final ShadowRenderer shadowRenderer;
+    @Nullable
+    private final ShadowCompositeRenderer shadowCompositeRenderer;
     private final int shadowMapResolution;
     private final CompositeRenderer deferredRenderer;
     private final CompositeRenderer compositeRenderer;
@@ -103,6 +107,12 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
     private final CustomTextureManager customTextureManager;
     private final AbstractTexture whitePixel;
     private final FrameUpdateNotifier updateNotifier;
+    /**
+     * The custom uniform expression engine for this pack. Built from the pack's
+     * {@code uniform.<type>.<name>} / {@code variable.<type>.<name>} declarations plus the fixed
+     * inputs registered through {@link CommonUniforms#addNonDynamicUniforms}.
+     */
+    private final CustomUniforms customUniforms;
     private final CenterDepthSampler centerDepthSampler;
     private final ImmutableSet<Integer> flippedBeforeShadow;
     private final ImmutableSet<Integer> flippedAfterPrepare;
@@ -170,6 +180,10 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
         this.updateNotifier = new FrameUpdateNotifier();
 
         this.packDirectives = programs.getPackDirectives();
+
+        this.customUniforms = programs.getPack().customUniforms.build(
+                holder -> CommonUniforms.addNonDynamicUniforms(holder, programs.getPack().getIdMap(),
+                        programs.getPackDirectives(), this.updateNotifier));
 
         Framebuffer mainTarget = Minecraft.getMinecraft().getFramebuffer();
 
@@ -239,25 +253,25 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
         this.prepareRenderer = new CompositeRenderer(programs.getPackDirectives(), programs.getPrepare(), programs.getPrepareCompute(), renderTargets,
                 customTextureManager.getNoiseTexture(), updateNotifier, centerDepthSampler, flipper, shadowTargetsSupplier,
                 customTextureManager.getCustomTextureIdMap(TextureStage.PREPARE),
-                programs.getPackDirectives().getExplicitFlips("prepare_pre"));
+                programs.getPackDirectives().getExplicitFlips("prepare_pre"), customUniforms);
 
         flippedAfterPrepare = flipper.snapshot();
 
         this.deferredRenderer = new CompositeRenderer(programs.getPackDirectives(), programs.getDeferred(), programs.getDeferredCompute(), renderTargets,
                 customTextureManager.getNoiseTexture(), updateNotifier, centerDepthSampler, flipper, shadowTargetsSupplier,
                 customTextureManager.getCustomTextureIdMap(TextureStage.DEFERRED),
-                programs.getPackDirectives().getExplicitFlips("deferred_pre"));
+                programs.getPackDirectives().getExplicitFlips("deferred_pre"), customUniforms);
 
         flippedAfterTranslucent = flipper.snapshot();
 
         this.compositeRenderer = new CompositeRenderer(programs.getPackDirectives(), programs.getComposite(), programs.getCompositeCompute(), renderTargets,
                 customTextureManager.getNoiseTexture(), updateNotifier, centerDepthSampler, flipper, shadowTargetsSupplier,
                 customTextureManager.getCustomTextureIdMap(TextureStage.COMPOSITE_AND_FINAL),
-                programs.getPackDirectives().getExplicitFlips("composite_pre"));
+                programs.getPackDirectives().getExplicitFlips("composite_pre"), customUniforms);
         this.finalPassRenderer = new FinalPassRenderer(programs, renderTargets, customTextureManager.getNoiseTexture(), updateNotifier, flipper.snapshot(),
                 centerDepthSampler, shadowTargetsSupplier,
                 customTextureManager.getCustomTextureIdMap(TextureStage.COMPOSITE_AND_FINAL),
-                this.compositeRenderer.getFlippedAtLeastOnceFinal());
+                this.compositeRenderer.getFlippedAtLeastOnceFinal(), customUniforms);
 
         // [(textured=false,lightmap=false), (textured=true,lightmap=false), (textured=true,lightmap=true)]
         ProgramId[] ids = new ProgramId[]{
@@ -348,16 +362,24 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
             this.shadowClearPassesFull = ClearPassCreator.createShadowClearPasses(shadowRenderTargets, true, shadowDirectives);
 
             if (programs.getPackDirectives().getShadowDirectives().isShadowEnabled().orElse(true)) {
+                this.shadowCompositeRenderer = new ShadowCompositeRenderer(programs.getPackDirectives(),
+                        programs.getShadowComposite(), programs.getShadowCompCompute(), shadowRenderTargets,
+                        customTextureManager.getNoiseTexture(), updateNotifier,
+                        customTextureManager.getCustomTextureIdMap(TextureStage.SHADOWCOMP),
+                        programs.getPackDirectives().getExplicitFlips("shadowcomp_pre"), customUniforms);
+
                 this.shadowRenderer = new ShadowRenderer(programs.getShadow().orElse(null),
-                        programs.getPackDirectives(), shadowRenderTargets);
+                        programs.getPackDirectives(), shadowRenderTargets, shadowCompositeRenderer);
                 Program shadowProgram = table.match(RenderCondition.SHADOW, new InputAvailability(true, true, true)).getProgram();
                 shadowRenderer.setUsesImages(shadowProgram != null && shadowProgram.getActiveImages() > 0);
             } else {
+                this.shadowCompositeRenderer = null;
                 shadowRenderer = null;
             }
         } else {
             this.shadowClearPasses = ImmutableList.of();
             this.shadowClearPassesFull = ImmutableList.of();
+            this.shadowCompositeRenderer = null;
             this.shadowRenderer = null;
         }
 
@@ -430,7 +452,7 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
 
         this.sodiumTerrainPipeline = new SodiumTerrainPipeline(this, programs, createTerrainSamplers,
                 shadowRenderer == null ? null : createShadowTerrainSamplers, createTerrainImages,
-                shadowRenderer == null ? null : createShadowTerrainImages);
+                shadowRenderer == null ? null : createShadowTerrainImages, customUniforms);
 
         if (programs.getPackDirectives().supportsColorCorrection()) {
             colorSpaceConverter = new ColorSpaceConverter() {
@@ -453,6 +475,10 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
         }
 
         currentColorSpace = IrisVideoSettings.colorSpace;
+
+        // All world passes have been built by the ProgramTable above, so every program's custom
+        // uniform locations are now known. Drop uniforms that ended up unused by any of them.
+        customUniforms.optimise();
     }
 
     private static void destroyPasses(ProgramTable<Pass> table) {
@@ -796,8 +822,13 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
             }
         });
 
-        return new Pass(builder.build(), framebufferBeforeTranslucents, framebufferAfterTranslucents, alphaTestOverride,
+        // Custom uniforms must be registered on the builder BEFORE build(), so that their locations
+        // are known; afterwards the holder key is remapped to the built pass so pushes can find them.
+        customUniforms.assignTo(builder);
+        Pass pass = new Pass(builder.build(), framebufferBeforeTranslucents, framebufferAfterTranslucents, alphaTestOverride,
                 programDirectives.getBlendModeOverride().orElse(id.getBlendModeOverride()), bufferOverrides, shadow);
+        customUniforms.mapholderToPass(builder, pass);
+        return pass;
     }
 
     @Override
@@ -863,6 +894,11 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
         // While it's possible to just clear them instead and reuse them, we'd need to investigate whether or not this
         // would help performance.
         renderTargets.destroy();
+
+        // Destroy the shadow composite programs before the shadow render targets they render into.
+        if (shadowCompositeRenderer != null) {
+            shadowCompositeRenderer.destroy();
+        }
 
         // destroy the shadow render targets
         if (shadowRenderTargets != null) {
@@ -1079,7 +1115,9 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
                     }
                 }
 
+                customUniforms.assignTo(builder);
                 programs[i] = builder.buildCompute();
+                customUniforms.mapholderToPass(builder, programs[i]);
 
                 programs[i].setWorkGroupInfo(source.getWorkGroupRelative(), source.getWorkGroups());
             }
@@ -1716,6 +1754,10 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
 
         updateNotifier.onNewFrame();
 
+        // Custom uniform expressions are evaluated once per frame, after the notifier has refreshed
+        // its frame-bound inputs (world time, camera, matrices) and before any pass draws.
+        customUniforms.update();
+
         // Get ready for world rendering
         prepareRenderTargets();
 
@@ -2248,6 +2290,7 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
             // fixed-function attribute locations do not match the XHFP chunk vertex format.
             if (!sodiumTerrainRendering && program != null) {
                 program.use();
+                customUniforms.push(this);
             }
 
             if (alphaTestOverride != null) {
