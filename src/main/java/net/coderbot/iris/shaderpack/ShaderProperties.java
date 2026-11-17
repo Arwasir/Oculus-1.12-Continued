@@ -58,7 +58,8 @@ public class ShaderProperties {
     private OptionalBoolean beaconBeamDepth = OptionalBoolean.DEFAULT;
     private OptionalBoolean separateAo = OptionalBoolean.DEFAULT;
     private OptionalBoolean frustumCulling = OptionalBoolean.DEFAULT;
-    private OptionalBoolean shadowCulling = OptionalBoolean.DEFAULT;
+    // Not an OptionalBoolean: `shadow.culling` has a third value, `reversed`. See ShadowCullState.
+    private ShadowCullState shadowCulling = ShadowCullState.DEFAULT;
     private final OptionalBoolean shadowEnabled = OptionalBoolean.DEFAULT;
     private OptionalBoolean particlesBeforeDeferred = OptionalBoolean.DEFAULT;
     private OptionalBoolean prepareBeforeShadow = OptionalBoolean.DEFAULT;
@@ -108,6 +109,23 @@ public class ShaderProperties {
                 }
             }
 
+            // `shadow.culling` is one of the few non-boolean "boolean" keys: OptiFine accepts
+            // true / false / reversed. Parsed here rather than through handleBooleanDirective so
+            // that `reversed` reaches ReversedAdvancedShadowCullingFrustum instead of being
+            // rejected and falling back to the distance-only box. Same mapping as modern Oculus,
+            // ShaderProperties.java:179-189.
+            if ("shadow.culling".equals(key)) {
+                if ("false".equals(value)) {
+                    shadowCulling = ShadowCullState.DISTANCE;
+                } else if ("true".equals(value)) {
+                    shadowCulling = ShadowCullState.ADVANCED;
+                } else if ("reversed".equals(value)) {
+                    shadowCulling = ShadowCullState.REVERSED;
+                } else {
+                    Iris.logger.error("Unrecognized shadow culling setting: " + value);
+                }
+            }
+
             handleBooleanDirective(key, value, "oldHandLight", bool -> oldHandLight = bool);
             handleBooleanDirective(key, value, "dynamicHandLight", bool -> dynamicHandLight = bool);
             handleBooleanDirective(key, value, "oldLighting", bool -> oldLighting = bool);
@@ -129,7 +147,6 @@ public class ShaderProperties {
             handleBooleanDirective(key, value, "beacon.beam.depth", bool -> beaconBeamDepth = bool);
             handleBooleanDirective(key, value, "separateAo", bool -> separateAo = bool);
             handleBooleanDirective(key, value, "frustum.culling", bool -> frustumCulling = bool);
-            handleBooleanDirective(key, value, "shadow.culling", bool -> shadowCulling = bool);
             handleBooleanDirective(key, value, "particles.before.deferred", bool -> particlesBeforeDeferred = bool);
             handleBooleanDirective(key, value, "prepareBeforeShadow", bool -> prepareBeforeShadow = bool);
             handleBooleanDirective(key, value, "supportsColorCorrection", bool -> supportsColorCorrection = bool);
@@ -543,7 +560,7 @@ public class ShaderProperties {
         return frustumCulling;
     }
 
-    public OptionalBoolean getShadowCulling() {
+    public ShadowCullState getShadowCulling() {
         return shadowCulling;
     }
 

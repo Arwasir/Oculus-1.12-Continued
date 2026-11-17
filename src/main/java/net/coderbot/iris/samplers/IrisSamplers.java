@@ -2,6 +2,7 @@ package net.coderbot.iris.samplers;
 
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableSet;
+import net.coderbot.iris.Iris;
 import net.coderbot.iris.gbuffer_overrides.matching.InputAvailability;
 import net.coderbot.iris.gl.sampler.SamplerHolder;
 import net.coderbot.iris.gl.state.StateUpdateNotifiers;
@@ -12,6 +13,8 @@ import net.coderbot.iris.shaderpack.PackRenderTargetDirectives;
 import net.coderbot.iris.shadows.ShadowRenderTargets;
 import net.minecraft.client.renderer.texture.AbstractTexture;
 
+import java.util.HashSet;
+import java.util.Set;
 import java.util.function.IntSupplier;
 import java.util.function.Supplier;
 
@@ -27,6 +30,12 @@ public class IrisSamplers {
     public static final int LIGHTMAP_TEXTURE_UNIT = 1;
 
     public static final ImmutableSet<Integer> WORLD_RESERVED_TEXTURE_UNITS = ImmutableSet.of(0, 1);
+
+    // TEMPORARY PROBE 2026-11-13 [SHADOWSAMP]: one line per distinct declared-name set, not per
+    // program - the port re-creates programs on every pipeline rebuild and a per-program line would
+    // flood the log. Shows which branch of addShadowSamplers a pack actually takes: watershadow
+    // switches shadowtex1/shadow off the no-translucents depth texture.
+    private static final Set<String> iris$loggedShadowSamplerSets = new HashSet<>();
 
     // TODO: In composite programs, there shouldn't be any reserved textures.
     // We need a way to restore these texture bindings.
@@ -101,6 +110,17 @@ public class IrisSamplers {
         // TODO: figure this out from parsing the shader source code to be 100% compatible with the legacy
         // shader packs that rely on this behavior.
         boolean waterShadowEnabled = samplers.hasSampler("watershadow");
+
+        // TEMPORARY PROBE 2026-11-13 [SHADOWSAMP]: see the field comment.
+        String signature = waterShadowEnabled + "|" + samplers.hasSampler("shadowtex0") + "|"
+                + samplers.hasSampler("shadowtex1") + "|" + samplers.hasSampler("shadow") + "|"
+                + samplers.hasSampler("shadowcolor0") + "|" + samplers.hasSampler("shadowcolor1");
+
+        if (iris$loggedShadowSamplerSets.add(signature)) {
+            Iris.logger.info("[SHADOWSAMP] watershadow={} shadowtex0={} shadowtex1={} shadow={} shadowcolor0={} shadowcolor1={}",
+                    waterShadowEnabled, samplers.hasSampler("shadowtex0"), samplers.hasSampler("shadowtex1"),
+                    samplers.hasSampler("shadow"), samplers.hasSampler("shadowcolor0"), samplers.hasSampler("shadowcolor1"));
+        }
 
         if (waterShadowEnabled) {
             usesShadows = true;

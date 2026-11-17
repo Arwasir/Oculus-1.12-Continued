@@ -2,6 +2,8 @@ package net.coderbot.iris.uniforms;
 
 import net.coderbot.iris.gl.uniform.UniformHolder;
 import net.coderbot.iris.vendored.joml.Vector3d;
+import net.coderbot.iris.vendored.joml.Vector3f;
+import net.coderbot.iris.vendored.joml.Vector3i;
 import net.minecraft.client.Minecraft;
 import net.minecraft.entity.Entity;
 
@@ -25,7 +27,22 @@ public class CameraUniforms {
                 .uniform1f(PER_FRAME, "far", CameraUniforms::getRenderDistanceInBlocks)
                 .uniform3d(PER_FRAME, "cameraPosition", tracker::getCurrentCameraPosition)
                 .uniform1f(PER_FRAME, "eyeAltitude", tracker::getCurrentCameraPositionY)
-                .uniform3d(PER_FRAME, "previousCameraPosition", tracker::getPreviousCameraPosition);
+                .uniform3d(PER_FRAME, "previousCameraPosition", tracker::getPreviousCameraPosition)
+                // 2026-11-13: ported 1:1 from Oculus 1.20.1 CameraUniforms.addCameraUniforms.
+                // These four were missing here, and a missing uniform is silently zero - the pack
+                // still compiles because it declares the uniform itself. Mellow v3.5 gates the
+                // block-grid snap before its shadow lookup on IS_IRIS (which this port defines) and
+                // uses cameraPositionFract there (shaders/global/lighting/shadows.glsl, the
+                // PIXELATED_SHADOWS branch). With a zero the snap ran without the fractional part
+                // of the camera position, moving every shadow lookup by fract(cameraPosition) - up
+                // to one block - and that offset changed continuously as the player moved, while
+                // the shadow map itself stayed correct (docs/evidence-log.md, V-02). Int/Fract are
+                // taken from the unshifted position on purpose: only cameraPosition carries the
+                // 30000-block shift, so the pair stays consistent across a shift.
+                .uniform3i(PER_FRAME, "cameraPositionInt", () -> getCameraPositionInt(getUnshiftedCameraPosition()))
+                .uniform3f(PER_FRAME, "cameraPositionFract", () -> getCameraPositionFract(getUnshiftedCameraPosition()))
+                .uniform3i(PER_FRAME, "previousCameraPositionInt", () -> getCameraPositionInt(tracker.getPreviousCameraPositionUnshifted()))
+                .uniform3f(PER_FRAME, "previousCameraPositionFract", () -> getCameraPositionFract(tracker.getPreviousCameraPositionUnshifted()));
     }
 
     private static int getRenderDistanceInBlocks() {
@@ -49,12 +66,43 @@ public class CameraUniforms {
         return new Vector3d(x, y, z);
     }
 
+    /**
+     * Fractional part of the unshifted camera position, with GLSL {@code fract} semantics
+     * ({@code x - floor(x)}, always in [0, 1)). The pack-side contract is
+     * {@code cameraPositionFract == fract(cameraPosition)}; the shift applied to
+     * {@code cameraPosition} is an integer multiple of 30000, so the fractional parts agree and
+     * both branches a pack may take give the same result.
+     */
+    public static Vector3f getCameraPositionFract(Vector3d originalPos) {
+        return new Vector3f(
+                (float) (originalPos.x - Math.floor(originalPos.x)),
+                (float) (originalPos.y - Math.floor(originalPos.y)),
+                (float) (originalPos.z - Math.floor(originalPos.z))
+        );
+    }
+
+    /**
+     * Integer part of the unshifted camera position, with GLSL {@code floor} semantics.
+     */
+    public static Vector3i getCameraPositionInt(Vector3d originalPos) {
+        return new Vector3i(
+                (int) Math.floor(originalPos.x),
+                (int) Math.floor(originalPos.y),
+                (int) Math.floor(originalPos.z)
+        );
+    }
+
     static class CameraPositionTracker {
         private static final double WALK_RANGE = 30000;
         private static final double TP_RANGE = 1000;
         private final Vector3d shift = new Vector3d();
         private Vector3d previousCameraPosition = new Vector3d();
         private Vector3d currentCameraPosition = new Vector3d();
+        // The unshifted pair backs cameraPositionInt/Fract and previousCameraPositionInt/Fract.
+        // Kept separately because cameraPosition is shifted to stay small for float precision,
+        // and floor/fract of the shifted value would change at every shift.
+        private Vector3d previousCameraPositionUnshifted = new Vector3d();
+        private Vector3d currentCameraPositionUnshifted = new Vector3d();
 
         CameraPositionTracker(FrameUpdateNotifier notifier) {
             notifier.addListener(this::update);
@@ -70,7 +118,9 @@ public class CameraUniforms {
 
         private void update() {
             previousCameraPosition = currentCameraPosition;
+            previousCameraPositionUnshifted = currentCameraPositionUnshifted;
             currentCameraPosition = getUnshiftedCameraPosition().add(shift);
+            currentCameraPositionUnshifted = getUnshiftedCameraPosition();
 
             updateShift();
         }
@@ -100,6 +150,10 @@ public class CameraUniforms {
 
         public Vector3d getPreviousCameraPosition() {
             return previousCameraPosition;
+        }
+
+        public Vector3d getPreviousCameraPositionUnshifted() {
+            return previousCameraPositionUnshifted;
         }
 
         public double getCurrentCameraPositionY() {

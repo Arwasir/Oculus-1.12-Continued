@@ -1,5 +1,345 @@
 ﻿# Agent handoff
 
+### 2026-11-16 (3) — S-1 развёрнут: матрица прохода публикуется проходом (архитектура Iris)
+
+**Сделано:** `PassMatrices` + публикация model-view в `RenderGlobalLevelRenderer.renderChunkLayer`
+(из pose stack прохода, очистка в `finally`) + `IrisChunkProgram.setup` читает её вместо глобального
+флага `ShadowRenderingState`. `ShadowRenderingState.getShadowModelView()` удалён. Relictium не менялся.
+План целиком — `docs/plan-2026-11-16-shadow-and-chunk-attributes.md`, доказательства —
+`docs/evidence-log.md`, запись «2026-11-16 (4)».
+
+**Развёрнуто:** `oculus-mc1.12.2-0.1.jar`, 3 259 183 байта, SHA-256
+`9D066CDF9CC3E6BD3DB62E46AF23C0DF0E6701B404C7B53EB2D3D04A0BB5F43E`,
+бэкап `oculus-mc1.12.2-0.1.jar.bak-20261116-2219`.
+
+**Проверить следующим запуском:**
+1. Sundial / Mellow / Pastel: тени не вращаются с камерой (если у Pastel остался симптом — он вне этой
+   ветки, следующий подозреваемый в его `WavingBlocks`/`mc_midTexCoord`).
+2. BSL / Complementary: регрессии нет, трава по-прежнему не шевелится — это ожидаемо до R-10.
+3. `[SHADOWMVP]` без изменений (≤1e-6).
+
+**Дальше:** R-10 (Relictium: формат чанк-вершин + мешер + привязки) — отдельный проект, карточка в
+`docs/kanban.md`. После неё — S-3 (`BlockContextHolder` fallback) и S-4 (near/far `0.05/256`).
+
+### 2026-11-16 (2) — точка возобновления: `iris_ModelViewMatrix` в shadow-проходе исправлен, развёрнут
+
+**Сделано:** в теневом проходе `iris_ModelViewMatrix`/`iris_NormalMatrix` теперь берутся из shadow
+model-view (`ShadowRenderingState.getShadowModelView()` + ветка в `IrisChunkProgram.setup`), вне его —
+из `gbufferModelView`, как раньше. Причина: OptiFine грузит shadow model-view в GL-стек, поэтому
+`gl_ModelViewMatrix` пака в тенях — теневая матрица (байткод `Shaders.setCameraShadow`, чтение
+`GL_MODELVIEW_MATRIX`), а `gbufferModelView` в том же методе остаётся камерной. 15 паков строят теневое
+положение от `gl_ModelViewMatrix`; главные — Sundial (`Shadow.vert:70`+`:125`), Mellow (`shadow.vsh:499`
+waving, `:552`), плюс Bliss/photon/Noble/Reverie/Shrimple/Solas/superDuperVanilla/Aurora/RenderPearl.
+Доказательства — `docs/evidence-log.md`, запись «2026-11-16 (2)».
+
+**Добавлен зонд:** `[SHADOWBAND]` — `[SHADOWMAP]` теперь печатает `stage=terrain|final` и гистограмму
+8 бинов по глубинам < 0.999; два readback в одном 5-секундном окне (после непрозрачного террейна и в
+конце прохода). Нужен для Sildur's: его `shadow.vsh:23` держит всю геометрию в 0.4167…0.5833, а карта
+показывает 8-11 % texel'ов вне этой полосы (у остальных паков ≤ 0.9 %).
+
+**Опровергнуто:** гипотеза «const-директивы из include не доходят до `PackShadowDirectives`» —
+`sourceProvider` уже отдаёт include-развёрнутый текст, а 1024 у Sildur's берётся из сохранённых опций
+(`shaderpacks/Sildur's ... .txt`: `shadowMapResolution=1024`). Карта и шейдер согласованы.
+
+**Развёрнуто:** `oculus-mc1.12.2-0.1.jar`, 3 258 216 байт, SHA-256
+`29004E9C9D2CFA7C39B00EFF315C1501094D2D9F829D5A461FA43BB3B38E1DBA`,
+бэкап `oculus-mc1.12.2-0.1.jar.bak-20261116-2026` (предыдущий — `B58D044F…`, `bak-20261116-2016`).
+
+**Проверить следующим запуском:**
+1. Mellow / Sundial / Pastel: тени больше не вращаются вместе с камерой. Если у какого-то пака симптом
+   остался — он не в этой ветке, следующий шаг C-02 (индексы атрибутов 10/11/12/13).
+2. Sildur's: в `[SHADOWMAP]` сравнить `stage=terrain` и `stage=final` — появились ли texel'ы вне полосы
+   0.4167…0.5833 уже после террейна или только после сущностей; куда указывает `hist`.
+3. BSL и Complementary без регрессии (BSL был `verified 2026-11-15`).
+
+**Дальше по плану:** C-02 (= A-01, индексы 10/11/12/13) → C-04 (зонд лавы) → C-03 (Sildur's по гистограмме)
+→ C-05 (GUI пака внутри Sodium).
+
+### 2026-11-16 — точка возобновления: C-01 (`shadow.culling`) реализован и развёрнут, ждёт прогона
+
+**Сделано:** четырёхсостоятельный `shadow.culling` по modern Oculus — `ShadowCullState`, парсинг
+(`true`/`false`/`reversed`), `voxelDistance`, `ReversedAdvancedShadowCullingFrustum`, а DEFAULT
+больше не падает в distance-only (порт-костыль 2026-11-12 убран). Постоянная строка
+`[SHADOWCULL] state=… voxel=… distanceRenderMul=… voxelDistance=…` на создание пайплайна.
+Файлы и доказательства — `docs/evidence-log.md`, запись 2026-11-16.
+
+**Опровергнуто:** «все четыре проблемных пака объявляют `reversed`» — неверно (Aurora/E-LITE `true`,
+Sundial без директивы, BSL `reversed` и при этом рабочий). Подробности и таблица — в evidence-log.
+
+**Развёрнуто:** `oculus-mc1.12.2-0.1.jar`, 3 257 838 байт, SHA-256
+`14D98C35598C6190D6D55D31AF242841F249860FC80424A276E99FAE8B8333E5`,
+бэкап `oculus-mc1.12.2-0.1.jar.bak-20261116-1926`.
+
+**Проверить следующим запуском (в этом порядке):**
+1. `[SHADOWCULL]` по каждому паку: BSL/Complementary/Bliss/Mellow/photon/Reverie/Shrimple/Solas →
+   `REVERSED`; Aurora/E-LITE → `ADVANCED`; Sundial/Noble/Pastel/RenderPearl/Sildur's → `DEFAULT`.
+2. В логе не должно быть `Unexpected value for boolean key shadow.culling`.
+3. BSL и Complementary визуально не регрессировали (BSL был `verified 2026-11-15`).
+4. Симптом «тени за камерой» — на том паке, где пользователь его видел. Если остался: ветка culling
+   оправдана, следующий подозреваемый — снап сетки `ShadowMatrices.createModelViewMatrix`
+   (`intervalSize`), проверять пробой, а не гаданием.
+
+**Дальше по плану:** C-02 (= A-01, индексы атрибутов 10/11/12/13) → C-04 (зонд лавы) → C-03
+(Sildur's) → C-05 (GUI).
+
+### 2026-11-15 — точка возобновления: три симптома пользователя расследованы, код не менялся
+
+Разобраны все четыре жалобы пользователя; новые карточки C-01…C-05 в `docs/kanban.md` (раздел «New
+active cards»), доказательства — `docs/evidence-log.md` (запись 2026-11-15 «три фикса симптомов»).
+
+**Что делать следующим срезом, по порядку:**
+1. **C-01 (= R-02)** — `shadow.culling=reversed`: 4/4 проблемных пака (Mellow, Sundial, Aurora,
+   E-LITE) объявляют `reversed`, порт отвергает → distance-only `BoxCullingFrustum` → тени
+   привязаны к камере. Парсить 4-стейтний enum по modern Oculus (`ShadowCullState` +
+   `ReversedAdvancedShadowCullingFrustum`).
+2. **C-02 (= A-01)** — индексы атрибутов 10/11/12/13: Sundial `Shadow.vert:122-129` добавляет
+   `shadowOffset` (зависит от `mc_midTexCoord`!) прямо к `gl_Position.xy` — с неправильным bind
+   геометрия уезжает с карты. Принимается по `[SHADOWMAP]` occupancy (9.7 %) и `nothing` (21).
+3. **C-04** — расширить `[MATID]` зонд на лаву (одна строка в `MixinChunkBuildBuffers:78`), прогон
+   Complementary: ожидаем `blockId=10068` (`block.10068=lava flowing_lava`).
+4. **C-03** — Sildur's шум: движковая часть `verified` исправна (`[SHADOWGL]` cmpMode/cmpFunc/LINEAR,
+   карта 0.35–0.71); сначала меню пака, не угадывать.
+5. **C-05** — GUI: host pack-настроек внутри `SodiumOptionsGUI` (сейчас `MixinSodiumOptionsGUI`
+   только редиректит на standalone экран).
+
+**Развёрнутый джар не изменился** — `oculus-mc1.12.2-0.1.jar`, SHA-256 `FA8951CB…`
+(бэкап `.bak-20261115-1333`).
+
+### 2026-11-15 (утро) — точка возобновления: план по атрибутному контракту (ничего не развёрнуто)
+
+**Новые документы этой сессии:**
+- `docs/research-2026-11-15-render-architecture.md` — исследование: рендер-API MC 1.17+, новейший
+  Iris (ShaderLoadingMap, phase machine), современный Sodium (20-байтная вершина, UBO, visibility
+  longs, BSP-сорт), Nvidium/Meshelium/Canvas, GPU-driven/MDI источники.
+- `docs/plan-2026-11-15-performance-overhaul.md` — **TODO по производительности. NOT STARTED**,
+  выполняется только после закрытия всех карточек совместимости (A-01/A-02/B-…/R-…/V-…) и явного
+  подтверждения пользователя. Цель: CPU-light рендер, memory/draw-call reduction, GPU как настройка.
+  Внутри: измеренные инвентарные числа (180 974 строк Oculus, 100 TEMPORARY-зондов в 24 файлах,
+  44-байтная вершина против 20 у Sodium, O(programs×uniforms) push), workstreams P-0…P-9 с
+  acceptance-критериями, и досье источников (CHC++, Laine&Karras, GigaVoxels, arXiv 2412.04459 /
+  1911.06001, Lysenko/0fps, VoxelSpace, Meshelium TECHNICAL.md, Our Machinery, Handmade Hero,
+  SpacetimeDB/BitCraft) — все ссылки проверены веб-фетчем 2026-11-15.
+
+Сессионная сессия была аналитическая: найдена и доказана причина «теневая карта ездит/пустая у некоторых паков»
+и причина «паки Pearl/Shrimple/Reverie не поддерживаются». **Нового джара нет** — последний
+развёрнутый `oculus-mc1.12.2-0.1.jar` (SHA-256 `FA8951CB…`, бэкап `.bak-20261115-1333`) с фиксом
+`iris_ModelOffset` → слот 4; он `verified` в клиенте (`moff=4` у BSL, `nothing=0`).
+
+**Что делать следующим срезом (подробности в `docs/kanban.md`, раздел «Attribute contract»):**
+
+1. **A-01** (S): `IrisChunkShaderBindingPoints` → `TANGENT=12, MID_TEX_COORD=11, BLOCK_ID=10,
+   MID_BLOCK=13`; то же на ванильном пути (`ProgramCreator:24-27`,
+   `DeferredWorldRenderingPipeline:809-812`); пост-линк аудит `[ATTR AUDIT]` в
+   `IrisChunkProgramOverrides.createShader` и `ProgramCreator`. Принимается по `[ATLAS BIND]`
+   (`ent=10 mid=11` у всех паков) и падению `nothing` у Sundial с 21.
+2. **A-02** (S): fallback `mc_Entity.x` на `Block.getIdFromBlock` в `BlockContextHolder.set`.
+   Принимается по `[MATID]` + визуальной проверке BSL/Complementary.
+
+**Опасности при исполнении:** индексы 6..9 после A-01 освобождаются — убедиться, что никто больше их
+не занимает (grep `new ShaderBindingPoint(`); `at_midBlock` у 패ков объявлен как `vec4`, так что
+MID_BLOCK должен давать 4 байта (B-11,byte 43 свободен в 44-байтной вершине — менять stride не нужно).
+
+**Закрытые вопросы этой сессии (не поднимать снова):**
+- «Sundial ломается из-за матриц/проекции» — DEAD (матрицы `verified` корректны; причина —
+  `layout(location=10/11)` поверх binds 8/7).
+- «паки отказываются из-за отсутствия SSBO-infra» — частично DEAD: RenderPearl/Shrimple/Reverie
+  отказываются **только по `FeatureFlags`**; compute/images/buffer-blending в порте уже есть.
+- «переход на core-profile решит проблему» — DEAD (см. kanban «Why not GL3/GL4 core»).
+
+### 2026-11-15 13:33 — точка возобновления: привязка `iris_ModelOffset` к слоту 4
+
+**Развёрнут** `oculus-mc1.12.2-0.1.jar` 3 255 237 Б, SHA-256 `FA8951CB…`, бэкап
+`.bak-20261115-1333`. Изменение: `IrisChunkProgramOverrides.createShader` теперь вызывает
+`.bindAttribute("iris_ModelOffset", ChunkShaderBindingPoints.MODEL_OFFSET)` — раньше этот атрибут
+оставался на усмотрение линковщика, и у BSL теневые программы получали слот 3 (LIGHT_COORD)
+вместо 4 (MODEL_OFFSET). Подробности и замеры — `docs/evidence-log.md`, запись 2026-11-14.
+
+**Что проверять в этом прогоне (BSL, `/time set 6000`, постоять на земле 20 с):**
+1. `[ATLAS BIND]` для теневой программы (`prog=12`, `prog=119`): `moff` должен стать **4**
+   (было 3). Это первичная проверка фикса, не косвенная.
+2. `[SHADOWMAP]` занято: было 11.8–18 %, у Complementary 42.9–76 %. Должно вырасти.
+3. `[SHADOWGRID]`: `nothing` должен упасть с 20 к ~5, `rawCorrect` — вырасти с 0.
+4. PNG-проба должна перестать быть «веером» и стать диском, как проба 5 (Complementary).
+5. Визуально: земля должна получить нормальные тени, сплошное растянутое пятно исчезнуть.
+
+**Если `moff` остался 3** — значит `.bindAttribute` не доехал до линковки (проверить, что
+деплоился `oculus-mc1.12.2-0.1.jar`, а не `-all`), и версия «индекс выдаёт драйвер» неверна.
+
+**Внимание:** PNG-файл пишется с задержкой в 30 с, поэтому номер пробы отстаёт от смены пака.
+В прошлом прогоне `shadowmap-probe-8.png` был Complementary, а не BSL. Соответствие брать из
+`[SHADOWPNG] wrote` + ближайшего `Using shaderpack`, а не из номера.
+
+### 2026-11-14 13:40 — точка возобновления: дамп карты теней в PNG
+
+**Развёрнут** `oculus-mc1.12.2-0.1.jar` 3 255 202 Б, SHA-256 `ECFFC392…`, бэкап
+`.bak-20261114-1338`.
+
+**Новый зонд `[SHADOWPNG]`**: `shadowMapProbe` уже читает всю depth-текстуру в `float[]`; теперь
+она раз в 30 с пишется в `<gameDir>/shadowmap-probe-<n>.png` (512×512, очищенные тексели чёрные,
+диапазон 0.25…0.60 растянут на 8 бит). Причина: 32×16 ASCII не различает «в карте силуэт
+ландшафта, но выборка идёт не тем преобразованием» и «в карте одно растянутое пятно» — а это два
+противоположных ремонта. Файл пишется через `Minecraft.gameDir` (`public final File`,
+Minecraft.java:307 — проверено `mc-source`).
+
+**Что установлено по пакам (patched_shaders, проверено `iris-ref`):** у BSL и Complementary
+вершинная дисторсия и фрагментная дисторсия — одна и та же алгебра
+(`xy *= 1/(dist*bias + 1 - bias)`, `z *= 0.2`), то есть симметричны, и разницей между паками быть
+не могут. Оба терраин-прохода (`010_gbuffers_basic.fsh:91-165`, `009_gbuffers_basic.fsh:353-415`)
+строят shadow-координату одинаково: `mat3(shadowModelView)*pos + shadowModelView[3].xyz`, затем
+покомпонентно `shadowProjection[0].x/[1].y/[2].z` + `[3].xyz`, затем дисторсия, затем
+`shadow2D`. Оба читают `[3].xyz` (столбец трансляции). Всё это верно только при **ортографической**
+`shadowProjection` — при перспективной радиус в вершиннике отличается в `w` раз.
+BSL дополнительно гасит тени за пределами бокса: `shadowFade = clamp(100 - 100*max(|raw.x|,|raw.y|))`
+(`:145`), Complementary гасит по дистанции (`009:491`).
+
+**Следующий прогон:** BSL, `/time set 6000`, постоять на земле 20 с. Затем смотреть PNG и
+`[SHADOWMAP]`/`[SHADOWGRID]` в том же окне. Если снова падение с `0xC0000374` — версия про зонд
+мертва.
+
+### 2026-11-14 13:30 — точка возобновления: падение на входе в мир + первый `[SHADOWDRAW]`
+
+**Развёрнут** `oculus-mc1.12.2-0.1.jar` 3 254 375 Б, SHA-256 `CF97AC44…`, бэкап
+`.bak-20261114-1328`.
+
+Измения в этой сборке относительно 13:17 — **только зонд**, поведения нет:
+- `[SHADOWDRAW]` больше не читает `u_ModelScale` через `glGetUniform` (вопрос закрыт:
+  значение 1/2048 совпадает в обоих проходах). Остались `prog`, `chunks`, `verts`, `parts`,
+  `zeroParts`, октанты, `x/z`.
+- Лимитер переделан: окно 5 с открывает **бюджет 3 строки** (solid/cutout/translucent), а не
+  одну. Одна строка на окно делала `chunks` двусмысленным.
+
+**Падение 13:22.** `exitCode=-1073740940` = `0xC0000374` STATUS_HEAP_CORRUPTION, Java-исключения
+нет, crash-report и `hs_err` не созданы, лог обрывается на середине кадра. Причина **`unverified`**;
+ведущая версия — снятый ныне `glGetUniform`, и следующий прогон её либо подтвердит, либо убьёт.
+
+**Первый замер `[SHADOWDRAW]`:** `chunks=0` на 1-й секунде, `chunks=64` на 5-й при `[MDRAW]
+chunks=303` в том же кадре; `[CULL] list=17952` — это `IntArrayList` отобранных id секций, а не
+список отрисовки, поэтому прежнее «проход рисует не тот список» на этих числах не держится.
+
+**Следующий прогон, что читать:**
+1. Не упало ли снова с тем же кодом (если да — версия про зонд мертва).
+2. `[SHADOWDRAW]` в **установившемся** режиме: три строки подряд = три слоя. Ожидание при
+   корректной работе — сотни-тысячи чанков, все 8 октантов непустые. Сейчас в архиве есть только
+   замер через 5 с после входа в мир, он не годится как доказательство.
+3. `[SHADOWMAP] occluded` в том же окне — должно быть заметно выше 12–19 %.
+
+### 2026-11-14 12:20 — точка возобновления: карта теней как ASCII-сетка
+
+**Развёрнут** `oculus-mc1.12.2-0.1.jar` 3 250 109 Б, SHA-256 `EDACEA20…`, бэкап
+`.bak-20261114-1220`. Правок поведения нет, три читающих зонда:
+- `[SHADOWBOX]` — bbox и центроид всех непустых текселей карты плюс ASCII-сетка 32×16
+  (первые 4 печати за сессию). Не зависит от того, стоит ли игрок на земле.
+- `[SHADOWHIT]` — теперь применяет ту же дисторсию, что вершинник пака (`bias=0.9`), и
+  сравнивает с **сжатой** глубиной (`0.5 + 0.1·ndc`), а не с несжатой.
+- `[SHADOWMVP]`, `[SHADOWDIR]`, `[SHADOWX]`, `[SHADOWMAP]` — без изменений.
+
+Почему: прошлый прогон дал `map=1.0` на всех 31 замерах, но зонд не применял дисторсию
+(`shadowMapBias=0.9` → у центра карты расхождение ~78 текселей) и сравнивал несжатый z со
+сжатой картой; к тому же камера с 12:08:41 до 12:14:47 стояла на (3070.4, 133.5, −831.4) —
+пауза, все замеры в воздухе. Прибор был неисправен, вывод недействителен.
+
+**Что уже `DEAD` как причина** (см. evidence-log 2026-11-14 12:20 и раньше): матрицы террейна
+(`[SHADOWMVP]` read == expected), ориентация камеры (`dot=-1`), compare mode, формат depth,
+дисторсия и её константы (одинаковы во всех программах).
+
+Следующий запуск: BSL, `/time set 6000`, **встать на ровное открытое место**, не ставить игру
+на паузу, постоять 15–20 с, затем посмотреть на склон, где тени видны. Нужны `[SHADOWBOX]`
+(со сеткой), `[SHADOWHIT]`, `[SHADOWX]`, `[SHADOWMAP]`.
+
+Kill: сетка `[SHADOWBOX]` показывает связный ландшафт, а `[SHADOWHIT]` при дисторсии даёт
+`map ≈ predC` (±0.01) — карта верна, причина в шейдинге пака. Пустой/смещённый центр сетки или
+`|map − predC| > 0.05` — карта не конформна миру, искать, кто её так растеризует.
+
+### 2026-11-14 01:06 — точка возобновления: `[SHADOWHIT]`, карта против мира
+
+**Развёрнут** `oculus-mc1.12.2-0.1.jar` 3 248 650 Б, SHA-256 `11D313C3…`, бэкап
+`.bak-20261114-0106`. Добавлен один читающий зонд `[SHADOWHIT]` (в `shadowMapProbe`): читает
+depth карты в текселе, куда проецируются камера и ступни, и печатает рядом предсказанную глубину.
+
+**Что уже измерено и верно** (`verified 2026-11-14`, лог 00:37–00:38, BSL, `/time set 6000`):
+`[SHADOWMVP]` read == expected дословно; `[SHADOWDIR] dot = -1.0`; `[SHADOWGL] cmpMode=34894
+cmpFunc=515 min/mag=9729`; `DepthBufferFormat` равен эталону. Матрицы, ориентация, режим сравнения
+и формат — `DEAD` как причины.
+
+Следующий запуск: BSL, `/time set 6000`, встать на **ровное открытое место** (не на склон) и
+постоять 10–15 с. Нужен `[SHADOWHIT]` (и `[SHADOWX]` для контекста).
+
+Kill: `map ≈ feetZ` в пределах ~0.005 — карта конформна миру, причина в шейдинге пака (тогда
+смотреть `GetShadow`/`ToShadow`/`shadowMapBias` в `lib/lighting/shadows.glsl`, стр. 135–150);
+систематическое расхождение — карта смещена вдоль оси света, искать источник.
+
+### 2026-11-14 00:15 — точка возобновления: замер матрицы террейна в теневом проходе
+
+**Развёрнут** `oculus-mc1.12.2-0.1.jar` 3 248 323 Б, SHA-256 `ED2ADBC0…`, бэкап
+`.bak-20261114-0013` (3 247 163 Б). Правок поведения нет, только два читающих зонда:
+- `[SHADOWMVP]` — readback `u_ModelViewProjectionMatrix` в чанковом шейдере во время теневого
+  прохода рядом с матрицей, которую считает движок;
+- `[SHADOWDIR]` — `dot(мировая ось солнца, мировая ось взгляда теневой камеры)`, у корректной
+  камеры `-1`.
+
+Почему: пользователь уточнил, что тени **сущностей** правильные, а тени **террейна** повёрнуты
+примерно на 90° и растянуты. Сущности идут в карту через fixed-function стек, террейн — через
+`u_ModelViewProjectionMatrix`; это единственный канал, различающий их. Compare mode уже
+подтверждён включённым (`[SHADOWGL] cmpMode=34894`), матрицы/инверсии/ориентация солнца — `DEAD`
+(evidence-log 2026-11-14 00:15).
+
+Следующий запуск: BSL, `/time set 6000`, тот же ракурс. Нужны `[SHADOWMVP]`, `[SHADOWDIR]`,
+`[SHADOWX]`, `[SHADOWGL]`.
+
+Kill: `[SHADOWMVP] read==expected` и `[SHADOWDIR] dot≈-1` — матричные цепочки верны, причина в
+шейдере пака (тогда следующий шаг — `WavingBlocks`/`WORLD_CURVATURE`/distort у BSL);
+расхождение в любой строке — причина найдена.
+
+### 2026-11-13 22:30 — точка возобновления: развёрнуты зонды compare mode (BSL)
+
+**Развёрнут** `oculus-mc1.12.2-0.1.jar` 3 247 163 Б, SHA-256 `D6E41BD2…`, бэкап
+`.bak-20261113-2228` (3 246 382 Б). В нём `cameraPositionFract/Int` (развёрнуто ранее; в клиенте
+подтверждено, что не ломает, но причиной артефакта не было) и **два читающих зонда**, правок
+поведения нет:
+- `[SHADOWGL]` — readback `GL_TEXTURE_COMPARE_MODE`, `GL_TEXTURE_COMPARE_FUNC`, MIN/MAG и
+  `isHardwareFiltered` для обеих depth-текстур, из `configureSamplingSettings` (`where=configure`)
+  и из `shadowMapProbe` (`where=render`);
+- `[SHADOWSAMP]` — одна строка на уникальный набор объявленных теневых сэмплеров.
+
+Контекст: пользователь сообщил, что **Complementary рендерит тени идеально, 0 ошибок**, а BSL —
+«огромная тень везде» при зените. Ориентация, матрицы и инверсии помечены `DEAD`
+(evidence-log 2026-11-13 22:30): Complementary делает тот же round-trip
+`shadowProjectionInverse * shadowModelViewInverse` и работает. Остаётся тип сэмплера: BSL читает
+`sampler2DShadow`, Complementary в composite — `sampler2D` и сравнивает глубину сам.
+
+Следующий запуск: BSL, `/time set 6000`, постоять на месте. Нужны `[SHADOWGL]`,
+`[SHADOWSAMP]`, `[SHADOWX]`, `[SHADOWMAP]`. Kill: `cmpMode=34894` при `hwf=true` — сравнение
+включено, гипотеза опровергнута; `cmpMode=0` — причина найдена.
+
+### 2026-11-13 21:15 — точка возобновления: собран `cameraPositionFract`, НЕ развёрнут
+
+**Собрано, на диск не выложено.** `build/libs/oculus-mc1.12.2-0.1.jar` 3 246 382 Б,
+13.11 21:14; `compileJava` + `reobfJar` — BUILD SUCCESSFUL. В нём: `cameraPositionInt`,
+`cameraPositionFract`, `previousCameraPositionInt`, `previousCameraPositionFract` по образцу
+Oculus 1.20.1 (`uniforms/CameraUniforms.java`). Статус `compiled only`, в клиенте не проверено.
+Развёрнут по-прежнему HEAD `5bff904ba` (3 245 270 Б).
+
+Почему: Mellow v3.5 под `#ifdef IS_IRIS` квантует позицию перед выборкой тени через
+`cameraPositionFract`, а порт этот юниформ не выдавал — GL читал 0, и вся выборка смещалась на
+`fract(cameraPosition)` (до блока, плавно при движении). Карта и матрицы при этом верны — V-02
+`verified 2026-11-12`. Подробности и kill-условие — `evidence-log.md`, запись 2026-11-13 21:15.
+
+Следующий запуск: Mellow (`PIXELATED_SHADOWS=true`, `SHADOW_FILTER=0`, `DYNAMIC_SHADOWS=true`),
+проверить, что тени прилегают к поверхностям и не плавают при ходьбе. Если смещение осталось —
+гипотеза опровергнута, дальше смотреть `get_shadow_dynamic`/`compute_bias`, а не юниформы.
+
+**В рабочем дереве также лежат незакоммиченные near/far-правки** (`ShadowMatrices`,
+`PackShadowDirectives`, `ShadowRenderer`, `MatrixUniforms`). Вычислением проверено: они
+геометрически эквивалентны старым (слэб тот же, −100 переехал из modelview в near plane),
+визуального эффекта не дают; ценность только в парсинге `shadowNearPlane`/`shadowFarPlane`.
+Не развёрнуты, в клиенте не проверялись.
+
+Открытые факты из лога 13.11 20:36–20:50 (сессия на развёрнутом HEAD): 0 исключений; две
+`ERROR` — `Invalid alpha test directive for gbuffers_skytextured/skybasic: false` (Mellow);
+один `[GLCHK] post-terrain-layer err=1280` сразу после загрузки Aurora (GL_INVALID_ENUM,
+единственный за сессию) — не локализован. Камера в сессии не вращалась (166 одинаковых
+`[SHADOWX]`/`[PREVMAT]`, `equal=true`), поэтому данные о повороте эта сессия не даёт.
+
 ### 2026-11-13 — точка возобновления, читать первым
 
 **Состояние на диске.** Развёрнут `oculus-mc1.12.2-0.1.jar` 3 241 443 Б,
@@ -1572,3 +1912,74 @@ Vibrant Extreme): shadow model-view translation is correct (`mv3` non-zero, |z| 
 user are quality-shaped and recorded as S-1 (random per-block darkening / acne) and S-2 (blocky
 stair-stepped silhouettes); neither has an instrument yet, both have a stated kill condition.
 `[SHADOWX]` is still TEMPORARY and is still in the jar.
+## 2026-11-14 - terrain-shadow round trip and map ground truth instrumented
+
+Deployed `oculus-mc1.12.2-0.1.jar` (3 253 978 B, 12:42, SHA-256
+`9C23C8526AE7FCA329ECDD2D5BCDAC4297BCABC3D8FEA5918ABDE47058F4EFA5`), previous
+`.bak-20261114-1242` (3 250 109 B). `clean` was not run; both edited classes have fresh
+timestamps in `build/classes/java/main` (12:41:45-46), so the jar contains the probe.
+Status of the probes: `compiled only`.
+
+Why these two probes and not more matrix readbacks. Every existing shadow probe is
+self-referential: `[SHADOWMVP]` compares a uniform against the product that produced it,
+`[SHADOWDIR]` compares the shadow camera against the pack sun uniform derived from the same
+`CelestialUniforms.getShadowAngle()`, `[SHADOWX]` compares the loaded GL matrix against the
+matrix it was loaded from. None of them touches the map contents or the pack's own algebra.
+The user's report is narrow and structural: terrain shadows are rotated ~90 degrees and
+stretched, entity shadows are correct. Terrain and entities share P and V; the only thing
+terrain does that entities do not is the pack's round trip
+
+    position     = shadowModelViewInverse * shadowProjectionInverse * u_ModelViewProjectionMatrix * v
+    gl_Position  = shadowProjection * shadowModelView * position
+
+which collapses to `u_MVP * v` only if the four uniforms are true inverses of the pair that
+formed `u_MVP`. A mismatch there rotates and stretches terrain inside the map while entity
+shadows, drawn straight through the GL stack with the same P * V, stay correct.
+
+**`[SHADOWMAT]`** (`IrisChunkProgram.setup`, shadow pass, shares the `[SHADOWMVP]` 5 s gate).
+Reads `shadowProjection`, `shadowModelView`, `shadowProjectionInverse`,
+`shadowModelViewInverse`, `u_ModelViewProjectionMatrix` back from the live chunk program and
+prints, in double precision:
+- `|V*Vi-I|`, `|P*Pi-I|` - are the inverse uniforms actually inverses;
+- `|shader(P*V*Vi*Pi*MVP)-MVP|` - does the shader's composition equal the direct transform;
+- `|V-Vengine|`, `|P-Pengine|` - is either uniform stale relative to
+  `ShadowRenderer.MODELVIEW` / `PROJECTION`.
+
+Kill: `|shader(...)-MVP| <= 1e-4` means the terrain round trip cancels; terrain geometry is not
+the defect and the search moves to the pack-side sampling path.
+
+**`[SHADOWGRID]`** (`ShadowRenderer.shadowGridProbe`). 5x5 points at -80/-40/0/40/80 blocks
+around the player. For each: raycast the ground from y=255 down, raycast from just above it
+toward the shadow light for occlusion ground truth, convert to the **feet-relative** anchor the
+chunk draw actually uses (not the eye), project through the engine's own P and V, read the map
+at the plain uv and after BSL's `shadowMapBias` warp, and print three 5x5 grids:
+
+    raw  |...|   map at the projected uv      warp |...|   map at the warped uv
+    want |...|   S = a caster blocks the sun, L = surface is lit
+
+with `G` map depth == surface depth, `F` something in front, `B` something behind, `.` clear,
+`?` block not loaded. Summary counts: `rawCorrect`, `leak` (shadowed but map shows the bare
+surface), `phantom` (lit but something in front), `nothing`, `behind`, `unloaded`.
+Grid rows print only for the first 4 samples; the summary prints every 5 s.
+
+Kill criteria:
+- `raw` agrees with `want` -> the map is correct under the engine's projection; defect is in
+  sampling or in the residual round trip, not in terrain rasterisation.
+- `raw` mostly `.` or `G` where `want` is `S` -> terrain in the map is displaced from where the
+  shader samples it; the class of disagreement names the cause.
+- `raw` good but `warp` bad (or reverse) -> rasterisation warp and sampling warp disagree; that
+  stretches shadows, it does not rotate them.
+
+Next run, BSL v10.1.8, in this order:
+1. Stand still on open flat ground (not flying - the previous session's samples were taken at
+   y=133 in the air, where the map has nothing under the eye), `/time set 6000`, wait ~15 s.
+2. Walk ~30 blocks in one direction for ~10 s without rotating the camera.
+3. Rotate the camera 90 degrees slowly, ~5 s.
+4. `/time set 12000`, repeat step 2.
+Then `log-probe` for `[SHADOWMAT]` and `[SHADOWGRID]`. Report `feet=`, `sun=`, the three grids
+of one sample, and the `[SHADOWMAT]` diffs verbatim. `[SHADOWBOX]` still prints 3 grids and is
+now redundant but harmless.
+
+Probe cleanup list grows by `[SHADOWMAT]` (`IrisChunkProgram`, helpers `iris$toDoubleArray`,
+`iris$readUniformMatrix`, `iris$multiply`, `iris$identity`, `iris$maxAbsDiff`, `iris$engineMatrix`)
+and `[SHADOWGRID]` (`ShadowRenderer.shadowGridProbe`, `classifyShadowSample`).

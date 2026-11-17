@@ -2,6 +2,7 @@ package net.coderbot.iris.shadows;
 
 import net.coderbot.iris.compat.sodium.wrapper.vertex.PoseStack;
 import net.coderbot.iris.mixin.LevelRendererAccessor;
+import net.coderbot.iris.pipeline.PassMatrices;
 import net.minecraft.client.multiplayer.WorldClient;
 import net.minecraft.client.renderer.ActiveRenderInfo;
 import net.minecraft.client.renderer.LevelRenderer;
@@ -80,7 +81,21 @@ public class RenderGlobalLevelRenderer extends LevelRenderer {
     public void renderChunkLayer(RenderType terrainLayer, PoseStack modelView, double cameraX, double cameraY, double cameraZ) {
         // The camera coordinates are not forwarded: Relictium's renderBlockLayer override computes
         // its own from the entity argument, exactly as the vanilla main-pass call does.
-        this.renderGlobal.renderBlockLayer(toBlockRenderLayer(terrainLayer), this.partialTicks, 0, this.cameraEntity);
+        //
+        // The pass's own model-view is published for its chunk draws instead of the chunk program
+        // inferring it from "shadows are being rendered". This is the contract modern Iris
+        // implements by handing the pose stack to
+        // IrisChunkShaderInterface#setModelViewMatrix(Matrix4fc); the 1.12.2 chunk draw reaches
+        // Sodium through a vanilla method with no matrix parameter, so the value travels through
+        // PassMatrices for the duration of the draw and is cleared afterwards. The chunk program
+        // therefore never needs to know which pass it is drawing.
+        PassMatrices.setModelView(((Matrix4fAccess) (Object) modelView.last().pose()).copyIntoArray());
+
+        try {
+            this.renderGlobal.renderBlockLayer(toBlockRenderLayer(terrainLayer), this.partialTicks, 0, this.cameraEntity);
+        } finally {
+            PassMatrices.clear();
+        }
     }
 
     @Override

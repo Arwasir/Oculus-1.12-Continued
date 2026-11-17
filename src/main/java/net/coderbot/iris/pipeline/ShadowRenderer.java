@@ -13,10 +13,10 @@ import net.coderbot.iris.gl.IrisRenderSystem;
 import net.coderbot.iris.gl.framebuffer.GlFramebuffer;
 import net.coderbot.iris.gui.option.IrisVideoSettings;
 import net.minecraft.client.renderer.LevelRenderer;
-import net.coderbot.iris.shaderpack.OptionalBoolean;
 import net.coderbot.iris.shaderpack.PackDirectives;
 import net.coderbot.iris.shaderpack.PackShadowDirectives;
 import net.coderbot.iris.shaderpack.ProgramSource;
+import net.coderbot.iris.shaderpack.ShadowCullState;
 import net.coderbot.iris.shadow.ShadowMatrices;
 import net.coderbot.iris.shadows.CullingDataCache;
 import net.coderbot.iris.shadows.Matrix4fAccess;
@@ -26,6 +26,7 @@ import net.coderbot.iris.shadows.frustum.BoxCuller;
 import net.coderbot.iris.shadows.frustum.CullEverythingFrustum;
 import net.coderbot.iris.shadows.frustum.FrustumHolder;
 import net.coderbot.iris.shadows.frustum.advanced.AdvancedShadowCullingFrustum;
+import net.coderbot.iris.shadows.frustum.advanced.ReversedAdvancedShadowCullingFrustum;
 import net.coderbot.iris.shadows.frustum.fallback.BoxCullingFrustum;
 import net.coderbot.iris.shadows.frustum.fallback.NonCullingFrustum;
 import net.coderbot.iris.uniforms.CameraUniforms;
@@ -45,6 +46,8 @@ import net.minecraft.client.renderer.tileentity.TileEntityRendererDispatcher;
 import net.minecraft.client.renderer.culling.Frustum;
 import net.minecraft.client.renderer.entity.RenderManager;
 import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.math.RayTraceResult;
+import net.minecraft.util.math.Vec3d;
 import net.minecraft.profiler.Profiler;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.entity.Entity;
@@ -76,6 +79,8 @@ public class ShadowRenderer {
     private static final FloatBuffer MODELVIEW_BUFFER = BufferUtils.createFloatBuffer(16);
 
     private final float halfPlaneLength;
+    private final float nearPlane;
+    private final float farPlane;
     private final float renderDistanceMultiplier;
     private final float entityShadowDistanceMultiplier;
     private final int resolution;
@@ -84,7 +89,8 @@ public class ShadowRenderer {
     private final ShadowRenderTargets targets;
     /** Shadow composite programs, run after the shadow map is complete. Never null. */
     private final ShadowCompositeRenderer compositeRenderer;
-    private final OptionalBoolean packCullingState;
+    private final ShadowCullState packCullingState;
+    private final float voxelDistance;
     private final boolean shouldRenderTerrain;
     private final boolean shouldRenderTranslucent;
     private final boolean shouldRenderEntities;
@@ -119,6 +125,9 @@ public class ShadowRenderer {
         final PackShadowDirectives shadowDirectives = directives.getShadowDirectives();
 
         this.halfPlaneLength = shadowDirectives.getDistance();
+        this.nearPlane = shadowDirectives.getNearPlane();
+        this.farPlane = shadowDirectives.getFarPlane();
+        this.voxelDistance = shadowDirectives.getVoxelDistance();
         this.renderDistanceMultiplier = shadowDirectives.getDistanceRenderMul();
         this.entityShadowDistanceMultiplier = shadowDirectives.getEntityShadowDistanceMul();
         this.resolution = shadowDirectives.getResolution();
@@ -144,8 +153,14 @@ public class ShadowRenderer {
             this.packCullingState = shadowDirectives.getCullingState();
         } else {
             this.packHasVoxelization = false;
-            this.packCullingState = OptionalBoolean.DEFAULT;
+            this.packCullingState = ShadowCullState.DEFAULT;
         }
+
+        // Permanent diagnostic, one line per shadow pipeline. Distinguishes "the pack asked for
+        // reversed" from "the parser rejected the value and we fell back", which is the whole
+        // difference C-01 is about; without it the only trace of the choice is F3.
+        Iris.logger.info("[SHADOWCULL] state={} voxel={} distanceRenderMul={} voxelDistance={}",
+                packCullingState, packHasVoxelization, renderDistanceMultiplier, voxelDistance);
 
         this.sunPathRotation = directives.getSunPathRotation();
 
@@ -174,7 +189,6 @@ public class ShadowRenderer {
 
         return modelView;
     }
-
     private static WorldClient getLevel() {
         return Objects.requireNonNull(Minecraft.getMinecraft().world);
     }
@@ -213,7 +227,33 @@ public class ShadowRenderer {
             configureSampler(glTextureId, colorSamplingSettings.get(i));
         }
 
+        // TEMPORARY PROBE 2026-11-13 [SHADOWGL]: see the field comment.
+        shadowGlProbe("configure");
+
         GlStateManager.setActiveTexture(GL13.GL_TEXTURE0);
+    }
+
+    // TEMPORARY PROBE 2026-11-13 [SHADOWGL]: one global 5 s window, matching the other probes.
+    private void shadowGlProbe(String where) {
+        long now = System.currentTimeMillis();
+
+        if (now - iris$lastShadowGlLog < 5000L) {
+            return;
+        }
+
+        iris$lastShadowGlLog = now;
+
+        logDepthSamplerState(where, "tex0", targets.getDepthTexture().getTextureId(), targets.isHardwareFiltered(0));
+        logDepthSamplerState(where, "tex1", targets.getDepthTextureNoTranslucents().getTextureId(), targets.isHardwareFiltered(1));
+    }
+
+    private void logDepthSamplerState(String where, String name, int texture, boolean hardwareFiltered) {
+        Iris.logger.info("[SHADOWGL] {} {} id={} hwf={} cmpMode={} cmpFunc={} min={} mag={}",
+                where, name, texture, hardwareFiltered,
+                IrisRenderSystem.getTexParameteri(texture, GL11.GL_TEXTURE_2D, GL14.GL_TEXTURE_COMPARE_MODE),
+                IrisRenderSystem.getTexParameteri(texture, GL11.GL_TEXTURE_2D, GL14.GL_TEXTURE_COMPARE_FUNC),
+                IrisRenderSystem.getTexParameteri(texture, GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MIN_FILTER),
+                IrisRenderSystem.getTexParameteri(texture, GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MAG_FILTER));
     }
 
     private void configureDepthSampler(int glTextureId, PackShadowDirectives.DepthSamplingSettings settings) {
@@ -266,26 +306,24 @@ public class ShadowRenderer {
         // TODO: Cull entities / block entities with Advanced Frustum Culling even if voxelization is detected.
         String distanceInfo;
         String cullingInfo;
-        if (packCullingState != OptionalBoolean.TRUE) {
+
+        // 2026-11-16: four-state `shadow.culling`, ported from modern Oculus'
+        // ShadowRenderer.createShadowFrustum. The port used to treat this as a boolean, reject
+        // `reversed`, and fall back to the distance-only box for every pack that asked for it -
+        // which is nine of the packs in Shaders_examples, BSL and Complementary among them.
+        // Distance-only is correct for ShadowCullState.DISTANCE (`shadow.culling = false`) and for
+        // voxelizing packs that did not say anything (DEFAULT); everything else gets the
+        // light-oriented frustum, and REVERSED gets the variant that also keeps near geometry.
+        if ((packCullingState == ShadowCullState.DEFAULT && packHasVoxelization)
+                || packCullingState == ShadowCullState.DISTANCE) {
             double distance = halfPlaneLength * renderMultiplier;
 
             String reason;
 
-            if (packCullingState == OptionalBoolean.FALSE) {
+            if (packCullingState == ShadowCullState.DISTANCE) {
                 reason = "(set by shader pack)";
-            } else if (packHasVoxelization) {
-                reason = "(voxelization detected)";
             } else {
-                // 2026-11-12: distance-only for packs that do not explicitly request advanced
-                // culling. In-client, with Mellow's DYNAMIC_SHADOWS the shadow map contents
-                // changed when the player only rotated the camera, while [SHADOWMAP] proved the
-                // map, its depth range and the uniform matrices correct. The only view-dependent
-                // input left is AdvancedShadowCullingFrustum, which is built from the camera's
-                // gbuffer frustum. Distance-only renders every caster within the shadow distance
-                // and cannot depend on the view direction. Modern Oculus defaults to advanced
-                // culling, so this is a port fallback, not parity; restore the DEFAULT branch
-                // once the frustum matches the reference.
-                reason = "(advanced culling disabled in port)";
+                reason = "(voxelization detected)";
             }
 
             if (distance <= 0 || distance > Minecraft.getMinecraft().gameSettings.renderDistanceChunks * 16) {
@@ -302,7 +340,14 @@ public class ShadowRenderer {
         } else {
             BoxCuller boxCuller;
 
-            double distance = halfPlaneLength * renderMultiplier;
+            boolean isReversed = packCullingState == ShadowCullState.REVERSED;
+
+            // Assume render multiplier is meant to be 1 if reversed culling is on.
+            if (isReversed && renderMultiplier < 0) {
+                renderMultiplier = 1.0f;
+            }
+
+            double distance = (isReversed ? voxelDistance : halfPlaneLength) * renderMultiplier;
             String setter = "(set by shader pack)";
 
             if (renderMultiplier < 0) {
@@ -310,14 +355,14 @@ public class ShadowRenderer {
                 setter = "(set by user)";
             }
 
-            if (distance >= Minecraft.getMinecraft().gameSettings.renderDistanceChunks * 16) {
+            if (distance >= Minecraft.getMinecraft().gameSettings.renderDistanceChunks * 16 && !isReversed) {
                 distanceInfo = Minecraft.getMinecraft().gameSettings.renderDistanceChunks * 16
                         + " blocks (capped by normal render distance)";
                 boxCuller = null;
             } else {
                 distanceInfo = distance + " blocks " + setter;
 
-                if (distance == 0.0) {
+                if (distance == 0.0 && !isReversed) {
                     cullingInfo = "no shadows rendered";
                     holder.setInfo(new CullEverythingFrustum(), distanceInfo, cullingInfo);
                 }
@@ -325,7 +370,7 @@ public class ShadowRenderer {
                 boxCuller = new BoxCuller(distance);
             }
 
-            cullingInfo = "Advanced Frustum Culling enabled";
+            cullingInfo = (isReversed ? "Reversed" : "Advanced") + " Frustum Culling enabled";
 
             Vector4f shadowLightPosition = new CelestialUniforms(sunPathRotation).getShadowLightPositionInWorldSpace();
 
@@ -334,9 +379,16 @@ public class ShadowRenderer {
 
             shadowLightVectorFromOrigin.normalize();
 
+            if (isReversed) {
+                return holder.setInfo(new ReversedAdvancedShadowCullingFrustum(
+                                ((Matrix4fAccess) (Object) CapturedRenderingState.INSTANCE.getGbufferModelView()).convertToJOML(),
+                                ((Matrix4fAccess) (Object) CapturedRenderingState.INSTANCE.getGbufferProjection()).convertToJOML(),
+                                shadowLightVectorFromOrigin, boxCuller, new BoxCuller(halfPlaneLength * renderMultiplier)),
+                        distanceInfo, cullingInfo);
+            }
+
             return holder.setInfo(new AdvancedShadowCullingFrustum(((Matrix4fAccess) (Object) CapturedRenderingState.INSTANCE.getGbufferModelView()).convertToJOML(),
                     ((Matrix4fAccess) (Object) CapturedRenderingState.INSTANCE.getGbufferProjection()).convertToJOML(), shadowLightVectorFromOrigin, boxCuller), distanceInfo, cullingInfo);
-
         }
 
         return holder;
@@ -436,6 +488,35 @@ public class ShadowRenderer {
                 glMv[12], glMv[13], glMv[14],
                 pj[0], pj[5], pj[10], pj[14],
                 glPj[0], glPj[5], glPj[10], glPj[14]);
+
+        // TEMPORARY PROBE 2026-11-13 [SHADOWDIR] (remove with the other shadow probes; cleanup
+        // entry in docs/agent-handoff.md). User report: terrain shadows are rotated by roughly 90
+        // degrees and stretched, while entity shadows are correct. The map and the shader uniforms
+        // are built from the same matrix, so the next thing to measure is the light axis itself:
+        // the shadow camera must look from the sun toward the scene, i.e.
+        // dot(sunDirection, camForward) must be -1. A value near 0 is the reported 90 degrees; a
+        // positive value means the camera sits on the wrong side of the player.
+        {
+            net.coderbot.iris.vendored.joml.Matrix4f inverse =
+                    ((Matrix4fAccess) (Object) MODELVIEW).convertToJOML()
+                            .invert(new net.coderbot.iris.vendored.joml.Matrix4f());
+            net.coderbot.iris.vendored.joml.Vector4f forward =
+                    inverse.transform(new net.coderbot.iris.vendored.joml.Vector4f(0.0F, 0.0F, -1.0F, 0.0F));
+            net.coderbot.iris.vendored.joml.Vector4f sun =
+                    new CelestialUniforms(sunPathRotation).getShadowLightPositionInWorldSpace();
+
+            double sunLength = Math.sqrt(sun.x * sun.x + sun.y * sun.y + sun.z * sun.z);
+            double forwardLength = Math.sqrt(forward.x * forward.x + forward.y * forward.y + forward.z * forward.z);
+
+            if (sunLength > 1.0E-6D && forwardLength > 1.0E-6D) {
+                double dot = (sun.x * forward.x + sun.y * forward.y + sun.z * forward.z) / (sunLength * forwardLength);
+
+                Iris.logger.info("[SHADOWDIR] sun=({}, {}, {}) camForward=({}, {}, {}) dot={}",
+                        sun.x / sunLength, sun.y / sunLength, sun.z / sunLength,
+                        forward.x / forwardLength, forward.y / forwardLength, forward.z / forwardLength,
+                        dot);
+            }
+        }
     }
 
     /**
@@ -474,14 +555,99 @@ public class ShadowRenderer {
     //   occluded high and in range -> the map is fine; look at sampling/uniforms instead
     private static long iris$lastShadowMapLog;
 
-    private void shadowMapProbe() {
+    // TEMPORARY PROBE 2026-11-16 [SHADOWBAND] (remove with the other shadow probes; cleanup entry in
+    // docs/agent-handoff.md). Sildur's writes 8-11 % of the map outside the depth band its own shadow
+    // vertex shader can possibly produce (shadow.vsh:23 `position.z /= 6.0` => 0.4167..0.5833), while
+    // every other pack stays inside its band to within 0.9 %. Two readbacks in the same 5 s window -
+    // one right after the opaque terrain layers, one after entities/translucent - say which draw
+    // introduces the strays. Kill: if the terrain readback already holds them, the shadow program
+    // itself is inconsistent between draws; if they appear only in the final readback, the vanilla
+    // entity/block-entity path is writing uncompressed depth into the map.
+    private static boolean iris$shadowBandPairPending;
+
+    // TEMPORARY PROBE 2026-11-13 [SHADOWGL] (remove with the other shadow probes; cleanup entry in
+    // docs/agent-handoff.md). User report: BSL at noon renders the whole landscape as if it were in
+    // shadow, while the map, its depth band and both matrix pairs are correct (verified 2026-11-12,
+    // V-02) and Complementary - which runs the same engine path, including the
+    // shadowProjectionInverse round-trip in its shadow vertex shader - is correct. The remaining
+    // difference is how the depth texture is sampled: BSL declares sampler2DShadow in composite,
+    // Complementary declares sampler2D there and compares the raw depth itself. If
+    // GL_TEXTURE_COMPARE_MODE is not actually enabled on the shadow textures, a sampler2DShadow read
+    // returns the stored depth (0.4-0.6 on these packs after the pack's own z*0.2) instead of a 0/1
+    // comparison, which dims all direct sunlight uniformly and shifts as the depth distribution
+    // moves with the time of day. This reads the state back instead of trusting the call that is
+    // supposed to set it.
+    private static long iris$lastShadowGlLog;
+
+    // TEMPORARY PROBE 2026-11-14 [SHADOWPNG] (cleanup entry in docs/agent-handoff.md).
+    private static long iris$lastShadowPng = 0L;
+    private static int iris$shadowPngIndex = 0;
+
+    private void iris$dumpShadowMapPng(float[] pixels) {
         long now = System.currentTimeMillis();
 
-        if (now - iris$lastShadowMapLog < 5000L) {
+        if (now - iris$lastShadowPng < 30000L) {
             return;
         }
 
-        iris$lastShadowMapLog = now;
+        iris$lastShadowPng = now;
+
+        final int size = 512;
+        final int step = Math.max(1, resolution / size);
+
+        java.awt.image.BufferedImage image =
+                new java.awt.image.BufferedImage(size, size, java.awt.image.BufferedImage.TYPE_INT_RGB);
+
+        for (int y = 0; y < size; y++) {
+            // GL writes depth with the origin at the bottom-left; flip so the PNG reads upright.
+            int row = (size - 1 - y) * step * resolution;
+
+            for (int x = 0; x < size; x++) {
+                float depth = pixels[row + (x * step)];
+                int value;
+
+                if (depth >= 0.999F) {
+                    // Cleared texel: nothing was rasterised here.
+                    value = 0;
+                } else {
+                    // The pack stores 0.5 + 0.1 * ndc, so real geometry sits in 0.4..0.6. Stretch
+                    // that band over the full 8-bit range so the silhouette is readable.
+                    value = (int) (Math.max(0.0F, Math.min(1.0F, (depth - 0.25F) / 0.35F)) * 255.0F);
+                }
+
+                image.setRGB(x, y, (value << 16) | (value << 8) | value);
+            }
+        }
+
+        java.io.File out = new java.io.File(net.minecraft.client.Minecraft.getMinecraft().gameDir,
+                "shadowmap-probe-" + (iris$shadowPngIndex++) + ".png");
+
+        try {
+            javax.imageio.ImageIO.write(image, "png", out);
+            Iris.logger.info("[SHADOWPNG] wrote {}", out.getAbsolutePath());
+        } catch (java.io.IOException e) {
+            Iris.logger.warn("[SHADOWPNG] write failed", e);
+        }
+    }
+
+    private void shadowMapProbe(String stage) {
+        long now = System.currentTimeMillis();
+
+        if (iris$shadowBandPairPending) {
+            // Second readback of a window opened by the terrain call: always runs.
+            iris$shadowBandPairPending = false;
+        } else {
+            if (now - iris$lastShadowMapLog < 5000L) {
+                return;
+            }
+
+            iris$lastShadowMapLog = now;
+            iris$shadowBandPairPending = "terrain".equals(stage);
+        }
+
+        // TEMPORARY PROBE 2026-11-13 [SHADOWGL]: same readback during rendering, to catch anything
+        // that re-creates the depth textures or resets their parameters after construction.
+        shadowGlProbe("render");
 
         int drawBinding = GlStateManager.glGetInteger(GL30.GL_DRAW_FRAMEBUFFER_BINDING);
         int readBinding = GlStateManager.glGetInteger(GL30.GL_READ_FRAMEBUFFER_BINDING);
@@ -504,6 +670,11 @@ public class ShadowRenderer {
             float min = 1.0F;
             float max = 0.0F;
             double sum = 0.0;
+            // Eight equal bins over [0,1). Only texels with real depth are counted, so the bins sum
+            // to `occluded`. A pack whose own vertex shader compresses z must show its whole mass in
+            // the two middle bins; mass anywhere else names the depth range that some other draw
+            // wrote.
+            int[] bins = new int[8];
 
             for (float depth : pixels) {
                 if (depth < 0.999F) {
@@ -525,12 +696,72 @@ public class ShadowRenderer {
                     if (depth < 0.4F) {
                         belowPointFour++;
                     }
+
+                    int bin = (int) (depth * 8.0F);
+
+                    if (bin < 0) {
+                        bin = 0;
+                    } else if (bin > 7) {
+                        bin = 7;
+                    }
+
+                    bins[bin]++;
                 }
             }
 
-            Iris.logger.info("[SHADOWMAP] res={} complete={} occluded={}/{} ({}%) min={} max={} mean={} above06={} below04={} glErr={}",
-                    resolution, complete, occluded, pixels.length, (100.0 * occluded / pixels.length),
-                    min, max, occluded == 0 ? -1.0 : sum / occluded, abovePointSix, belowPointFour, err);
+            Iris.logger.info("[SHADOWMAP] stage={} res={} complete={} occluded={}/{} ({}%) min={} max={} mean={} above06={} below04={} glErr={} hist=[{},{},{},{},{},{},{},{}]",
+                    stage, resolution, complete, occluded, pixels.length, (100.0 * occluded / pixels.length),
+                    min, max, occluded == 0 ? -1.0 : sum / occluded, abovePointSix, belowPointFour, err,
+                    bins[0], bins[1], bins[2], bins[3], bins[4], bins[5], bins[6], bins[7]);
+
+            // TEMPORARY PROBE 2026-11-14 [SHADOWPNG]: the 32x16 ASCII cannot distinguish "the map
+            // holds the terrain silhouette, sampled through a wrong transform" from "the map holds
+            // one stretched blob". Those two need opposite fixes, and the report that the whole
+            // shadowed region ignores the landscape is exactly what both look like from the screen.
+            // This writes the depth texture out as a PNG so the map can be inspected directly.
+            iris$dumpShadowMapPng(pixels);
+
+            // TEMPORARY PROBE 2026-11-14 [SHADOWHIT] (remove with the other shadow probes; cleanup
+            // entry in docs/agent-handoff.md). Every matrix path now measures correct: the terrain's
+            // u_ModelViewProjectionMatrix equals the engine's shadow matrix, the camera looks from
+            // the sun (dot = -1), and the feet project to the depth their 1.62 m drop predicts. The
+            // remaining question is whether the map actually stores the surface under those texels.
+            // This reads the map's own depth at the texel the camera and the player's feet project
+            // to and prints it next to the depth the same projection predicts. On open flat ground
+            // the feet texel must contain the ground, i.e. map ~= feetZ; a constant difference means
+            // the geometry in the map sits at a different place along the light axis than the shader
+            // samples, which no earlier probe could see.
+            if (MODELVIEW != null && PROJECTION != null) {
+                float[] hitMv = ((Matrix4fAccess) (Object) MODELVIEW).copyIntoArray();
+                float[] hitPj = ((Matrix4fAccess) (Object) PROJECTION).copyIntoArray();
+                float[] camUv = projectToShadowMap(hitPj, hitMv, 0.0F, 0.0F, 0.0F);
+                float[] feetUv = projectToShadowMap(hitPj, hitMv, 0.0F, -1.62F, 0.0F);
+                float[] distorted = distortShadowUv(feetUv[0], feetUv[1], 0.9F);
+
+                Iris.logger.info("[SHADOWHIT] cam uv=({}, {}, {}) predC={} map={} | feet uv=({}, {}, {}) predC={} map={}"
+                                + " | dist uv=({}, {}) map={}",
+                        camUv[0], camUv[1], camUv[2], compressedDepth(camUv[2]),
+                        sampleShadowDepth(pixels, camUv[0], camUv[1]),
+                        feetUv[0], feetUv[1], feetUv[2], compressedDepth(feetUv[2]),
+                        sampleShadowDepth(pixels, feetUv[0], feetUv[1]),
+                        distorted[0], distorted[1],
+                        sampleShadowDepth(pixels, distorted[0], distorted[1]));
+            }
+
+            // TEMPORARY PROBE 2026-11-14 [SHADOWBOX] (remove with the other shadow probes; cleanup
+            // entry in docs/agent-handoff.md). [SHADOWHIT] came back with map=1.0 everywhere, but the
+            // log shows the camera frozen at y=133 for every sample after the first, so the probe was
+            // reading air: the map's centre is the camera's own position, and a player in flight has
+            // nothing under the eye. This probe therefore ignores the player's footing entirely and
+            // describes the map itself: bounding box and centroid of every texel that is not at the
+            // far plane, plus a 32x16 ASCII occupancy grid of the whole map. If the terrain in the map
+            // is a coherent landscape centred on the projected camera position, sampling is
+            // consistent and the defect is in the pack's shading. If the blob is displaced, the
+            // displacement direction and distance are the bug.
+            shadowBoxProbe(pixels);
+
+            // TEMPORARY PROBE 2026-11-14 [SHADOWGRID]: map content against raycast ground truth.
+            shadowGridProbe(pixels);
         } catch (Exception e) {
             Iris.logger.error("[SHADOWMAP] readback failed", e);
         } finally {
@@ -543,6 +774,329 @@ public class ShadowRenderer {
                 fb.destroy();
             }
         }
+    }
+
+    // TEMPORARY PROBE 2026-11-14 [SHADOWBOX] print limit: three grids per session is enough to see
+    // the shape, and it keeps the log readable.
+    private static int iris$shadowBoxPrints;
+
+    private void shadowBoxProbe(float[] pixels) {
+        final int cellsX = 32;
+        final int cellsY = 16;
+
+        int[] occupied = new int[cellsX * cellsY];
+        int[] total = new int[cellsX * cellsY];
+
+        int minX = resolution;
+        int minY = resolution;
+        int maxX = -1;
+        int maxY = -1;
+        double sumX = 0.0;
+        double sumY = 0.0;
+        int occupiedCount = 0;
+
+        for (int y = 0; y < resolution; y++) {
+            int cellRow = (y * cellsY / resolution) * cellsX;
+            int row = y * resolution;
+
+            for (int x = 0; x < resolution; x++) {
+                int cell = cellRow + x * cellsX / resolution;
+                total[cell]++;
+
+                float depth = pixels[row + x];
+
+                if (depth >= 0.999F) {
+                    continue;
+                }
+
+                occupied[cell]++;
+                occupiedCount++;
+
+                if (x < minX) {
+                    minX = x;
+                }
+
+                if (x > maxX) {
+                    maxX = x;
+                }
+
+                if (y < minY) {
+                    minY = y;
+                }
+
+                if (y > maxY) {
+                    maxY = y;
+                }
+
+                sumX += x;
+                sumY += y;
+            }
+        }
+
+        float[] playerUv = null;
+
+        if (MODELVIEW != null && PROJECTION != null) {
+            playerUv = projectToShadowMap(
+                    ((Matrix4fAccess) (Object) PROJECTION).copyIntoArray(),
+                    ((Matrix4fAccess) (Object) MODELVIEW).copyIntoArray(),
+                    0.0F, 0.0F, 0.0F);
+        }
+
+        Iris.logger.info("[SHADOWBOX] occ={} bbox=({}, {})-({}, {}) centroid=({}, {}) player=({}, {})",
+                occupiedCount,
+                minX / (float) resolution, minY / (float) resolution,
+                maxX / (float) resolution, maxY / (float) resolution,
+                occupiedCount == 0 ? -1.0 : sumX / occupiedCount / resolution,
+                occupiedCount == 0 ? -1.0 : sumY / occupiedCount / resolution,
+                playerUv == null ? Float.NaN : playerUv[0],
+                playerUv == null ? Float.NaN : playerUv[1]);
+
+        if (iris$shadowBoxPrints++ >= 3) {
+            return;
+        }
+
+        for (int cy = cellsY - 1; cy >= 0; cy--) {
+            StringBuilder line = new StringBuilder(cellsX);
+
+            for (int cx = 0; cx < cellsX; cx++) {
+                int cell = cy * cellsX + cx;
+                int filled = occupied[cell];
+                int all = total[cell];
+
+                if (filled == 0) {
+                    line.append(' ');
+                } else if (filled * 2 >= all) {
+                    line.append('#');
+                } else if (filled * 20 >= all) {
+                    line.append('+');
+                } else {
+                    line.append('.');
+                }
+            }
+
+            Iris.logger.info("[SHADOWBOX] |{}|", line);
+        }
+    }
+
+    // TEMPORARY PROBE 2026-11-14 [SHADOWGRID] (remove with the other shadow probes; cleanup entry
+    // in docs/agent-handoff.md). Every previous probe was self-referential: [SHADOWMVP] compared a
+    // uniform with the product it is built from, [SHADOWDIR] compared the shadow camera with the
+    // pack's own sun uniform, [SHADOWX] compared the loaded GL matrix with the matrix it was loaded
+    // from. None of them tested the map against the world. This does: it raycasts the ground at 25
+    // points around the player, projects each surface point through the *engine's own* shadow
+    // matrices with the same camera-relative anchor the chunk draw uses (the interpolated feet
+    // position, not the eye), reads the map at the resulting texel, and prints it next to the depth
+    // that point predicts. It also raycasts toward the sun for each point, so "an occluder should be
+    // in front of this texel" is ground truth rather than an assumption.
+    // Legend: raw/warp = what the map holds at the projected uv (raw and after BSL's shadowMapBias
+    // warp); want = S if a caster blocks the sun, L if the surface is lit.
+    //   G map depth == surface depth   F something in front   B something behind
+    //   . nothing at all (clear value)  ? block not loaded
+    // Kill criteria:
+    //   raw full of G/F that agrees with want -> the map is correct under the engine's projection;
+    //       the defect is in the pack-side sampling path or in the residual round trip measured by
+    //       [SHADOWMAT], not in the rasterisation.
+    //   raw full of '.' or systematically G where want is S -> the terrain in the map is displaced
+    //       from where the shader samples; the class of displacement names the cause.
+    //   raw good but warp bad (or the reverse) -> the warp applied at rasterisation and the warp
+    //       applied at sampling disagree, which stretches shadows without rotating them.
+    private static long iris$lastShadowGridLog;
+    private static int iris$shadowGridPrints;
+
+    private void shadowGridProbe(float[] pixels) {
+        long now = System.currentTimeMillis();
+
+        if (now - iris$lastShadowGridLog < 5000L) {
+            return;
+        }
+
+        iris$lastShadowGridLog = now;
+
+        if (MODELVIEW == null || PROJECTION == null) {
+            return;
+        }
+
+        WorldClient world = Minecraft.getMinecraft().world;
+        Entity viewEntity = Minecraft.getMinecraft().getRenderViewEntity();
+
+        if (world == null || viewEntity == null) {
+            return;
+        }
+
+        // The chunk draw anchors its model offsets on the interpolated *feet* position
+        // (Relictium MixinWorldRenderer#renderBlockLayer), while the shadow model-view is built
+        // around the interpolated *eye* position. The probe has to use the same anchor as the draw.
+        float tickDelta = CapturedRenderingState.INSTANCE.getTickDelta();
+        double feetX = viewEntity.lastTickPosX + (viewEntity.posX - viewEntity.lastTickPosX) * tickDelta;
+        double feetY = viewEntity.lastTickPosY + (viewEntity.posY - viewEntity.lastTickPosY) * tickDelta;
+        double feetZ = viewEntity.lastTickPosZ + (viewEntity.posZ - viewEntity.lastTickPosZ) * tickDelta;
+
+        float[] mv = ((Matrix4fAccess) (Object) MODELVIEW).copyIntoArray();
+        float[] pj = ((Matrix4fAccess) (Object) PROJECTION).copyIntoArray();
+
+        Vector4f sun = new CelestialUniforms(sunPathRotation).getShadowLightPositionInWorldSpace();
+        double sunLength = Math.sqrt(sun.x * sun.x + sun.y * sun.y + sun.z * sun.z);
+
+        if (sunLength < 1.0E-6D) {
+            return;
+        }
+
+        double sunX = sun.x / sunLength;
+        double sunY = sun.y / sunLength;
+        double sunZ = sun.z / sunLength;
+
+        final int[] offsets = {-80, -40, 0, 40, 80};
+        final float tolerance = 0.002F;
+        final int cells = offsets.length;
+
+        StringBuilder[] rawRows = new StringBuilder[cells];
+        StringBuilder[] warpRows = new StringBuilder[cells];
+        StringBuilder[] wantRows = new StringBuilder[cells];
+
+        for (int row = 0; row < cells; row++) {
+            rawRows[row] = new StringBuilder(cells);
+            warpRows[row] = new StringBuilder(cells);
+            wantRows[row] = new StringBuilder(cells);
+        }
+
+        int correct = 0;
+        int leak = 0;
+        int phantom = 0;
+        int nothing = 0;
+        int behind = 0;
+        int unloaded = 0;
+
+        int baseX = (int) Math.floor(feetX);
+        int baseZ = (int) Math.floor(feetZ);
+
+        for (int row = 0; row < cells; row++) {
+            int bz = baseZ + offsets[row];
+
+            for (int column = 0; column < cells; column++) {
+                int bx = baseX + offsets[column];
+
+                boolean loaded = world.isBlockLoaded(new BlockPos(bx, 64, bz));
+                RayTraceResult ground = loaded
+                        ? world.rayTraceBlocks(new Vec3d(bx + 0.5D, 255.0D, bz + 0.5D),
+                                               new Vec3d(bx + 0.5D, 0.0D, bz + 0.5D))
+                        : null;
+
+                if (ground == null) {
+                    unloaded++;
+                    rawRows[row].append('?');
+                    warpRows[row].append('?');
+                    wantRows[row].append('?');
+                    continue;
+                }
+
+                double worldX = ground.hitVec.x;
+                double worldY = ground.hitVec.y + 0.02D;
+                double worldZ = ground.hitVec.z;
+
+                // Ground truth for "is this point in shadow": step away from the surface along the
+                // light axis before tracing so the surface block cannot shadow itself.
+                boolean castShadow = world.rayTraceBlocks(
+                        new Vec3d(worldX + sunX * 0.1D, worldY + sunY * 0.1D, worldZ + sunZ * 0.1D),
+                        new Vec3d(worldX + sunX * 256.0D, worldY + sunY * 256.0D,
+                                worldZ + sunZ * 256.0D)) != null;
+
+                float[] projected = projectToShadowMap(pj, mv,
+                        (float) (worldX - feetX), (float) (worldY - feetY), (float) (worldZ - feetZ));
+                float predicted = compressedDepth(projected[2]);
+
+                char raw = classifyShadowSample(
+                        sampleShadowDepth(pixels, projected[0], projected[1]), predicted, tolerance);
+                float[] warped = distortShadowUv(projected[0], projected[1], 0.9F);
+                char warp = classifyShadowSample(
+                        sampleShadowDepth(pixels, warped[0], warped[1]), predicted, tolerance);
+
+                rawRows[row].append(raw);
+                warpRows[row].append(warp);
+                wantRows[row].append(castShadow ? 'S' : 'L');
+
+                if (castShadow ? raw == 'F' : raw == 'G') {
+                    correct++;
+                } else if (castShadow && raw == 'G') {
+                    leak++;
+                } else if (!castShadow && raw == 'F') {
+                    phantom++;
+                } else if (raw == '.') {
+                    nothing++;
+                } else if (raw == 'B') {
+                    behind++;
+                }
+            }
+        }
+
+        Iris.logger.info("[SHADOWGRID] feet=({}, {}, {}) sun=({}, {}, {}) rd={} layers={}"
+                        + " rawCorrect={} leak={} phantom={} nothing={} behind={} unloaded={}",
+                feetX, feetY, feetZ, sunX, sunY, sunZ,
+                Minecraft.getMinecraft().gameSettings.renderDistanceChunks, terrainLayersDrawn,
+                correct, leak, phantom, nothing, behind, unloaded);
+
+        if (iris$shadowGridPrints++ >= 4) {
+            return;
+        }
+
+        // Rows run from the most negative Z to the most positive, one row per 5 s sample.
+        for (int row = 0; row < cells; row++) {
+            Iris.logger.info("[SHADOWGRID] raw  |{}| warp |{}| want |{}|",
+                    rawRows[row], warpRows[row], wantRows[row]);
+        }
+    }
+
+    private static char classifyShadowSample(float map, float predicted, float tolerance) {
+        if (Float.isNaN(map)) {
+            return '?';
+        }
+
+        if (map >= 0.999F) {
+            return '.';
+        }
+
+        if (Math.abs(map - predicted) <= tolerance) {
+            return 'G';
+        }
+
+        return map < predicted ? 'F' : 'B';
+    }
+
+    // TEMPORARY PROBE 2026-11-14 [SHADOWHIT]: the map stores `0.5 + 0.1 * ndc_z` because every
+    // shadow vertex shader (the pack's own, and therefore the patched chunk variant) writes
+    // `gl_Position.z *= 0.2` to buy precision from a 16-bit depth attachment. A raw projected
+    // uv.z of 0.5 + 0.5 * ndc_z is therefore NOT comparable with a texel of that map; this
+    // converts one to the other.
+    private static float compressedDepth(float uvZ) {
+        return 0.5F + (uvZ - 0.5F) * 0.2F;
+    }
+
+    // TEMPORARY PROBE 2026-11-14 [SHADOWHIT]: the same warp the shadow vertex shader applies,
+    // `ndc.xy /= length(ndc.xy) * bias + (1 - bias)`, applied to a projected uv. `bias` is BSL's
+    // shadowMapBias (1 - 25.6 / shadowDistance = 0.9 at 256), which is a pack constant the engine
+    // never sees; it is a probe argument, not a port assumption.
+    private static float[] distortShadowUv(float u, float v, float bias) {
+        float ndcX = (u - 0.5F) * 2.0F;
+        float ndcY = (v - 0.5F) * 2.0F;
+        float distance = (float) Math.sqrt(ndcX * ndcX + ndcY * ndcY);
+        float factor = distance * bias + (1.0F - bias);
+
+        if (Math.abs(factor) < 1.0E-5F) {
+            factor = 1.0E-5F;
+        }
+
+        return new float[]{ndcX / factor * 0.5F + 0.5F, ndcY / factor * 0.5F + 0.5F};
+    }
+
+    // TEMPORARY PROBE 2026-11-14 [SHADOWHIT]: returns the map depth at the given uv, or NaN when
+    // the point is outside the map. `resolution` is the live shadow map size.
+    private float sampleShadowDepth(float[] pixels, float u, float v) {        int x = (int) (u * resolution);
+        int y = (int) (v * resolution);
+
+        if (x < 0 || y < 0 || x >= resolution || y >= resolution) {
+            return Float.NaN;
+        }
+
+        return pixels[y * resolution + x];
     }
 
     private void restoreGlState() {
@@ -707,9 +1261,9 @@ public class ShadowRenderer {
         float[] projMatrix;
         if (this.fov != null) {
             // If FOV is not null, the pack wants a perspective based projection matrix. (This is to support legacy packs)
-            projMatrix = ShadowMatrices.createPerspectiveMatrix(this.fov);
+            projMatrix = ShadowMatrices.createPerspectiveMatrix(this.fov, nearPlane, farPlane);
         } else {
-            projMatrix = ShadowMatrices.createOrthoMatrix(halfPlaneLength);
+            projMatrix = ShadowMatrices.createOrthoMatrix(halfPlaneLength, nearPlane, farPlane);
         }
 
         PROJECTION = new Matrix4f();
@@ -806,6 +1360,10 @@ public class ShadowRenderer {
             levelRenderer.renderChunkLayer(RenderType.cutout(), modelView, cameraX, cameraY, cameraZ);
             levelRenderer.renderChunkLayer(RenderType.cutoutMipped(), modelView, cameraX, cameraY, cameraZ);
             terrainLayersDrawn += 3;
+
+            // TEMPORARY PROBE 2026-11-16 [SHADOWBAND]: separates "the shadow program itself writes
+            // strays" from "the vanilla entity path writes them".
+            shadowMapProbe("terrain");
         }
 
         profiler.startSection("entities");
@@ -885,7 +1443,7 @@ public class ShadowRenderer {
         }
 
         // TEMPORARY PROBE 2026-11-12 [SHADOWMAP]: see shadowMapProbe().
-        shadowMapProbe();
+        shadowMapProbe("final");
 
         // Note: Apparently tripwire isn't rendered in the shadow pass.
         // worldRenderer.invokeRenderType(RenderType.getTripwire(), modelView, cameraX, cameraY, cameraZ);

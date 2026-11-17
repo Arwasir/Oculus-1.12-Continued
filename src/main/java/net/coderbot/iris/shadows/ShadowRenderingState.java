@@ -59,6 +59,14 @@ public class ShadowRenderingState {
         return ShadowRenderer.PROJECTION.copy().multiply(ShadowRenderer.MODELVIEW);
     }
 
+    /**
+     * The shadow pass model-view used to be exposed here for the chunk programs. It is no longer
+     * needed: the shadow pass publishes the model-view it built to {@link
+     * net.coderbot.iris.pipeline.PassMatrices} at the chunk-draw boundary (the same way modern Iris
+     * hands the pass's pose stack to {@code IrisChunkShaderInterface#setModelViewMatrix}), so the
+     * chunk program receives it without asking which pass is active.
+     */
+
     // --- Entity filtering for the shadow pass ---
 
     private static boolean shouldRenderEntities = true;

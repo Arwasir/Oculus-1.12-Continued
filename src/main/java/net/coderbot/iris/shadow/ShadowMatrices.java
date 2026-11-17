@@ -7,25 +7,32 @@ import net.coderbot.iris.compat.sodium.wrapper.math.Vector3f;
 import java.nio.FloatBuffer;
 
 public class ShadowMatrices {
-    private static final float NEAR = 0.05f;
-    private static final float FAR = 256.0f;
+    // 2026-11-13: the port used 0.05f / 256.0f (the 1.20.1 Oculus pair) with a matching
+    // translate(0, 0, -100) inside createBaselineModelViewMatrix. The newest Iris removed that
+    // translate and encodes the same offset in the near plane instead, which re-centres the
+    // 256-block depth slab on the player: the old pair put 156 of its 256 blocks behind the
+    // player and left only ~100 blocks of caster reach toward the sun, so distant casters were
+    // clipped and cast nothing. Both values are pack-overridable via shadowNearPlane /
+    // shadowFarPlane (PackShadowDirectives), which the port previously ignored.
+    public static final float DEFAULT_NEAR = -100.05f;
+    public static final float DEFAULT_FAR = 156.0f;
 
     // NB: These matrices are in column-major order, not row-major order like what you'd expect!
 
-    public static float[] createOrthoMatrix(float halfPlaneLength) {
+    public static float[] createOrthoMatrix(float halfPlaneLength, float nearPlane, float farPlane) {
         return new float[]{
                 // column 1
                 1.0f / halfPlaneLength, 0f, 0f, 0f,
                 // column 2
                 0f, 1.0f / halfPlaneLength, 0f, 0f,
                 // column 3
-                0f, 0f, 2.0f / (NEAR - FAR), 0f,
+                0f, 0f, 2.0f / (nearPlane - farPlane), 0f,
                 // column 4
-                0f, 0f, -(FAR + NEAR) / (FAR - NEAR), 1f
+                0f, 0f, -(farPlane + nearPlane) / (farPlane - nearPlane), 1f
         };
     }
 
-    public static float[] createPerspectiveMatrix(float fov) {
+    public static float[] createPerspectiveMatrix(float fov, float nearPlane, float farPlane) {
         // This converts from degrees to radians.
         float yScale = (float) (1.0f / Math.tan(Math.toRadians(fov) * 0.5f));
         return new float[]{
@@ -34,9 +41,9 @@ public class ShadowMatrices {
                 // column 2
                 0f, yScale, 0f, 0f,
                 // column 3
-                0f, 0f, (FAR + NEAR) / (NEAR - FAR), -1.0F,
+                0f, 0f, (farPlane + nearPlane) / (nearPlane - farPlane), -1.0F,
                 // column 4
-                0f, 0f, 2.0F * FAR * NEAR / (NEAR - FAR), 0f
+                0f, 0f, 2.0F * farPlane * nearPlane / (nearPlane - farPlane), 0f
         };
     }
 
@@ -57,8 +64,12 @@ public class ShadowMatrices {
         // the light axis and never grid-snapped.
         target.setIdentity();
 
-        // Order matters and is 1.16.5's: translate, then rotate, then the grid snap.
-        target.translate(0.0, 0.0, -100.0);
+        // 2026-11-13: the translate(0, 0, -100) that used to start this matrix is gone, matching
+        // the newest Iris, which encodes that offset in the shadow near plane instead
+        // (DEFAULT_NEAR = -100.05). The two arrangements cover the same 256-block slab and put
+        // the player at the same relative depth, but they mirror which side of the player gets
+        // the longer half, so they are not interchangeable: taking one without the other moves
+        // the slab 100 blocks along the light axis.
         target.mulPose(Vector3f.XP.rotationDegrees(90.0F));
         target.mulPose(Vector3f.ZP.rotationDegrees(skyAngle * -360.0f));
         target.mulPose(Vector3f.XP.rotationDegrees(sunPathRotation));
@@ -114,7 +125,7 @@ public class ShadowMatrices {
                     0f, 0f, -1.000390648841858f, 1f
             };
 
-            test("ortho projection hpl=32", expected, createOrthoMatrix(32.0f));
+            test("ortho projection hpl=32", expected, createOrthoMatrix(32.0f, 0.05f, 256.0f));
 
             // const float shadowDistance = 110.0;
             // /* SHADOWHPL:110.0 */
@@ -125,7 +136,7 @@ public class ShadowMatrices {
                     0, 0, -1.000390648841858f, 1
             };
 
-            test("ortho projection hpl=110", expected110, createOrthoMatrix(110.0f));
+            test("ortho projection hpl=110", expected110, createOrthoMatrix(110.0f, 0.05f, 256.0f));
 
             float[] expected90Proj = new float[]{
                     1.0f, 0.0f, 0.0f, 0.0f,
@@ -134,7 +145,7 @@ public class ShadowMatrices {
                     0.0f, 0.0f, -0.10001954f, 0.0f
             };
 
-            test("perspective projection fov=90", expected90Proj, createPerspectiveMatrix(90.0f));
+            test("perspective projection fov=90", expected90Proj, createPerspectiveMatrix(90.0f, 0.05f, 256.0f));
 
             float[] expectedModelViewAtDawn = new float[]{
                     // column 1
@@ -155,7 +166,10 @@ public class ShadowMatrices {
                     // column 4
                     0.38002151250839233f,
                     1.0264281034469604f,
-                    -100.4463119506836f,
+                    // 2026-11-13: was -100.4463119506836f. That value contained the
+                    // translate(0, 0, -100) that has moved into the shadow near plane, so the
+                    // matrix now carries only the grid-snap part of the offset.
+                    -0.4463119506836f,
                     1
             };
 

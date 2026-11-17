@@ -44,7 +44,13 @@ public class MixinMultidrawChunkRenderBackend {
     private static final int IRIS$MD_BAND_WIDTH = 64;
 
     @Unique
-    private long iris$mdLastLog = 0L;
+    private static long iris$mdWindowMain = 0L;
+    @Unique
+    private static long iris$mdWindowShadow = 0L;
+    @Unique
+    private static int iris$mdBudgetMain = 0;
+    @Unique
+    private static int iris$mdBudgetShadow = 0;
 
     @Unique
     private final int[] iris$mdBinChunks = new int[32];
@@ -142,16 +148,65 @@ public class MixinMultidrawChunkRenderBackend {
 
     @Inject(method = "setupDrawBatches", at = @At("RETURN"), remap = false)
     private void iris$mdReport(CallbackInfo ci) {
-        // Shadow terrain is ~120 chunks and is not the concern here; the main layers are >= 300.
-        if (iris$mdChunks < 300) {
+        boolean shadow = net.coderbot.iris.shadows.ShadowRenderingState.areShadowsCurrentlyBeingRendered();
+
+        // TEMPORARY PROBE 2026-11-14 [SHADOWDRAW]: up to this date the shadow pass was deliberately
+        // excluded here (`chunks < 300`), so the number of chunk parts the shadow pass submits has
+        // never been measured. [SHADOWGRID] shows the map empty at 19-22 of 25 raycast ground points
+        // around the player, while [CULL] says the shadow culler returns the full 33x33x16 box and
+        // [SHADOWMAP] says the nearest texel in the map is ~83 blocks in front of the shadow camera.
+        // The list is therefore not obviously empty; what is unmeasured is what the draw submits.
+        // Kill criteria, stated before the run:
+        //   shadow chunks >= 300 spread over every octant with |x|,|z| up to ~256 and nonzero band 0
+        //     -> the shadow draw submits the box; the chunk list is NOT the defect and the map's hole
+        //        has to come from rasterisation/depth, not from what was handed to the backend;
+        //   shadow chunks biased to one side, band 0 at zero, or chunks == 0
+        //     -> the draw is reading a different list than the culler produced (main-pass list, stale
+        //        list, or no list), and the source of the swap has to be found;
+        //   u_ModelScale != the main pass's value or 0
+        //     -> the pack's own round trip is fine but the vertex scale collapses/stretches the
+        //        chunk geometry inside the shadow map, which matches "stretched" directly.
+        //
+        // Result 2026-11-14 13:22 (first session with this probe): the third branch is killed -
+        // ms was 1/2048 in the shadow pass and 1/2048 in the main pass of the same frame.
+        // The first two branches are still open and were measured at chunks=0 (world still empty,
+        // 1 s after join) and chunks=64 vs [MDRAW] chunks=303 with five of eight octants at zero.
+        // [CHUNKGRAPH] reported shadow visible=337, so the open question is exactly how many
+        // entries the per-pass ChunkRenderList holds when the draw runs; [SHADOWLAYERS] answers it.
+        if (!shadow && iris$mdChunks < 300) {
             return;
         }
 
         long now = System.currentTimeMillis();
-        if (now - iris$mdLastLog < 5000L) {
+        long windowStart = shadow ? iris$mdWindowShadow : iris$mdWindowMain;
+
+        // 2026-11-14: a single line per 5 s window made `chunks` ambiguous, because the shadow pass
+        // calls setupDrawBatches once per terrain layer (solid, cutout, translucent) and only the
+        // first call after the window opened was printed. A small per-window budget prints the whole
+        // frame's layers in order, then closes the window again - one global timer per pass kind.
+        if (now - windowStart >= 5000L) {
+            if (shadow) {
+                iris$mdWindowShadow = now;
+                iris$mdBudgetShadow = 3;
+            } else {
+                iris$mdWindowMain = now;
+                iris$mdBudgetMain = 3;
+            }
+        }
+
+        int budget;
+
+        if (shadow) {
+            budget = iris$mdBudgetShadow;
+            iris$mdBudgetShadow = budget - 1;
+        } else {
+            budget = iris$mdBudgetMain;
+            iris$mdBudgetMain = budget - 1;
+        }
+
+        if (budget <= 0) {
             return;
         }
-        iris$mdLastLog = now;
 
         // Without the camera orientation the table cannot be matched to what is on screen.
         // Use the render view entity, the same one SodiumWorldRenderer.updateChunks culls with.
@@ -167,6 +222,14 @@ public class MixinMultidrawChunkRenderBackend {
             facing = IRIS$MD_DIRS[iris$mdOctant((float) -Math.sin(Math.toRadians(wrapped)),
                     (float) Math.cos(Math.toRadians(wrapped)))];
         }
+
+        // 2026-11-14: u_ModelScale was read back here through glGetUniform into a 1-float direct
+        // buffer. That question is answered and the read is gone: the very first run produced
+        // `ms=4.8828125E-4` (== 1/2048) in BOTH passes - [SHADOWDRAW] prog=119 chunks=0 and, in the
+        // same frame, [MDRAW] prog=122 chunks=303 - so the pack's vertex scale is the same value the
+        // main pass uses and the "chunks stretched by a collapsed scale" branch is killed. It is not
+        // worth keeping a raw uniform query inside Sodium's managed-code draw path for a constant.
+        int program = GL11.glGetInteger(GL20.GL_CURRENT_PROGRAM);
 
         StringBuilder chunkBins = new StringBuilder(160);
         StringBuilder vertBins = new StringBuilder(200);
@@ -191,16 +254,18 @@ public class MixinMultidrawChunkRenderBackend {
             }
         }
 
-        Iris.logger.info("[MDRAW] prog={} shadow={} chunks={} verts={} parts={} zeroParts={} facing={} yaw={} pitch={} camY={} "
-                        + "x=[{},{}] z=[{},{}]",
-                GL11.glGetInteger(GL20.GL_CURRENT_PROGRAM),
-                net.coderbot.iris.shadows.ShadowRenderingState.areShadowsCurrentlyBeingRendered(),
+        String tag = shadow ? "[SHADOWDRAW]" : "[MDRAW]";
+
+        Iris.logger.info(tag + " prog={} shadow={} chunks={} verts={} parts={} zeroParts={}"
+                        + " facing={} yaw={} pitch={} camY={} x=[{},{}] z=[{},{}]",
+                program, shadow,
                 iris$mdChunks, iris$mdTotalVerts,
-                iris$mdParts, iris$mdZeroParts, facing, yaw, pitch, camY,
+                iris$mdParts, iris$mdZeroParts,
+                facing, yaw, pitch, camY,
                 iris$mdMinX, iris$mdMaxX, iris$mdMinZ, iris$mdMaxZ);
 
         // Bands per direction: 0-63 / 64-127 / 128-191 / 192+ blocks.
-        Iris.logger.info("[MDRAW-BINS] chunks {}", chunkBins);
-        Iris.logger.info("[MDRAW-BINS] verts  {}", vertBins);
+        Iris.logger.info((shadow ? "[SHADOWDRAW-BINS] chunks {}" : "[MDRAW-BINS] chunks {}"), chunkBins);
+        Iris.logger.info((shadow ? "[SHADOWDRAW-BINS] verts  {}" : "[MDRAW-BINS] verts  {}"), vertBins);
     }
 }

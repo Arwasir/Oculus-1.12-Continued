@@ -25,7 +25,13 @@ public final class MatrixUniforms {
                     ShadowRenderer.createShadowModelView(directives.getSunPathRotation(), directives.getShadowDirectives().getIntervalSize());
             return poseStack.last().pose().getDelegate();
         });
-        addShadowArrayMatrix(uniforms, "Projection", () -> ShadowMatrices.createOrthoMatrix(directives.getShadowDirectives().getDistance()));
+        // The raster projection in ShadowRenderer and this uniform must be built from the same
+        // triple, otherwise the map is rasterised with one depth slab and sampled through another.
+        // -1.0 is resolved inside the getters, so both call sites see the same values.
+        addShadowArrayMatrix(uniforms, "Projection", () -> ShadowMatrices.createOrthoMatrix(
+                directives.getShadowDirectives().getDistance(),
+                directives.getShadowDirectives().getNearPlane(),
+                directives.getShadowDirectives().getFarPlane()));
     }
 
     private static Supplier<net.coderbot.iris.vendored.joml.Matrix4f> toJoml(Supplier<net.coderbot.iris.compat.sodium.wrapper.math.Matrix4f> sodiumSupplier) {

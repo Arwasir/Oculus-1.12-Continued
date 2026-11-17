@@ -3,6 +3,7 @@ package net.coderbot.iris.shaderpack;
 import com.google.common.collect.ImmutableList;
 import net.coderbot.iris.Iris;
 import net.coderbot.iris.gl.texture.InternalTextureFormat;
+import net.coderbot.iris.shadow.ShadowMatrices;
 import net.coderbot.iris.vendored.joml.Vector4f;
 
 import java.util.Optional;
@@ -19,13 +20,16 @@ public class PackShadowDirectives {
     private final boolean shouldRenderEntities;
     private final boolean shouldRenderPlayer;
     private final boolean shouldRenderBlockEntities;
-    private final OptionalBoolean cullingState;
+    private final ShadowCullState cullingState;
     private final ImmutableList<DepthSamplingSettings> depthSamplingSettings;
     private final ImmutableList<SamplingSettings> colorSamplingSettings;
     private int resolution;
     // Use a boxed form so we can use null to indicate that there is not an FOV specified.
     private Float fov;
     private float distance;
+    private float nearPlane;
+    private float farPlane;
+    private float voxelDistance;
     private float distanceRenderMul;
     private float entityShadowDistanceMul;
     private boolean explicitRenderDistance;
@@ -50,6 +54,20 @@ public class PackShadowDirectives {
         // shadowRenderDistanceMul to a nonzero value, since having a high shadow render distance will impact
         // performance quite heavily on most systems.
         this.distance = 160.0f;
+
+        // Depth slab of the orthographic shadow projection, along the light axis. Defaults follow
+        // the newest Iris (ShadowMatrices.NEAR/FAR = -100.05 / 156.0). This pair is only meaningful
+        // together with the absence of translate(0, 0, -100) in createBaselineModelViewMatrix: the
+        // 1.20.1 Oculus values (0.05 / 256.0) plus that translate cover the same 256-block slab,
+        // so the two arrangements are equivalent and must not be mixed. Both are overridable by a
+        // pack through shadowNearPlane / shadowFarPlane, which this port previously ignored.
+        this.nearPlane = -100.05f;
+        this.farPlane = 156.0f;
+
+        // Radius kept unconditionally by reversed culling, because a voxelizing pack can read it
+        // from its volume even when it is outside the camera frustum. Modern Oculus defaults this
+        // to 0, i.e. "no voxel volume, fall through to the advanced planes".
+        this.voxelDistance = 0.0f;
 
         // By default, shadows are not culled based on distance from the player. However, pack authors may
         // enable this by setting shadowRenderDistanceMul to a nonzero value.
@@ -93,6 +111,9 @@ public class PackShadowDirectives {
         this.resolution = shadowDirectives.resolution;
         this.fov = shadowDirectives.fov;
         this.distance = shadowDirectives.distance;
+        this.nearPlane = shadowDirectives.nearPlane;
+        this.farPlane = shadowDirectives.farPlane;
+        this.voxelDistance = shadowDirectives.voxelDistance;
         this.distanceRenderMul = shadowDirectives.distanceRenderMul;
         this.entityShadowDistanceMul = shadowDirectives.entityShadowDistanceMul;
         this.explicitRenderDistance = shadowDirectives.explicitRenderDistance;
@@ -212,6 +233,18 @@ public class PackShadowDirectives {
         return distance;
     }
 
+    public float getNearPlane() {
+        // -1.0 is the pack's "let the engine decide" marker. Both references resolve it against
+        // DH render distance; the port has no DH, so it falls back to the engine default. The
+        // resolution lives in the getter so the raster projection and the shadowProjection
+        // uniform cannot disagree about it.
+        return nearPlane == -1.0f ? ShadowMatrices.DEFAULT_NEAR : nearPlane;
+    }
+
+    public float getFarPlane() {
+        return farPlane == -1.0f ? ShadowMatrices.DEFAULT_FAR : farPlane;
+    }
+
     public float getDistanceRenderMul() {
         return distanceRenderMul;
     }
@@ -248,8 +281,12 @@ public class PackShadowDirectives {
         return shouldRenderBlockEntities;
     }
 
-    public OptionalBoolean getCullingState() {
+    public ShadowCullState getCullingState() {
         return cullingState;
+    }
+
+    public float getVoxelDistance() {
+        return voxelDistance;
     }
 
     public OptionalBoolean isShadowEnabled() {
@@ -273,6 +310,15 @@ public class PackShadowDirectives {
 
         directives.acceptCommentFloatDirective("SHADOWHPL", distance -> this.distance = distance);
         directives.acceptConstFloatDirective("shadowDistance", distance -> this.distance = distance);
+
+        // Depth slab of the shadow projection. Both 1.20 references parse these; the port ignored
+        // them entirely, so a pack asking for its own window silently got the default (RenderPearl
+        // declares pairs from -23/23 up to -695/695). A value of -1.0 means "let the engine decide"
+        // and is resolved against DH render distance in ShadowRenderer, same as the references.
+        directives.acceptConstFloatDirective("shadowNearPlane", nearPlane -> this.nearPlane = nearPlane);
+        directives.acceptConstFloatDirective("shadowFarPlane", farPlane -> this.farPlane = farPlane);
+
+        directives.acceptConstFloatDirective("voxelDistance", distance -> this.voxelDistance = distance);
 
         directives.acceptConstFloatDirective("entityShadowDistanceMul", distance -> this.entityShadowDistanceMul = distance);
 

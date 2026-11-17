@@ -245,6 +245,20 @@ public class IrisChunkProgramOverrides {
                     .bindAttribute("iris_Color", ChunkShaderBindingPoints.COLOR)
                     .bindAttribute("iris_TexCoord", ChunkShaderBindingPoints.TEX_COORD)
                     .bindAttribute("iris_LightCoord", ChunkShaderBindingPoints.LIGHT_COORD)
+                    // The chunk model offset is not a per-vertex attribute: the multidraw backend feeds
+                    // it per draw as a generic attribute at ChunkShaderBindingPoints.MODEL_OFFSET
+                    // (MultidrawChunkRenderBackend.createRegionTessellation binds the per-draw uniform
+                    // buffer to that point). The shader declares it as `attribute vec4 iris_ModelOffset`
+                    // (SodiumTerrainTransformer), so the link has to place it on that exact index.
+                    //
+                    // Leaving this to the driver is a real defect: with the port's eight explicit
+                    // bindings, MODEL_OFFSET (4) is the only free low slot, but the linker is not
+                    // obliged to pick it. Measured in-client 2026-11-14: BSL's shadow chunk programs
+                    // linked `iris_ModelOffset` to 3 -- LIGHT_COORD -- so the shadow pass offset every
+                    // chunk by its lightmap u/v instead of its world position. The terrain programs of
+                    // the same pack happened to link it to 4, which is why the world looked correct and
+                    // only the shadow map was destroyed. Complementary got 4 in both passes by luck.
+                    .bindAttribute("iris_ModelOffset", ChunkShaderBindingPoints.MODEL_OFFSET)
                     .bindAttribute("iris_Normal", IrisChunkShaderBindingPoints.NORMAL)
                     .bindAttribute("at_tangent", IrisChunkShaderBindingPoints.TANGENT)
                     .bindAttribute("mc_midTexCoord", IrisChunkShaderBindingPoints.MID_TEX_COORD)
