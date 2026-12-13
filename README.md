@@ -2,23 +2,29 @@
   <img src="banner.png">
 </p>
 
-# Oculus
-[![](http://cf.way2muchnoise.eu/short_oculus_downloads.svg)](https://www.curseforge.com/minecraft/mc-mods/oculus)
-[![](http://cf.way2muchnoise.eu/versions/Available%20for_oculus_full.svg)](https://www.curseforge.com/minecraft/mc-mods/oculus/files)
+# Oculus 1.12 Continued
 
-# !!!PROJECT CLOSED!!! ####
-
-# There will be no more works anymore #
+> [!WARNING]
+> **🚧 Work in progress — this fork is NOT ready for use yet.**
+> This repository is an experiment in optimizing Oculus with the help of **AI agents**. Expect bugs, regressions and unfinished changes. There are no releases yet — build from source at your own risk.
 
 -------
 
-Oculus is an Unofficial Fork of ["Iris"](https://www.curseforge.com/minecraft/mc-mods/irisshaders) ported to 1.12.2, made to work with Forge Mod Loader.
+Oculus is an Unofficial Fork of ["Iris"](https://github.com/IrisShaders/Iris) ported to 1.12.2, made to work with Forge Mod Loader.
+
+## 🤖 About this fork
+**Oculus 1.12 Continued** is an unofficial fork of [Oculus (by Asek3)](https://github.com/Asek3/Oculus).
+
+- The goal of this fork is further performance optimization of the original codebase, carried out **by AI agents** (AI-driven profiling, refactoring and optimizations).
+- The project is in an early, experimental stage: AI-generated changes may introduce bugs and regressions, and are still being reviewed and tested.
+- No downloads or releases are provided for now.
+- This fork is designed to be paired with **[Relictium Continued](https://github.com/Arwasir/Relictium-Continued)** instead of the original Vintagium.
 
 ## Disclaimer
 Oculus is not and never will be compatible with Optifine!
 
 ## Dependencies
-Oculus requires [Vintagium](https://github.com/Asek3/sodium-1.12) made by Asek3!
+Oculus requires [Relictium Continued](https://github.com/Arwasir/Relictium-Continued) — my fork of Relictium (which itself is based on Vintagium by Asek3)!
 
 ## Features
 * Performance. Oculus should fully utilize your graphics card when paired with optimization mods like Rubidium.
@@ -29,17 +35,11 @@ Oculus requires [Vintagium](https://github.com/Asek3/sodium-1.12) made by Asek3!
 
 * A well-organized codebase. I'd like for working with Oculus code to be a pleasant experience overall.
 
-## Discord
-[![](https://dcbadge.vercel.app/api/server/UCsyn5RS4s)](https://discord.gg/UCsyn5RS4s)
-
 ## Contributors
-<a href="https://github.com/Asek3/Oculus/graphs/contributors">
-  <img src="https://contrib.rocks/image?repo=Asek3/Oculus" />
+<a href="https://github.com/Arwasir/Oculus-1.12-Continued/graphs/contributors">
+  <img src="https://contrib.rocks/image?repo=Arwasir/Oculus-1.12-Continued" />
 </a>
 
 ## License
 
-[LGPL-3.0 license](https://github.com/Asek3/Oculus/blob/1.16.5/LICENSE)
-
-## Consider supporting 
-[![Support me on Patreon](https://img.shields.io/endpoint.svg?url=https%3A%2F%2Fshieldsio-patreon.vercel.app%2Fapi%3Fusername%3Dasek3%26type%3Dpatrons&style=for-the-badge)](https://patreon.com/asek3)
+[LGPL-3.0 license](LICENSE)
