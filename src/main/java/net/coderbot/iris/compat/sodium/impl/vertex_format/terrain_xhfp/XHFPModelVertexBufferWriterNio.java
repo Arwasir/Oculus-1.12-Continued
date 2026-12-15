@@ -80,7 +80,7 @@ public class XHFPModelVertexBufferWriterNio extends VertexBufferWriterNio implem
         buffer.putShort(i + 38, renderType);
         buffer.putInt(i + 40, packedMidBlock);
         // at_midBlock.w = block light emission (0..15)
-        buffer.putByte(i + 43, lightValue);
+        buffer.put(i + 43, lightValue);
 
         if (vertexCount == 4) {
             vertexCount = 0;
