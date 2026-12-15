@@ -325,6 +325,12 @@ public class IrisRenderSystem {
         return GLContext.getCapabilities().GL_ARB_draw_buffers_blend || GLContext.getCapabilities().OpenGL40;
     }
 
+    public static boolean supportsImageLoadStore() {
+        // Mirrors modern Iris (IrisRenderSystem.supportsImageLoadStore): image load/store is core
+        // in OpenGL 4.2 or available through ARB_shader_image_load_store (GL 4.2+ context here).
+        return GLContext.getCapabilities().OpenGL42 || GLContext.getCapabilities().GL_ARB_shader_image_load_store;
+    }
+
     public static void disableBufferBlend(int buffer) {
         //// RenderSystem.assertThread(RenderSystem::isOnRenderThreadOrInit);
         GL30.glDisablei(GL11.GL_BLEND, buffer);

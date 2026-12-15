@@ -15,6 +15,13 @@ public enum FeatureFlags {
     COMPUTE_SHADERS(() -> true, IrisRenderSystem::supportsCompute),
     ENTITY_TRANSLUCENT(() -> true, () -> true),
     // R-02: four-state shadow.culling (ShadowCullState.REVERSED) is implemented.
+    // M-04: shadowcolor0..7 are parsed and allocated when the pack asks for them.
+    HIGHER_SHADOWCOLOR(() -> true, () -> true),
+    // M-02: image.* parser + GlImage/ImageClearPass + binding by uniform name.
+    CUSTOM_IMAGES(() -> true, IrisRenderSystem::supportsImageLoadStore),
+    // M-05: at_midBlock.w carries the block light emission byte.
+    BLOCK_EMISSION_ATTRIBUTE(() -> true, () -> true),
+    // R-02: four-state shadow.culling (ShadowCullState.REVERSED) is implemented.
     REVERSED_CULLING(() -> true, () -> true),
     // M-10: mc_chunkFade is declared by CompatibilityTransformer (const -1.0, no chunk fade in 1.12.2).
     FADE_VARIABLE(() -> true, () -> true),
