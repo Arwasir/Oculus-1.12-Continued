@@ -14,6 +14,23 @@
 - `verified 2026-12-12` (тот же лог): запуск оборвался на `Ticking Particle` → `Invalid call to Particle.setMiscTex` при обработке `ParticleFirework$Spark`. В Oculus зарегистрирован `MixinFireworkSparkParticle`, возвращающий `getFXLayer() == 1`; причинная связь `unverified` (запрос к `mc-source` завершился ошибкой).
 - `shadowBlockEntities`: текущий `ShadowRenderer` уже проверяет `shouldRenderBlockEntities` перед вызовом рендера. Старый пункт T1 о безусловном вызове не соответствует текущему коду; поведение с реально активной директивой `false` в клиенте `unverified`.
 
+## 2026-12-15 (3) — лог прогонов 22:26–22:43 (сборка `CF495D7F…`)
+
+- Грузились: sildurs-vibrant-v1.22-medium (22:26), Shrimple (22:33–22:35), Complementary Unbound
+  (22:37), Pastel (22:40), BSL v10.1.8 (22:40–22:42), Sundial (22:42), Aurora (22:43).
+  Крэшей и ошибок применения миксинов нет, crash-отчётов за 15.12 нет.
+- `[PACK-REJECTED]`: Reverie и RenderPearl — `Unsupported required shader features: SSBO`
+  (ожидаемо до M-03).
+- `verified 2026-12-15` (лог): Shrimple после флагов проходит `required`, но `prepare2.csh` падает:
+  `undefined variable "gbufferModelViewInverse"`, `"sunPosition"`, `"shadowLightPosition"`,
+  `"localSunDirection"` → карточка **M-19**.
+- `verified 2026-12-15` (лог): BSL v10.1.8 `composite7.fsh` — `error C7548: '%' requires
+  "#extension GL_EXT_gpu_shader4 : enable"` (пак `#version 120`) → карточка **M-20**.
+- `[TERRAIN FEED] pass=SOLID override=null vertexType=HFPModelVertexType extended=false` в сессии
+  sildurs-vibrant-v1.22-medium — террейн без Iris-программы → карточка **M-21** (проверить fallback).
+- TEMPORARY-пробы (`[READBACK]`, `[MDRAW]`, `[TERRAIN FB]`, `[SHADOW-ENTITY-CTX]`, …) всё ещё
+  печатаются в обычном режиме (T2).
+
 ## 2026-12-15 (2) — волна 2: M-02 images, M-04 shadowcolor, M-05 emission, UI-03/UI-04
 
 **Сборка/деплой:** `clean compileJava reobfJar` — `BUILD SUCCESSFUL` (2m47s). Первая попытка упала:

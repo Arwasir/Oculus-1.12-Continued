@@ -94,6 +94,14 @@ packs render; it says nothing about the other 12 directories.
 - M-04: `DeferredWorldRenderingPipeline` всё ещё хардкодит drawbuffers теневого FBO `{0,1}` — программы, пишущие в `shadowcolor2+` (Reverie `shadow_water.fsh`), не заполнят их; `shadow_water` программы в порте нет; `OptionAnnotatedSource.VALID_CONST_OPTION_NAMES` знает только `shadowcolor0/1` (GUI-опции). Вынести в отдельные карточки после сборки.
 - M-05: `IrisVertexFormats.MID_BLOCK_ELEMENT` (vanilla BufferBuilder/entity path) остался 3 байта; `MixinChunkOneshotGraphicsState` не биндит `at_midBlock`.
 
+### Волна 2 — новые ошибки компиляции (лог 2026-12-15 22:33–22:41)
+
+| ID | Size | Паки | Симптом | Задача | Приёмка |
+| --- | --- | --- | --- | --- | --- |
+| M-19 | M | Shrimple | `prepare2.csh`: `undefined variable "gbufferModelViewInverse"`, `"sunPosition"`, `"shadowLightPosition"`, `"localSunDirection"` (compute-программа); Shrimple прошёл required-флаги и упал на компиляции | выяснить, откуда modern Iris/Oculus даёт compute-программам стандартные uniform-объявления (в `Shrimple/shaders/program/prepare_sky.csh` их нет; включаемые `fog_render.glsl`/`fog_volume.glsl` их используют). Сверить с modern: `ProgramSet`/препроцессор/`IrisDefines` и `prepare_sky.csh` vs эталонный пак; проверить, не теряет ли порт `#include` или define-ветку compute | `prepare2.csh` компилируется без `C1503` |
+| M-20 | S | BSL v10.1.8 | `composite7.fsh`: `error C7548: '%' requires "#extension GL_EXT_gpu_shader4 : enable"` (пак `#version 120`) | как modern Iris/OptiFine обходится с `%` в GLSL 120: добавить `#extension GL_EXT_gpu_shader4 : enable` или переписать int-`%`/`mod` в трансформере; сверить с эталоном (OptiFineSrc G5) | `composite7.fsh` компилируется |
+| M-21 | S | sildurs-vibrant-shaders-v1.22-medium | `[TERRAIN FEED] pass=SOLID override=null vertexType=HFPModelVertexType extended=false` — террейн без Iris-программы | проверить fallback в `IrisChunkProgramOverrides`/ProgramSet: у пака нет `gbuffers_terrain`, должен сработать fallback (textured_lit→textured→basic), а не null; сверить с modern `ProgramFallbackResolver` | `override` не null, либо объяснено, почему пак не подходит |
+
 ### Волна 3 — проводка и баги из разбора DEF-15
 
 Карточки появятся из `docs/analysis-2026-12-15-reported-shader-defects.md` (Sundial, Sildur's, Complementary, Aurora, Pastel, Solas, photon, E-LITE, Mellow, глубина воды со стороны).
