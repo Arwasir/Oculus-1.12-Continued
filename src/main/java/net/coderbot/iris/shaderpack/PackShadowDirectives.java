@@ -2,6 +2,7 @@ package net.coderbot.iris.shaderpack;
 
 import com.google.common.collect.ImmutableList;
 import net.coderbot.iris.Iris;
+import net.coderbot.iris.features.FeatureFlags;
 import net.coderbot.iris.gl.texture.InternalTextureFormat;
 import net.coderbot.iris.shadow.ShadowMatrices;
 import net.coderbot.iris.vendored.joml.Vector4f;
@@ -9,10 +10,12 @@ import net.coderbot.iris.vendored.joml.Vector4f;
 import java.util.Optional;
 
 public class PackShadowDirectives {
-    // Bump this up if you want more shadow color buffers!
-    // This is currently set at 2 for ShadersMod / OptiFine parity but can theoretically be bumped up to 8.
-    // TODO: Make this configurable?
-    public static final int MAX_SHADOW_COLOR_BUFFERS = 2;
+    // Modern Iris/Oculus allow up to 8 shadow color buffers when the shader pack declares the
+    // HIGHER_SHADOWCOLOR feature; ShadersMod / OptiFine parity is 2.
+    public static final int MAX_SHADOW_COLOR_BUFFERS_IRIS = 8;
+    public static final int MAX_SHADOW_COLOR_BUFFERS_OF = 2;
+    // Legacy alias kept for callers of the old constant.
+    public static final int MAX_SHADOW_COLOR_BUFFERS = MAX_SHADOW_COLOR_BUFFERS_IRIS;
 
     private final OptionalBoolean shadowEnabled;
     private final boolean shouldRenderTerrain;
@@ -22,7 +25,12 @@ public class PackShadowDirectives {
     private final boolean shouldRenderBlockEntities;
     private final ShadowCullState cullingState;
     private final ImmutableList<DepthSamplingSettings> depthSamplingSettings;
+    // Always holds MAX_SHADOW_COLOR_BUFFERS_IRIS entries so all shadowcolor0..7 directives parse.
+    // getColorSamplingSettings() exposes the active prefix that ShadowRenderTargets allocates.
     private final ImmutableList<SamplingSettings> colorSamplingSettings;
+    private final boolean higherShadowcolorAvailable;
+    private final boolean packDeclaresHigherShadowcolor;
+    private int highestDeclaredColorBuffer = MAX_SHADOW_COLOR_BUFFERS_OF - 1;
     private int resolution;
     // Use a boxed form so we can use null to indicate that there is not an FOV specified.
     private Float fov;
@@ -100,11 +108,31 @@ public class PackShadowDirectives {
 
         ImmutableList.Builder<SamplingSettings> colorSamplingSettings = ImmutableList.builder();
 
-        for (int i = 0; i < MAX_SHADOW_COLOR_BUFFERS; i++) {
+        for (int i = 0; i < MAX_SHADOW_COLOR_BUFFERS_IRIS; i++) {
             colorSamplingSettings.add(new SamplingSettings());
         }
 
         this.colorSamplingSettings = colorSamplingSettings.build();
+        // Dynamic lookup: the parent adds the HIGHER_SHADOWCOLOR enum constant after review, so
+        // referencing FeatureFlags.HIGHER_SHADOWCOLOR directly would not compile yet.
+        this.higherShadowcolorAvailable = !FeatureFlags.isInvalid("HIGHER_SHADOWCOLOR");
+        this.packDeclaresHigherShadowcolor = declaresFeature(properties, "HIGHER_SHADOWCOLOR");
+    }
+
+    private static boolean declaresFeature(ShaderProperties properties, String featureName) {
+        for (String flag : properties.getRequiredFeatureFlags()) {
+            if (featureName.equalsIgnoreCase(flag)) {
+                return true;
+            }
+        }
+
+        for (String flag : properties.getOptionalFeatureFlags()) {
+            if (featureName.equalsIgnoreCase(flag)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     public PackShadowDirectives(PackShadowDirectives shadowDirectives) {
@@ -126,6 +154,9 @@ public class PackShadowDirectives {
         this.cullingState = shadowDirectives.cullingState;
         this.depthSamplingSettings = shadowDirectives.depthSamplingSettings;
         this.colorSamplingSettings = shadowDirectives.colorSamplingSettings;
+        this.higherShadowcolorAvailable = shadowDirectives.higherShadowcolorAvailable;
+        this.packDeclaresHigherShadowcolor = shadowDirectives.packDeclaresHigherShadowcolor;
+        this.highestDeclaredColorBuffer = shadowDirectives.highestDeclaredColorBuffer;
         this.shadowEnabled = shadowDirectives.shadowEnabled;
     }
 
@@ -171,7 +202,7 @@ public class PackShadowDirectives {
         }
     }
 
-    private static void acceptColorMipmapSettings(DirectiveHolder directives, ImmutableList<SamplingSettings> samplers) {
+    private void acceptColorMipmapSettings(DirectiveHolder directives, ImmutableList<SamplingSettings> samplers) {
         // Get the default base value for the shadow depth mipmap setting
         directives.acceptConstBooleanDirective("generateShadowColorMipmap", mipmap -> {
             for (SamplingSettings samplerSettings : samplers) {
@@ -181,11 +212,18 @@ public class PackShadowDirectives {
 
         // Find any per-sampler overrides for the shadow depth mipmap setting
         for (int i = 0; i < samplers.size(); i++) {
+            final int index = i;
             String name = "shadowcolor" + i + "Mipmap";
-            directives.acceptConstBooleanDirective(name, samplers.get(i)::setMipmap);
+            directives.acceptConstBooleanDirective(name, mipmap -> {
+                markColorBufferDeclared(index);
+                samplers.get(index).setMipmap(mipmap);
+            });
 
             name = "shadowColor" + i + "Mipmap";
-            directives.acceptConstBooleanDirective(name, samplers.get(i)::setMipmap);
+            directives.acceptConstBooleanDirective(name, mipmap -> {
+                markColorBufferDeclared(index);
+                samplers.get(index).setMipmap(mipmap);
+            });
         }
     }
 
@@ -205,19 +243,35 @@ public class PackShadowDirectives {
         }
     }
 
-    private static void acceptColorFilteringSettings(DirectiveHolder directives, ImmutableList<SamplingSettings> samplers) {
+    private void acceptColorFilteringSettings(DirectiveHolder directives, ImmutableList<SamplingSettings> samplers) {
         for (int i = 0; i < samplers.size(); i++) {
+            final int index = i;
             String name = "shadowcolor" + i + "Nearest";
 
-            directives.acceptConstBooleanDirective(name, samplers.get(i)::setNearest);
+            directives.acceptConstBooleanDirective(name, nearest -> {
+                markColorBufferDeclared(index);
+                samplers.get(index).setNearest(nearest);
+            });
 
             name = "shadowColor" + i + "Nearest";
 
-            directives.acceptConstBooleanDirective(name, samplers.get(i)::setNearest);
+            directives.acceptConstBooleanDirective(name, nearest -> {
+                markColorBufferDeclared(index);
+                samplers.get(index).setNearest(nearest);
+            });
 
             name = "shadowColor" + i + "MinMagNearest";
 
-            directives.acceptConstBooleanDirective(name, samplers.get(i)::setNearest);
+            directives.acceptConstBooleanDirective(name, nearest -> {
+                markColorBufferDeclared(index);
+                samplers.get(index).setNearest(nearest);
+            });
+        }
+    }
+
+    private void markColorBufferDeclared(int index) {
+        if (index > highestDeclaredColorBuffer) {
+            highestDeclaredColorBuffer = index;
         }
     }
 
@@ -298,7 +352,32 @@ public class PackShadowDirectives {
     }
 
     public ImmutableList<SamplingSettings> getColorSamplingSettings() {
-        return colorSamplingSettings;
+        return colorSamplingSettings.subList(0, getColorBufferCount());
+    }
+
+    /**
+     * Number of shadow color buffers to allocate. Modern Iris/Oculus allow up to
+     * {@code MAX_SHADOW_COLOR_BUFFERS_IRIS} (8) when HIGHER_SHADOWCOLOR is available, versus
+     * ShadersMod/OptiFine's {@code MAX_SHADOW_COLOR_BUFFERS_OF} (2). We allocate only the prefix
+     * a pack asks for (highest declared shadowcolorN directive + 1, at least 2) instead of all 8,
+     * so ordinary packs keep the two-target cost while packs declaring shadowcolor2..7 get up to
+     * eight buffers. A pack that declares HIGHER_SHADOWCOLOR gets the full eight once the flag is
+     * available even without per-buffer directives (modern creates those targets lazily).
+     */
+    public int getColorBufferCount() {
+        int requested = Math.min(MAX_SHADOW_COLOR_BUFFERS_IRIS,
+                Math.max(MAX_SHADOW_COLOR_BUFFERS_OF, highestDeclaredColorBuffer + 1));
+
+        if (higherShadowcolorAvailable && packDeclaresHigherShadowcolor
+                && highestDeclaredColorBuffer < MAX_SHADOW_COLOR_BUFFERS_OF) {
+            // The pack explicitly declares HIGHER_SHADOWCOLOR but uses no per-buffer directive
+            // above index 1; modern creates those targets lazily on sampler/image use.
+            return MAX_SHADOW_COLOR_BUFFERS_IRIS;
+        }
+
+        // shadowcolor2..7 directives are parsed and honored regardless of whether the feature
+        // flag is registered yet, up to the hard limit of 8.
+        return requested;
     }
 
     public void acceptDirectives(DirectiveHolder directives) {
@@ -346,6 +425,7 @@ public class PackShadowDirectives {
                 Optional<InternalTextureFormat> internalFormat = InternalTextureFormat.fromString(format);
 
                 if (internalFormat.isPresent()) {
+                    markColorBufferDeclared(finalI);
                     settings.get(finalI).setFormat(internalFormat.get());
                 } else {
                     Iris.logger.warn("Unrecognized internal texture format " + format + " specified for " + bufferName + "Format, ignoring.");
@@ -353,15 +433,19 @@ public class PackShadowDirectives {
             });
 
             // TODO: Only for composite and deferred
-            directives.acceptConstBooleanDirective(bufferName + "Clear",
-                    shouldClear -> settings.get(finalI).setClear(shouldClear));
+            directives.acceptConstBooleanDirective(bufferName + "Clear", shouldClear -> {
+                markColorBufferDeclared(finalI);
+                settings.get(finalI).setClear(shouldClear);
+            });
 
             // TODO: Only for composite, deferred, and final
 
             // Note: This is still relevant even if shouldClear is false,
             // since this will be the initial color of the buffer.
-            directives.acceptConstVec4Directive(bufferName + "ClearColor",
-                    clearColor -> settings.get(finalI).setClearColor(clearColor));
+            directives.acceptConstVec4Directive(bufferName + "ClearColor", clearColor -> {
+                markColorBufferDeclared(finalI);
+                settings.get(finalI).setClearColor(clearColor);
+            });
         }
     }
 

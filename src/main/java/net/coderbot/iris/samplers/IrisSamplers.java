@@ -10,6 +10,7 @@ import net.coderbot.iris.pipeline.WorldRenderingPipeline;
 import net.coderbot.iris.rendertarget.RenderTarget;
 import net.coderbot.iris.rendertarget.RenderTargets;
 import net.coderbot.iris.shaderpack.PackRenderTargetDirectives;
+import net.coderbot.iris.shaderpack.PackShadowDirectives;
 import net.coderbot.iris.shadows.ShadowRenderTargets;
 import net.minecraft.client.renderer.texture.AbstractTexture;
 
@@ -92,10 +93,16 @@ public class IrisSamplers {
         // TODO: Keep this up to date with the actual definitions.
         // TODO: Don't query image presence using the sampler interface even though the current underlying implementation
         //       is the same.
-        ImmutableList<String> shadowSamplers = ImmutableList.of("shadowtex0", "shadowtex0HW", "shadowtex1", "shadowtex1HW", "shadow", "watershadow",
-                "shadowcolor", "shadowcolor0", "shadowcolor1", "shadowcolorimg0", "shadowcolorimg1");
+        ImmutableList.Builder<String> shadowSamplers = ImmutableList.<String>builder()
+                .add("shadowtex0", "shadowtex0HW", "shadowtex1", "shadowtex1HW", "shadow", "watershadow",
+                        "shadowcolor");
 
-        for (String samplerName : shadowSamplers) {
+        for (int i = 0; i < PackShadowDirectives.MAX_SHADOW_COLOR_BUFFERS_IRIS; i++) {
+            shadowSamplers.add("shadowcolor" + i);
+            shadowSamplers.add("shadowcolorimg" + i);
+        }
+
+        for (String samplerName : shadowSamplers.build()) {
             if (samplers.hasSampler(samplerName)) {
                 return true;
             }
@@ -133,7 +140,11 @@ public class IrisSamplers {
         }
 
         samplers.addDynamicSampler(() -> shadowRenderTargets.getColorTextureId(0), "shadowcolor", "shadowcolor0");
-        samplers.addDynamicSampler(() -> shadowRenderTargets.getColorTextureId(1), "shadowcolor1");
+
+        for (int i = 1; i < shadowRenderTargets.getRenderTargetCount(); i++) {
+            final int index = i;
+            samplers.addDynamicSampler(() -> shadowRenderTargets.getColorTextureId(index), "shadowcolor" + index);
+        }
 
         if (shadowRenderTargets.isHardwareFiltered(0)) {
             samplers.addDynamicSampler(shadowRenderTargets.getDepthTexture()::getTextureId, "shadowtex0HW");

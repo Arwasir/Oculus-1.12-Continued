@@ -1,5 +1,6 @@
 package net.coderbot.iris.shadows;
 
+import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableSet;
 import it.unimi.dsi.fastutil.ints.IntArrayList;
 import it.unimi.dsi.fastutil.ints.IntList;
@@ -44,17 +45,21 @@ public class ShadowRenderTargets {
     private final IntList buffersToBeCleared;
 
     public ShadowRenderTargets(int resolution, PackShadowDirectives shadowDirectives) {
-        targets = new RenderTarget[shadowDirectives.getColorSamplingSettings().size()];
-        formats = new InternalTextureFormat[shadowDirectives.getColorSamplingSettings().size()];
-        flipped = new boolean[shadowDirectives.getColorSamplingSettings().size()];
-        hardwareFiltered = new boolean[shadowDirectives.getColorSamplingSettings().size()];
+        final ImmutableList<PackShadowDirectives.SamplingSettings> colorSamplingSettings =
+                shadowDirectives.getColorSamplingSettings();
+        final int colorBufferCount = colorSamplingSettings.size();
+
+        targets = new RenderTarget[colorBufferCount];
+        formats = new InternalTextureFormat[colorBufferCount];
+        flipped = new boolean[colorBufferCount];
+        hardwareFiltered = new boolean[colorBufferCount];
         buffersToBeCleared = new IntArrayList();
 
         this.mainDepth = new DepthTexture(resolution, resolution, DepthBufferFormat.DEPTH);
         this.noTranslucents = new DepthTexture(resolution, resolution, DepthBufferFormat.DEPTH);
 
-        for (int i = 0; i < shadowDirectives.getColorSamplingSettings().size(); i++) {
-            PackShadowDirectives.SamplingSettings settings = shadowDirectives.getColorSamplingSettings().get(i);
+        for (int i = 0; i < colorBufferCount; i++) {
+            PackShadowDirectives.SamplingSettings settings = colorSamplingSettings.get(i);
             targets[i] = RenderTarget.builder().setDimensions(resolution, resolution)
                     .setInternalFormat(settings.getFormat())
                     .setPixelFormat(settings.getFormat().getPixelFormat()).build();
@@ -101,9 +106,12 @@ public class ShadowRenderTargets {
         }
 
         for (RenderTarget target : targets) {
-            target.destroy();
+            if (target != null) {
+                target.destroy();
+            }
         }
 
+        mainDepth.destroy();
         noTranslucents.destroy();
     }
 
@@ -236,9 +244,11 @@ public class ShadowRenderTargets {
             actualDrawBuffers[i] = i;
 
             if (drawBuffers[i] >= getRenderTargetCount()) {
-                // TODO: This causes resource leaks, also we should really verify this in the shaderpack parser...
-                throw new IllegalStateException("Render target with index " + drawBuffers[i] + " is not supported, only "
-                        + getRenderTargetCount() + " render targets are supported.");
+                // Modern Iris/Oculus treat an out-of-range shadow drawbuffer like OptiFine does:
+                // ignore DRAWBUFFERS in the shadow pass and fall back to the two classic buffers.
+                ownedFramebuffers.remove(framebuffer);
+                framebuffer.destroy();
+                return createColorFramebuffer(stageWritesToMain, new int[]{0, 1});
             }
 
             RenderTarget target = this.get(drawBuffers[i]);
