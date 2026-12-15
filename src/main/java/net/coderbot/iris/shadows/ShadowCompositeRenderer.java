@@ -6,6 +6,7 @@ import com.google.common.collect.ImmutableSet;
 import it.unimi.dsi.fastutil.objects.Object2ObjectMap;
 import net.coderbot.iris.gl.IrisRenderSystem;
 import net.coderbot.iris.gl.framebuffer.GlFramebuffer;
+import net.coderbot.iris.gl.image.GlImage;
 import net.coderbot.iris.gl.program.ComputeProgram;
 import net.coderbot.iris.gl.program.Program;
 import net.coderbot.iris.gl.program.ProgramBuilder;
@@ -34,6 +35,7 @@ import org.lwjgl.opengl.GL30;
 
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.function.IntSupplier;
 
 /**
@@ -55,17 +57,20 @@ public class ShadowCompositeRenderer {
     private final IntSupplier noiseTexture;
     private final FrameUpdateNotifier updateNotifier;
     private final Object2ObjectMap<String, IntSupplier> customTextureIds;
+    private final Set<GlImage> customImages;
     private final ImmutableSet<Integer> flippedAtLeastOnceFinal;
     private final CustomUniforms customUniforms;
 
     public ShadowCompositeRenderer(PackDirectives packDirectives, ProgramSource[] sources, ComputeSource[][] computes,
                                    ShadowRenderTargets renderTargets, IntSupplier noiseTexture, FrameUpdateNotifier updateNotifier,
-                                   Object2ObjectMap<String, IntSupplier> customTextureIds, ImmutableMap<Integer, Boolean> explicitPreFlips,
+                                   Object2ObjectMap<String, IntSupplier> customTextureIds, Set<GlImage> customImages,
+                                   ImmutableMap<Integer, Boolean> explicitPreFlips,
                                    CustomUniforms customUniforms) {
         this.noiseTexture = noiseTexture;
         this.updateNotifier = updateNotifier;
         this.renderTargets = renderTargets;
         this.customTextureIds = customTextureIds;
+        this.customImages = customImages;
         this.customUniforms = customUniforms;
 
         final ImmutableList.Builder<Pass> passes = ImmutableList.builder();
@@ -284,6 +289,9 @@ public class ShadowCompositeRenderer {
             IrisImages.addShadowColorImages(builder, renderTargets);
         }
 
+        IrisImages.addCustomImages(builder, customImages);
+        IrisImages.addCustomSamplers(builder, customImages);
+
         customUniforms.assignTo(builder);
         Program program = builder.build();
         customUniforms.mapholderToPass(builder, program);
@@ -322,6 +330,9 @@ public class ShadowCompositeRenderer {
                 IrisSamplers.addShadowSamplers(customTextureSamplerInterceptor, renderTargets);
                 IrisImages.addShadowColorImages(builder, renderTargets);
             }
+
+            IrisImages.addCustomImages(builder, customImages);
+            IrisImages.addCustomSamplers(builder, customImages);
 
             customUniforms.assignTo(builder);
             programs[i] = builder.buildCompute();

@@ -13,6 +13,7 @@ import net.coderbot.iris.colorspace.ColorSpace;
 import net.coderbot.iris.colorspace.ColorSpaceComputeConverter;
 import net.coderbot.iris.colorspace.ColorSpaceConverter;
 import net.coderbot.iris.colorspace.ColorSpaceFragmentConverter;
+import net.coderbot.iris.features.FeatureFlags;
 import net.coderbot.iris.gbuffer_overrides.matching.InputAvailability;
 import net.coderbot.iris.gbuffer_overrides.matching.ProgramTable;
 import net.coderbot.iris.gbuffer_overrides.matching.RenderCondition;
@@ -23,6 +24,9 @@ import net.coderbot.iris.gl.blending.AlphaTestOverride;
 import net.coderbot.iris.gl.blending.BlendModeOverride;
 import net.coderbot.iris.gl.blending.BufferBlendOverride;
 import net.coderbot.iris.gl.framebuffer.GlFramebuffer;
+import net.coderbot.iris.gl.image.GlImage;
+import net.coderbot.iris.gl.image.ImageClearPass;
+import net.coderbot.iris.gl.image.ImageInformation;
 import net.coderbot.iris.gl.program.*;
 import net.coderbot.iris.gl.texture.DepthBufferFormat;
 import net.coderbot.iris.gui.option.IrisVideoSettings;
@@ -106,6 +110,8 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
 
     private final CustomTextureManager customTextureManager;
     private final AbstractTexture whitePixel;
+    private final Set<GlImage> customImages;
+    private final ImmutableList<ImageClearPass> clearImages;
     private final FrameUpdateNotifier updateNotifier;
     /**
      * The custom uniform expression engine for this pack. Built from the pack's
@@ -195,6 +201,32 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
 
         Framebuffer mainTarget = Minecraft.getMinecraft().getFramebuffer();
 
+        this.customImages = new LinkedHashSet<>();
+        ImmutableList.Builder<ImageClearPass> clearImagesBuilder = ImmutableList.builder();
+        // The CUSTOM_IMAGES feature flag is added centrally after review. Until it is available
+        // (and on hardware that cannot support it), keep images inactive so packs that already ran
+        // without the flag keep their current fallback path and do not allocate unused volumes.
+        if (!FeatureFlags.isInvalid("CUSTOM_IMAGES")) {
+            for (ImageInformation information : programs.getPack().getIrisCustomImages()) {
+                GlImage image;
+                if (information.isRelative()) {
+                    image = new GlImage.Relative(information.name(), information.samplerName(), information.format(),
+                            information.internalTextureFormat(), information.type(), information.clear(),
+                            information.relativeWidth(), information.relativeHeight(),
+                            mainTarget.framebufferWidth, mainTarget.framebufferHeight);
+                } else {
+                    image = new GlImage(information.name(), information.samplerName(), information.target(),
+                            information.format(), information.internalTextureFormat(), information.type(),
+                            information.clear(), information.width(), information.height(), information.depth());
+                }
+                customImages.add(image);
+                if (image.shouldClear()) {
+                    clearImagesBuilder.add(ImageClearPass.create(image));
+                }
+            }
+        }
+        this.clearImages = clearImagesBuilder.build();
+
         // NB: In 1.12.2, Minecraft's depth buffer is a renderbuffer, not a texture. It cannot be
         // attached to our framebuffers or sampled by shaders, so we own our own depth texture
         // (see RenderTargets.mainDepth) and use the default depth format.
@@ -260,25 +292,25 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
 
         this.prepareRenderer = new CompositeRenderer(programs.getPackDirectives(), programs.getPrepare(), programs.getPrepareCompute(), renderTargets,
                 customTextureManager.getNoiseTexture(), updateNotifier, centerDepthSampler, flipper, shadowTargetsSupplier,
-                customTextureManager.getCustomTextureIdMap(TextureStage.PREPARE),
+                customTextureManager.getCustomTextureIdMap(TextureStage.PREPARE), customImages,
                 programs.getPackDirectives().getExplicitFlips("prepare_pre"), customUniforms);
 
         flippedAfterPrepare = flipper.snapshot();
 
         this.deferredRenderer = new CompositeRenderer(programs.getPackDirectives(), programs.getDeferred(), programs.getDeferredCompute(), renderTargets,
                 customTextureManager.getNoiseTexture(), updateNotifier, centerDepthSampler, flipper, shadowTargetsSupplier,
-                customTextureManager.getCustomTextureIdMap(TextureStage.DEFERRED),
+                customTextureManager.getCustomTextureIdMap(TextureStage.DEFERRED), customImages,
                 programs.getPackDirectives().getExplicitFlips("deferred_pre"), customUniforms);
 
         flippedAfterTranslucent = flipper.snapshot();
 
         this.compositeRenderer = new CompositeRenderer(programs.getPackDirectives(), programs.getComposite(), programs.getCompositeCompute(), renderTargets,
                 customTextureManager.getNoiseTexture(), updateNotifier, centerDepthSampler, flipper, shadowTargetsSupplier,
-                customTextureManager.getCustomTextureIdMap(TextureStage.COMPOSITE_AND_FINAL),
+                customTextureManager.getCustomTextureIdMap(TextureStage.COMPOSITE_AND_FINAL), customImages,
                 programs.getPackDirectives().getExplicitFlips("composite_pre"), customUniforms);
         this.finalPassRenderer = new FinalPassRenderer(programs, renderTargets, customTextureManager.getNoiseTexture(), updateNotifier, flipper.snapshot(),
                 centerDepthSampler, shadowTargetsSupplier,
-                customTextureManager.getCustomTextureIdMap(TextureStage.COMPOSITE_AND_FINAL),
+                customTextureManager.getCustomTextureIdMap(TextureStage.COMPOSITE_AND_FINAL), customImages,
                 this.compositeRenderer.getFlippedAtLeastOnceFinal(), customUniforms);
 
         // [(textured=false,lightmap=false), (textured=true,lightmap=false), (textured=true,lightmap=true)]
@@ -373,7 +405,7 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
                 this.shadowCompositeRenderer = new ShadowCompositeRenderer(programs.getPackDirectives(),
                         programs.getShadowComposite(), programs.getShadowCompCompute(), shadowRenderTargets,
                         customTextureManager.getNoiseTexture(), updateNotifier,
-                        customTextureManager.getCustomTextureIdMap(TextureStage.SHADOWCOMP),
+                        customTextureManager.getCustomTextureIdMap(TextureStage.SHADOWCOMP), customImages,
                         programs.getPackDirectives().getExplicitFlips("shadowcomp_pre"), customUniforms);
 
                 this.shadowRenderer = new ShadowRenderer(programs.getShadow().orElse(null),
@@ -409,6 +441,7 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
             IrisSamplers.addLevelSamplers(customTextureSamplerInterceptor, this, whitePixel, new InputAvailability(true, true, false));
             IrisSamplers.addWorldDepthSamplers(customTextureSamplerInterceptor, renderTargets);
             IrisSamplers.addNoiseSampler(customTextureSamplerInterceptor, customTextureManager.getNoiseTexture());
+            IrisImages.addCustomSamplers(customTextureSamplerInterceptor, customImages);
 
             if (IrisSamplers.hasShadowSamplers(customTextureSamplerInterceptor)) {
                 IrisSamplers.addShadowSamplers(customTextureSamplerInterceptor, Objects.requireNonNull(shadowRenderTargets));
@@ -421,6 +454,7 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
             ProgramImages.Builder builder = ProgramImages.builder(programId);
 
             IrisImages.addRenderTargetImages(builder, flipped, renderTargets);
+            IrisImages.addCustomImages(builder, customImages);
 
             if (IrisImages.hasShadowImages(builder)) {
                 IrisImages.addShadowColorImages(builder, Objects.requireNonNull(shadowRenderTargets));
@@ -436,6 +470,7 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
             IrisSamplers.addRenderTargetSamplers(customTextureSamplerInterceptor, () -> flippedAfterPrepare, renderTargets, false);
             IrisSamplers.addLevelSamplers(customTextureSamplerInterceptor, this, whitePixel, new InputAvailability(true, true, false));
             IrisSamplers.addNoiseSampler(customTextureSamplerInterceptor, customTextureManager.getNoiseTexture());
+            IrisImages.addCustomSamplers(customTextureSamplerInterceptor, customImages);
 
             // Only initialize these samplers if the shadow map renderer exists.
             // Otherwise, this program shouldn't be used at all?
@@ -450,6 +485,7 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
             ProgramImages.Builder builder = ProgramImages.builder(programId);
 
             IrisImages.addRenderTargetImages(builder, () -> flippedAfterPrepare, renderTargets);
+            IrisImages.addCustomImages(builder, customImages);
 
             if (IrisImages.hasShadowImages(builder)) {
                 IrisImages.addShadowColorImages(builder, Objects.requireNonNull(shadowRenderTargets));
@@ -787,6 +823,8 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
 
         IrisSamplers.addRenderTargetSamplers(customTextureSamplerInterceptor, flipped, renderTargets, false);
         IrisImages.addRenderTargetImages(builder, flipped, renderTargets);
+        IrisImages.addCustomSamplers(customTextureSamplerInterceptor, customImages);
+        IrisImages.addCustomImages(builder, customImages);
 
         if (!shouldBindPBR) {
             shouldBindPBR = IrisSamplers.hasPBRSamplers(customTextureSamplerInterceptor);
@@ -915,6 +953,9 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
         // would help performance.
         renderTargets.destroy();
 
+        clearImages.forEach(ImageClearPass::destroy);
+        customImages.forEach(GlImage::destroy);
+
         // Destroy the shadow composite programs before the shadow render targets they render into.
         if (shadowCompositeRenderer != null) {
             shadowCompositeRenderer.destroy();
@@ -960,6 +1001,10 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
                     GL11.glGetInteger(GL20.GL_MAX_VERTEX_TEXTURE_IMAGE_UNITS),
                     GL11.glGetInteger(GL20.GL_MAX_TEXTURE_IMAGE_UNITS),
                     GL11.glGetInteger(GL20.GL_MAX_DRAW_BUFFERS));
+        }
+
+        for (ImageClearPass clearImage : clearImages) {
+            clearImage.execute();
         }
 
         Vector4f emptyClearColor = new Vector4f(1.0F);
@@ -1008,6 +1053,8 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
             deferredRenderer.recalculateSizes();
             compositeRenderer.recalculateSizes();
             finalPassRenderer.recalculateSwapPassSize();
+
+            customImages.forEach(image -> image.updateNewSize(main.framebufferWidth, main.framebufferHeight));
 
             this.clearPassesFull.forEach(clearPass -> renderTargets.destroyFramebuffer(clearPass.getFramebuffer()));
             this.clearPasses.forEach(clearPass -> renderTargets.destroyFramebuffer(clearPass.getFramebuffer()));
@@ -1111,6 +1158,8 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
 
                 IrisSamplers.addRenderTargetSamplers(customTextureSamplerInterceptor, flipped, renderTargets, false);
                 IrisImages.addRenderTargetImages(builder, flipped, renderTargets);
+                IrisImages.addCustomSamplers(customTextureSamplerInterceptor, customImages);
+                IrisImages.addCustomImages(builder, customImages);
 
             IrisSamplers.addLevelSamplers(customTextureSamplerInterceptor, this, whitePixel, new InputAvailability(true, true, false));
 

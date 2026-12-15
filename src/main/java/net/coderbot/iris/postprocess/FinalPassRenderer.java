@@ -7,6 +7,7 @@ import it.unimi.dsi.fastutil.ints.IntList;
 import it.unimi.dsi.fastutil.objects.Object2ObjectMap;
 import net.coderbot.iris.gl.IrisRenderSystem;
 import net.coderbot.iris.gl.framebuffer.GlFramebuffer;
+import net.coderbot.iris.gl.image.GlImage;
 import net.coderbot.iris.gl.program.*;
 import net.coderbot.iris.gl.sampler.SamplerLimits;
 import net.coderbot.iris.pipeline.PatchedShaderPrinter;
@@ -31,6 +32,7 @@ import org.lwjgl.opengl.GL30;
 
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.function.IntSupplier;
 import java.util.function.Supplier;
 
@@ -46,6 +48,7 @@ public class FinalPassRenderer {
     private final FrameUpdateNotifier updateNotifier;
     private final CenterDepthSampler centerDepthSampler;
     private final Object2ObjectMap<String, IntSupplier> customTextureIds;
+    private final Set<GlImage> customImages;
     private final CustomUniforms customUniforms;
     private int lastColorTextureId;
     private int lastColorTextureVersion;
@@ -56,11 +59,13 @@ public class FinalPassRenderer {
                              CenterDepthSampler centerDepthSampler,
                              Supplier<ShadowRenderTargets> shadowTargetsSupplier,
                              Object2ObjectMap<String, IntSupplier> customTextureIds,
+                             Set<GlImage> customImages,
                              ImmutableSet<Integer> flippedAtLeastOnce,
                              CustomUniforms customUniforms) {
         this.updateNotifier = updateNotifier;
         this.centerDepthSampler = centerDepthSampler;
         this.customTextureIds = customTextureIds;
+        this.customImages = customImages;
         this.customUniforms = customUniforms;
 
         final PackRenderTargetDirectives renderTargetDirectives = pack.getPackDirectives().getRenderTargetDirectives();
@@ -308,6 +313,8 @@ public class FinalPassRenderer {
         CommonUniforms.addCommonUniforms(builder, source.getParent().getPack().getIdMap(), source.getParent().getPackDirectives(), updateNotifier);
         IrisSamplers.addRenderTargetSamplers(customTextureSamplerInterceptor, () -> flipped, renderTargets, true);
         IrisImages.addRenderTargetImages(builder, () -> flipped, renderTargets);
+        IrisImages.addCustomSamplers(customTextureSamplerInterceptor, customImages);
+        IrisImages.addCustomImages(builder, customImages);
         IrisSamplers.addNoiseSampler(customTextureSamplerInterceptor, noiseTexture);
         IrisSamplers.addCompositeSamplers(customTextureSamplerInterceptor, renderTargets);
 
@@ -348,6 +355,8 @@ public class FinalPassRenderer {
                 CommonUniforms.addCommonUniforms(builder, source.getParent().getPack().getIdMap(), source.getParent().getPackDirectives(), updateNotifier);
                 IrisSamplers.addRenderTargetSamplers(customTextureSamplerInterceptor, () -> flipped, renderTargets, true);
                 IrisImages.addRenderTargetImages(builder, () -> flipped, renderTargets);
+                IrisImages.addCustomSamplers(customTextureSamplerInterceptor, customImages);
+                IrisImages.addCustomImages(builder, customImages);
 
                 IrisSamplers.addNoiseSampler(customTextureSamplerInterceptor, noiseTexture);
                 IrisSamplers.addCompositeSamplers(customTextureSamplerInterceptor, renderTargets);

@@ -5,6 +5,11 @@ import it.unimi.dsi.fastutil.objects.*;
 import net.coderbot.iris.Iris;
 import net.coderbot.iris.gl.IrisRenderSystem;
 import net.coderbot.iris.gl.blending.*;
+import net.coderbot.iris.gl.image.ImageInformation;
+import net.coderbot.iris.gl.image.TextureType;
+import net.coderbot.iris.gl.texture.InternalTextureFormat;
+import net.coderbot.iris.gl.texture.PixelFormat;
+import net.coderbot.iris.gl.texture.PixelType;
 import net.coderbot.iris.gl.texture.TextureScaleOverride;
 import net.coderbot.iris.shaderpack.option.ShaderPackOptions;
 import net.coderbot.iris.shaderpack.preprocessor.PropertiesPreprocessor;
@@ -34,6 +39,7 @@ public class ShaderProperties {
     private final Object2ObjectMap<String, BlendModeOverride> blendModeOverrides = new Object2ObjectOpenHashMap<>();
     private final Object2ObjectMap<String, ArrayList<BufferBlendInformation>> bufferBlendOverrides = new Object2ObjectOpenHashMap<>();
     private final EnumMap<TextureStage, Object2ObjectMap<String, String>> customTextures = new EnumMap<>(TextureStage.class);
+    private final List<ImageInformation> irisCustomImages = new ArrayList<>();
     private final Object2ObjectMap<String, Object2BooleanMap<String>> explicitFlips = new Object2ObjectOpenHashMap<>();
     private CloudSetting cloudSetting = CloudSetting.DEFAULT;
     private OptionalBoolean oldHandLight = OptionalBoolean.DEFAULT;
@@ -332,6 +338,81 @@ public class ShaderProperties {
                         .put(samplerName, value);
             });
 
+            handlePassDirective("image.", key, value, imageName -> {
+                String[] parts = value.trim().split("\\s+");
+                String key2 = imageName;
+
+                if (irisCustomImages.size() > 15) {
+                    Iris.logger.error("Only up to 16 images are allowed, but tried to add another image! " + key);
+                    return;
+                }
+
+                if (parts.length < 6) {
+                    Iris.logger.error("Unknown image type! " + key2 + " = " + value);
+                    return;
+                }
+
+                ImageInformation image;
+
+                String samplerName = parts[0];
+                if ("none".equals(samplerName)) {
+                    samplerName = null;
+                }
+                PixelFormat format = PixelFormat.fromString(parts[1].toUpperCase(Locale.US)).orElse(null);
+                InternalTextureFormat internalFormat = InternalTextureFormat.fromString(parts[2].toUpperCase(Locale.US)).orElse(null);
+                PixelType pixelType = PixelType.fromString(parts[3].toUpperCase(Locale.US)).orElse(null);
+
+                if (format == null || internalFormat == null || pixelType == null) {
+                    Iris.logger.error("Image " + key2 + " is invalid! Format: " + format + " Internal format: " + internalFormat + " Pixel type: " + pixelType);
+                    return;
+                }
+
+                boolean clear = Boolean.parseBoolean(parts[4]);
+
+                boolean relative = Boolean.parseBoolean(parts[5]);
+
+                try {
+                    if (relative) { // Is relative?
+                        if (parts.length < 8) {
+                            Iris.logger.error("Unknown image type! " + key2 + " = " + value);
+                            return;
+                        }
+
+                        float relativeWidth = Float.parseFloat(parts[6]);
+                        float relativeHeight = Float.parseFloat(parts[7]);
+                        image = new ImageInformation(key2, samplerName, TextureType.TEXTURE_2D, format, internalFormat, pixelType, 0, 0, 0, clear, true, relativeWidth, relativeHeight);
+                    } else {
+                        TextureType type;
+                        int width, height, depth;
+                        if (parts.length == 7) {
+                            type = TextureType.TEXTURE_1D;
+                            width = Integer.parseInt(parts[6]);
+                            height = 0;
+                            depth = 0;
+                        } else if (parts.length == 8) {
+                            type = TextureType.TEXTURE_2D;
+                            width = Integer.parseInt(parts[6]);
+                            height = Integer.parseInt(parts[7]);
+                            depth = 0;
+                        } else if (parts.length == 9) {
+                            type = TextureType.TEXTURE_3D;
+                            width = Integer.parseInt(parts[6]);
+                            height = Integer.parseInt(parts[7]);
+                            depth = Integer.parseInt(parts[8]);
+                        } else {
+                            Iris.logger.error("Unknown image type! " + key2 + " = " + value);
+                            return;
+                        }
+                        image = new ImageInformation(key2, samplerName, type, format, internalFormat, pixelType, width, height, depth, clear, false, 0, 0);
+                    }
+                } catch (NumberFormatException e) {
+                    Iris.logger.error("Unable to parse image directive for " + key + ": " + value, e);
+                    return;
+                }
+
+                irisCustomImages.add(image);
+            });
+
             handleTwoArgDirective("flip.", key, value, (pass, buffer) -> {
                 handleBooleanValue(key, value, shouldFlip -> {
                     explicitFlips.computeIfAbsent(pass, _pass -> new Object2BooleanOpenHashMap<>())
@@ -610,6 +691,10 @@ public class ShaderProperties {
 
     public EnumMap<TextureStage, Object2ObjectMap<String, String>> getCustomTextures() {
         return customTextures;
+    }
+
+    public List<ImageInformation> getIrisCustomImages() {
+        return irisCustomImages;
     }
 
     public Optional<String> getNoiseTexturePath() {

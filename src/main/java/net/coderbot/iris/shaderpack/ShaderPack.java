@@ -11,6 +11,7 @@ import it.unimi.dsi.fastutil.objects.Object2ObjectOpenHashMap;
 import net.coderbot.iris.Iris;
 import net.coderbot.iris.colorspace.ColorSpace;
 import net.coderbot.iris.features.FeatureFlags;
+import net.coderbot.iris.gl.image.ImageInformation;
 import net.coderbot.iris.shaderpack.include.AbsolutePackPath;
 import net.coderbot.iris.shaderpack.include.IncludeGraph;
 import net.coderbot.iris.shaderpack.include.IncludeProcessor;
@@ -64,6 +65,7 @@ public class ShaderPack {
      * builder until the rendering pipeline supplies the fixed input uniforms.
      */
     public final CustomUniforms.Builder customUniforms;
+    private final List<ImageInformation> irisCustomImages;
     private final List<String> dimensionIds;
     private Map<NamespacedId, String> dimensionMap;
 
@@ -157,6 +159,31 @@ public class ShaderPack {
                 .map(source -> new ShaderProperties(source, shaderPackOptions, finalEnvironmentDefines))
                 .orElseGet(ShaderProperties::empty);
         this.customUniforms = shaderProperties.getCustomUniforms();
+        this.irisCustomImages = shaderProperties.getIrisCustomImages();
+
+        if (!FeatureFlags.isInvalid("CUSTOM_IMAGES") && !irisCustomImages.isEmpty()) {
+            boolean customImagesRequested = false;
+
+            for (String flag : shaderProperties.getRequiredFeatureFlags()) {
+                if ("CUSTOM_IMAGES".equalsIgnoreCase(flag)) {
+                    customImagesRequested = true;
+                    break;
+                }
+            }
+
+            if (!customImagesRequested) {
+                for (String flag : shaderProperties.getOptionalFeatureFlags()) {
+                    if ("CUSTOM_IMAGES".equalsIgnoreCase(flag)) {
+                        customImagesRequested = true;
+                        break;
+                    }
+                }
+            }
+
+            if (!customImagesRequested) {
+                throw new IllegalStateException("Custom images are being used, but the feature flag for custom images hasn't been set! Please set either a requirement or check for custom images' feature flag using \"iris.features.required/optional = CUSTOM_IMAGES\".");
+            }
+        }
 
         List<String> invalidFeatureFlags = shaderProperties.getRequiredFeatureFlags().stream()
                 .filter(FeatureFlags::isInvalid).collect(Collectors.toList());
@@ -517,6 +544,10 @@ public class ShaderPack {
 
     public Optional<CustomTextureData> getCustomNoiseTexture() {
         return Optional.ofNullable(customNoiseTexture);
+    }
+
+    public List<ImageInformation> getIrisCustomImages() {
+        return irisCustomImages;
     }
 
     public LanguageMap getLanguageMap() {

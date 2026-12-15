@@ -3,6 +3,7 @@ package net.coderbot.iris.gl;
 import net.minecraft.client.renderer.GlStateManager;
 import net.minecraft.client.renderer.GlStateManager;
 import net.coderbot.iris.Iris;
+import net.coderbot.iris.gl.image.GlImage;
 import net.coderbot.iris.mixin.GlStateManagerAccessor;
 import net.coderbot.iris.vendored.joml.Vector3i;
 import net.minecraft.client.renderer.GlStateManager;
@@ -85,8 +86,44 @@ public class IrisRenderSystem {
 
     public static void texImage2D(int texture, int target, int level, int internalformat, int width, int height, int border, int format, int type, @Nullable ByteBuffer pixels) {
         //// RenderSystem.assertThread(RenderSystem::isOnRenderThreadOrInit);
-        GlStateManager.bindTexture(texture);
+        bindTextureForSetup(target, texture);
         GL11.glTexImage2D(target, level, internalformat, width, height, border, format, type, pixels);
+    }
+
+    public static void texImage1D(int texture, int target, int level, int internalformat, int width, int border, int format, int type, @Nullable ByteBuffer pixels) {
+        //// RenderSystem.assertThread(RenderSystem::isOnRenderThreadOrInit);
+        bindTextureForSetup(target, texture);
+        GL11.glTexImage1D(target, level, internalformat, width, border, format, type, pixels);
+    }
+
+    public static void texImage3D(int texture, int target, int level, int internalformat, int width, int height, int depth, int border, int format, int type, @Nullable ByteBuffer pixels) {
+        //// RenderSystem.assertThread(RenderSystem::isOnRenderThreadOrInit);
+        bindTextureForSetup(target, texture);
+        GL12.glTexImage3D(target, level, internalformat, width, height, depth, border, format, type, pixels);
+    }
+
+    public static void bindTextureForSetup(int target, int texture) {
+        //// RenderSystem.assertThread(RenderSystem::isOnRenderThreadOrInit);
+        if (target == GL11.GL_TEXTURE_2D) {
+            GlStateManager.bindTexture(texture);
+        } else {
+            GL11.glBindTexture(target, texture);
+        }
+    }
+
+    public static boolean supportsClearTexture() {
+        org.lwjgl.opengl.ContextCapabilities caps = GLContext.getCapabilities();
+        return caps.OpenGL44 || caps.GL_ARB_clear_texture;
+    }
+
+    public static void clearTexImage(int texture, int level, int format, int type, @Nullable ByteBuffer data) {
+        //// RenderSystem.assertThread(RenderSystem::isOnRenderThreadOrInit);
+        org.lwjgl.opengl.ContextCapabilities caps = GLContext.getCapabilities();
+        if (caps.OpenGL44) {
+            GL44.glClearTexImage(texture, level, format, type, data);
+        } else if (caps.GL_ARB_clear_texture) {
+            ARBClearTexture.glClearTexImage(texture, level, format, type, data);
+        }
     }
 
     public static void uniformMatrix4fv(int location, boolean transpose, FloatBuffer matrix) {
@@ -304,6 +341,14 @@ public class IrisRenderSystem {
     }
 
     public static void bindTextureToUnit(int unit, int texture) {
+        int imageTarget = GlImage.getTargetOfTexture(texture);
+        if (imageTarget != 0 && imageTarget != GL11.GL_TEXTURE_2D) {
+            // Custom 1D/3D images: SamplerBinding only knows the 2D path, so bind the right target here.
+            GlStateManager.setActiveTexture(GL13.GL_TEXTURE0 + unit);
+            GL11.glBindTexture(imageTarget, texture);
+            return;
+        }
+
         if (dsaState != null) {
             dsaState.bindTextureToUnit(unit, texture);
         } else {
@@ -574,7 +619,7 @@ public class IrisRenderSystem {
         @Override
         public int createTexture(int target) {
             int texture = GlStateManager.generateTexture();
-            GlStateManager.bindTexture(texture);
+            bindTextureForSetup(target, texture);
             return texture;
         }
     }

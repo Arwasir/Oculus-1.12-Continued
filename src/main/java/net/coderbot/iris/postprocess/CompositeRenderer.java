@@ -7,6 +7,7 @@ import net.minecraft.client.renderer.GlStateManager;
 import it.unimi.dsi.fastutil.objects.Object2ObjectMap;
 import net.coderbot.iris.gl.IrisRenderSystem;
 import net.coderbot.iris.gl.framebuffer.GlFramebuffer;
+import net.coderbot.iris.gl.image.GlImage;
 import net.coderbot.iris.gl.program.*;
 import net.coderbot.iris.gl.sampler.SamplerLimits;
 import net.coderbot.iris.pipeline.PatchedShaderPrinter;
@@ -28,6 +29,7 @@ import org.lwjgl.opengl.GL30;
 
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.function.IntSupplier;
 import java.util.function.Supplier;
 
@@ -39,6 +41,7 @@ public class CompositeRenderer {
     private final FrameUpdateNotifier updateNotifier;
     private final CenterDepthSampler centerDepthSampler;
     private final Object2ObjectMap<String, IntSupplier> customTextureIds;
+    private final Set<GlImage> customImages;
     private final ImmutableSet<Integer> flippedAtLeastOnceFinal;
     private final CustomUniforms customUniforms;
 
@@ -46,13 +49,15 @@ public class CompositeRenderer {
                              IntSupplier noiseTexture, FrameUpdateNotifier updateNotifier,
                              CenterDepthSampler centerDepthSampler, BufferFlipper bufferFlipper,
                              Supplier<ShadowRenderTargets> shadowTargetsSupplier,
-                             Object2ObjectMap<String, IntSupplier> customTextureIds, ImmutableMap<Integer, Boolean> explicitPreFlips,
+                             Object2ObjectMap<String, IntSupplier> customTextureIds, Set<GlImage> customImages,
+                             ImmutableMap<Integer, Boolean> explicitPreFlips,
                              CustomUniforms customUniforms) {
         this.noiseTexture = noiseTexture;
         this.updateNotifier = updateNotifier;
         this.centerDepthSampler = centerDepthSampler;
         this.renderTargets = renderTargets;
         this.customTextureIds = customTextureIds;
+        this.customImages = customImages;
         this.customUniforms = customUniforms;
 
         final PackRenderTargetDirectives renderTargetDirectives = packDirectives.getRenderTargetDirectives();
@@ -289,6 +294,8 @@ public class CompositeRenderer {
         CommonUniforms.addCommonUniforms(builder, source.getParent().getPack().getIdMap(), source.getParent().getPackDirectives(), updateNotifier);
         IrisSamplers.addRenderTargetSamplers(customTextureSamplerInterceptor, () -> flipped, renderTargets, true);
         IrisImages.addRenderTargetImages(builder, () -> flipped, renderTargets);
+        IrisImages.addCustomSamplers(customTextureSamplerInterceptor, customImages);
+        IrisImages.addCustomImages(builder, customImages);
 
         IrisSamplers.addNoiseSampler(customTextureSamplerInterceptor, noiseTexture);
         IrisSamplers.addCompositeSamplers(customTextureSamplerInterceptor, renderTargets);
@@ -330,6 +337,8 @@ public class CompositeRenderer {
                 CommonUniforms.addCommonUniforms(builder, source.getParent().getPack().getIdMap(), source.getParent().getPackDirectives(), updateNotifier);
                 IrisSamplers.addRenderTargetSamplers(customTextureSamplerInterceptor, () -> flipped, renderTargets, true);
                 IrisImages.addRenderTargetImages(builder, () -> flipped, renderTargets);
+                IrisImages.addCustomSamplers(customTextureSamplerInterceptor, customImages);
+                IrisImages.addCustomImages(builder, customImages);
 
                 IrisSamplers.addNoiseSampler(customTextureSamplerInterceptor, noiseTexture);
                 IrisSamplers.addCompositeSamplers(customTextureSamplerInterceptor, renderTargets);
