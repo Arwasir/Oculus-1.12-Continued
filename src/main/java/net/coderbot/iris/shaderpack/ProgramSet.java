@@ -16,6 +16,8 @@ public class ProgramSet implements ProgramSetInterface {
 
     private final ProgramSource[] shadowcomp;
     private final ComputeSource[][] shadowCompCompute;
+    private final ProgramSource[] begin;
+    private final ComputeSource[][] beginCompute;
     private final ProgramSource[] prepare;
     private final ComputeSource[][] prepareCompute;
 
@@ -35,6 +37,7 @@ public class ProgramSet implements ProgramSetInterface {
     private final ProgramSource gbuffersGlint;
     private final ProgramSource gbuffersEntityEyes;
     private final ProgramSource gbuffersBlock;
+    private final ProgramSource gbuffersBlockTrans;
     private final ProgramSource gbuffersHand;
     private final ProgramSource[] deferred;
     private final ComputeSource[][] deferredCompute;
@@ -73,6 +76,12 @@ public class ProgramSet implements ProgramSetInterface {
             this.shadowCompCompute[i] = readComputeArray(directory, sourceProvider, "shadowcomp" + ((i == 0) ? "" : i));
         }
 
+        this.begin = readProgramArray(directory, sourceProvider, "begin", shaderProperties);
+        this.beginCompute = new ComputeSource[begin.length][];
+        for (int i = 0; i < begin.length; i++) {
+            this.beginCompute[i] = readComputeArray(directory, sourceProvider, "begin" + ((i == 0) ? "" : i));
+        }
+
         this.prepare = readProgramArray(directory, sourceProvider, "prepare", shaderProperties);
         this.prepareCompute = new ComputeSource[prepare.length][];
         for (int i = 0; i < prepare.length; i++) {
@@ -96,6 +105,7 @@ public class ProgramSet implements ProgramSetInterface {
         this.gbuffersGlint = readProgramSource(directory, sourceProvider, "gbuffers_armor_glint", this, shaderProperties);
         this.gbuffersEntityEyes = readProgramSource(directory, sourceProvider, "gbuffers_spidereyes", this, shaderProperties);
         this.gbuffersBlock = readProgramSource(directory, sourceProvider, "gbuffers_block", this, shaderProperties);
+        this.gbuffersBlockTrans = readProgramSource(directory, sourceProvider, "gbuffers_block_translucent", this, shaderProperties);
         this.gbuffersHand = readProgramSource(directory, sourceProvider, "gbuffers_hand", this, shaderProperties);
 
         this.deferred = readProgramArray(directory, sourceProvider, "deferred", shaderProperties);
@@ -109,7 +119,7 @@ public class ProgramSet implements ProgramSetInterface {
 
         this.composite = readProgramArray(directory, sourceProvider, "composite", shaderProperties);
         this.compositeCompute = new ComputeSource[composite.length][];
-        for (int i = 0; i < deferred.length; i++) {
+        for (int i = 0; i < composite.length; i++) {
             this.compositeCompute[i] = readComputeArray(directory, sourceProvider, "composite" + ((i == 0) ? "" : i));
         }
         this.compositeFinal = readProgramSource(directory, sourceProvider, "final", this, shaderProperties);
@@ -214,13 +224,14 @@ public class ProgramSet implements ProgramSetInterface {
 
         programs.add(shadow);
         programs.addAll(Arrays.asList(shadowcomp));
+        programs.addAll(Arrays.asList(begin));
         programs.addAll(Arrays.asList(prepare));
 
         programs.addAll(Arrays.asList(
                 gbuffersBasic, gbuffersBeaconBeam, gbuffersTextured, gbuffersTexturedLit, gbuffersTerrain,
                 gbuffersDamagedBlock, gbuffersSkyBasic, gbuffersSkyTextured, gbuffersClouds, gbuffersWeather,
                 gbuffersEntities, gbuffersEntitiesTrans, gbuffersEntitiesGlowing, gbuffersGlint, gbuffersEntityEyes, gbuffersBlock,
-                gbuffersHand
+                gbuffersBlockTrans, gbuffersHand
         ));
 
         for (ComputeSource[] computeSources : compositeCompute) {
@@ -228,6 +239,10 @@ public class ProgramSet implements ProgramSetInterface {
         }
 
         for (ComputeSource[] computeSources : deferredCompute) {
+            computes.addAll(Arrays.asList(computeSources));
+        }
+
+        for (ComputeSource[] computeSources : beginCompute) {
             computes.addAll(Arrays.asList(computeSources));
         }
 
@@ -288,6 +303,10 @@ public class ProgramSet implements ProgramSetInterface {
 
     public ProgramSource[] getShadowComposite() {
         return shadowcomp;
+    }
+
+    public ProgramSource[] getBegin() {
+        return begin;
     }
 
     public ProgramSource[] getPrepare() {
@@ -358,6 +377,10 @@ public class ProgramSet implements ProgramSetInterface {
         return gbuffersBlock.requireValid();
     }
 
+    public Optional<ProgramSource> getGbuffersBlockTrans() {
+        return gbuffersBlockTrans.requireValid();
+    }
+
     public Optional<ProgramSource> getGbuffersHand() {
         return gbuffersHand.requireValid();
     }
@@ -386,6 +409,8 @@ public class ProgramSet implements ProgramSetInterface {
                 return getGbuffersDamagedBlock();
             case Block:
                 return getGbuffersBlock();
+            case BlockTrans:
+                return getGbuffersBlockTrans();
             case BeaconBeam:
                 return getGbuffersBeaconBeam();
             case Entities:
@@ -439,6 +464,10 @@ public class ProgramSet implements ProgramSetInterface {
 
     public ComputeSource[][] getShadowCompCompute() {
         return shadowCompCompute;
+    }
+
+    public ComputeSource[][] getBeginCompute() {
+        return beginCompute;
     }
 
     public ComputeSource[][] getPrepareCompute() {
