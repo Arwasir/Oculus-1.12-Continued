@@ -50,18 +50,21 @@ import java.nio.FloatBuffer;
  * terrain fragment had been discarded (sky + entities visible, terrain invisible).
  */
 @Mixin(EntityRenderer.class)
-public class MixinLevelRenderer {
+public abstract class MixinLevelRenderer {
     @Shadow
     public ItemRenderer itemRenderer;
 
     @Shadow
-    public void enableLightmap();
+    public abstract void enableLightmap();
 
     @Shadow
-    public void disableLightmap();
+    public abstract void disableLightmap();
 
+    // 1.12.2: private target methods cannot be declared abstract in Java; same stub pattern as
+    // LevelRendererMixin in the 1.12.2 Oculus fork — Mixin discards the body.
     @Shadow
-    private void setupFog(int startCoords, float partialTicks);
+    private void setupFog(int startCoords, float partialTicks) {
+    }
 
     @Unique
     private boolean iris$wasShadowsActive;
