@@ -14,6 +14,31 @@
 - `verified 2026-12-12` (тот же лог): запуск оборвался на `Ticking Particle` → `Invalid call to Particle.setMiscTex` при обработке `ParticleFirework$Spark`. В Oculus зарегистрирован `MixinFireworkSparkParticle`, возвращающий `getFXLayer() == 1`; причинная связь `unverified` (запрос к `mc-source` завершился ошибкой).
 - `shadowBlockEntities`: текущий `ShadowRenderer` уже проверяет `shouldRenderBlockEntities` перед вызовом рендера. Старый пункт T1 о безусловном вызове не соответствует текущему коду; поведение с реально активной директивой `false` в клиенте `unverified`.
 
+## 2026-12-15 (2) — волна 2: M-02 images, M-04 shadowcolor, M-05 emission, UI-03/UI-04
+
+**Сборка/деплой:** `clean compileJava reobfJar` — `BUILD SUCCESSFUL` (2m47s). Первая попытка упала:
+`ByteBuffer.putByte(int, byte)` не существует в Java 8 (`XHFPModelVertexBufferWriterNio`) → заменено
+на `buffer.put(i + 43, lightValue)` (commit `19e1b973f`). Jar `oculus-mc1.12.2-0.1.jar` 3 281 916 Б,
+SHA-256 `CF495D7FE19891D30786E60B44EEC5603F44929C22E59A9AA4AF7A504DA4456F`, бэкап
+`.bak-20261215-2221`. Байткод: `FeatureFlags.HIGHER_SHADOWCOLOR/CUSTOM_IMAGES/BLOCK_EMISSION_ATTRIBUTE`,
+`GlImage`/`ImageClearPass`/`ImageInformation`.
+
+**Коммиты:** `1ee88804f` M-02 (`image.*` парсер, `GlImage`/`ImageClearPass`/`ImageInformation`/`TextureType`,
+привязка по имени семплера в composite/final/shadowcomposite/terrain/shadow compute; `ShaderPack.getIrisCustomImages`),
+`a584ccf64` M-04 (`shadowcolor0..7`, `MAX_SHADOW_COLOR_BUFFERS_IRIS=8`/`_OF=2`, префикс по запросу пака),
+`1ab20f0c8` M-05 (`MID_BLOCK` 4 байта, emission в `.w`), `3f523849a` UI-03/UI-04 (первый клик, сброс
+drag-состояния), `7a0690adb` (флаги + `supportsImageLoadStore`), `19e1b973f`, `28df9dec4`.
+Попутно исправлен `PixelType.UNSIGNED_INT` (был `GL_UNSIGNED_BYTE` → `GL_UNSIGNED_INT`).
+
+**Лог (прогоны 21:49–22:13 на сборке `9CEB9F94…`):** грузились photon, Sundial, Solas, Sildur's Vibrant
+Extreme, Aurora, Mellow, superDuperVanilla, sildurs-vibrant-medium; ошибок применения миксинов и
+компиляции шейдеров в отфильтрованном логе нет; `[GLCHK] post-shadow err=1282` сохраняется;
+`Unknown variable: BIOME_* / PPT_RAIN / PPT_SNOW` из `CustomUniforms` (R-04/M-14);
+`[SHADOWMAP] stage=terrain` работает.
+
+**Статус:** весь срез `compiled only`, в клиенте `unverified`. Shrimple после флагов проходит
+required (`COMPUTE_SHADERS` + `CUSTOM_IMAGES`); Noble/RenderPearl/Reverie всё ещё требуют `SSBO` (M-03).
+
 ## 2026-12-15 — волна 1 (GUI, константы/юниформы, программы, частицы) и разбор дефектов
 
 **Сборка/деплой:** `clean compileJava reobfJar` — `BUILD SUCCESSFUL` (2m45s), jar

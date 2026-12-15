@@ -1,5 +1,35 @@
 ﻿# Agent handoff
 
+### 2026-12-15 (2) — волна 2 развёрнута (images, shadowcolor, emission, UI-03/04)
+
+**Сделано/развёрнуто:** commit `1ee88804f` M-02 (кастомные `image.*`), `a584ccf64` M-04
+(`shadowcolor0..7`), `1ab20f0c8` M-05 (`at_midBlock.w` emission), `3f523849a` UI-03/UI-04
+(клики/слайдер), `7a0690adb` — флаги `CUSTOM_IMAGES`/`HIGHER_SHADOWCOLOR`/`BLOCK_EMISSION_ATTRIBUTE`
++ `supportsImageLoadStore`; `19e1b973f`, `28df9dec4` — фиксы сборки/`PixelType`.
+Jar `oculus-mc1.12.2-0.1.jar` 3 281 916 Б, SHA-256
+`CF495D7FE19891D30786E60B44EEC5603F44929C22E59A9AA4AF7A504DA4456F`, бэкап `.bak-20261215-2221`.
+Статус — `compiled only`, в клиенте `unverified`.
+
+**Проверить следующим запуском (затем `log-probe`):**
+1. Меню шейдеров: первый клик по кнопкам срабатывает; после смены вкладки/экрана нет активного
+   ползунка/курсора.
+2. Shrimple_v0.12: после флагов `COMPUTE_SHADERS` + `CUSTOM_IMAGES` должен перестать отклоняться
+   (если ещё отклоняется — какая required-фича не принята). Noble/RenderPearl/Reverie всё ещё
+   требуют `SSBO` (M-03) — ожидаемо отклоняются.
+3. BSL v10.1.8 / Complementary (optional `CUSTOM_IMAGES`): `IRIS_FEATURE_CUSTOM_IMAGES` появляется,
+   `image.*` создаются (`voxel_img` и т.д.) — смотреть `glGetError`/отсутствие 1286/ошибок компиляции,
+   ошибки создания изображений в логе.
+4. M-02: `GlImage`/`ImageClearPass` на `glClearTexImage` (GL4.4/ARB_clear_texture) — если драйвер
+   без расширения, 1D/3D clear не выполняется (записано как ограничение).
+5. M-05: `at_midBlock.w` у светящихся блоков (RenderPearl/Bliss/Reverie/Mellow); проверить, что
+   обычные паки (BSL/Comp) не сломались.
+6. M-04: Reverie проходит required-флаги только если есть `SSBO` (нет) — пока отклоняется;
+   паки с `shadowcolor0..7` парсятся; теневой FBO всё ещё `{0,1}` (хвост в kanban).
+
+**Известные открытые:** `[GLCHK] post-shadow err=1282`; `Unknown variable: BIOME_* / PPT_RAIN /
+PPT_SNOW` (R-04); хвосты M-02/M-04/M-05 в kanban («Волна 2 — хвосты после воркеров»);
+волна 3 — M-03 SSBO, M-13 (проверить, что shadowcomp уже диспатчится), A-01/A-02, S-01 (вода).
+
 ### 2026-12-15 — волна 1 собрана и развёрнута
 
 **Сделано (коммиты):** `197dc2f4f` M-09/M-07/M-08 (граница `compositeCompute`, парсинг

@@ -47,12 +47,14 @@ packs render; it says nothing about the other 12 directories.
 | --- | --- | --- | --- | --- | --- | --- |
 | UI-01 | S | все | Порядок значений опций как объявил пак (не `low-ultra-high-medium`) | `compiled only` (deployed 2026-12-15, commit `163c047db`; in-client `unverified`) | oculus-porter-gui; `ProfileSet`, `OptionSet`, `OptionAnnotatedSource`, `StringOption`, `MergedStringOption`, `ShaderPackOptions`, `OptionMenuContainer`, `StringElementWidget` | порядок `[LOW MEDIUM HIGH ULTRA]` сохранён |
 | UI-02 | M | все | Меню шейдеров: прозрачный фон как Sodium/modern, без земли | `compiled only` (deployed 2026-12-15, commit `163c047db`; in-client `unverified`) | oculus-porter-gui; `ShaderPackScreen`, `IrisObjectSelectionList`, `OculusConfigGui`, `FeatureMissingErrorScreen` | нет `drawDefaultBackground()` с землёй; панели полупрозрачные |
+| UI-03 | S | все | Кнопки настроек не всегда нажимаются с первого клика | `compiled only` (deployed 2026-12-15, commit `3f523849a`; in-client `unverified`) | oculus-porter-gui; `IrisObjectSelectionList`, `ShaderPackScreen`, `ElementRowEntry` | первый клик срабатывает по всей площади кнопки |
+| UI-04 | S | все | При переходе на вкладку/экран сразу активен курсор и ползунок «тянется» без клика | `compiled only` (deployed 2026-12-15, commit `3f523849a`; in-client `unverified`) | oculus-porter-gui; `SliderElementWidget`, `AbstractElementWidget`, `ShaderPackOptionList` | после смены экрана нет активного drag/курсора до нажатия |
 | M-10 | S | BSL v10, RenderPearl, Reverie | Вставить `const float mc_chunkFade = -1.0;` в vertex-программы | `compiled only` (deployed 2026-12-15, commit `9d7ac08f2`; in-client `unverified`) | oculus-porter-uniforms; `CompatibilityTransformer.java` | шейдеры с `mc_chunkFade` компилируются |
 | M-12 | S | Shrimple | Uniform `cloudTime` (`PER_TICK`) | `compiled only` (deployed 2026-12-15, commit `9d7ac08f2`; in-client `unverified`) | oculus-porter-uniforms; `IrisExclusiveUniforms.java` | uniform зарегистрирован и меняется |
 | M-07 | M | Bliss, Noble, photon, RenderPearl, Reverie, Shrimple | Парсинг `gbuffers_block_translucent` (`ProgramId.BlockTrans`, getter, fallback→Block) | `compiled only` (deployed 2026-12-15, commit `197dc2f4f`; parsed only; проводка pending) | oculus-porter-programs; `ProgramSet`, `loading/**` | программа читается; маршрут в `DeferredWorldRenderingPipeline` |
 | M-08 | M | Mellow, Reverie | Парсинг `begin` (ProgramSet array + compute + getters) | `compiled only` (deployed 2026-12-15, commit `197dc2f4f`; parsed only; рендер pending) | oculus-porter-programs; `ProgramSet`, `ProgramGroup`, `ProgramArrayId` | `begin` вызывается до prepare |
 | M-09 | S | любой | `ProgramSet` compositeCompute: граница цикла `deferred.length` → `composite.length` | `compiled only` (deployed 2026-12-15, commit `197dc2f4f`) | oculus-porter-programs; `ProgramSet.java` | нет AIOOBE на паках с deferred > composite |
-| M-01 | S | Noble, RenderPearl, Reverie, Shrimple | `FeatureFlags`: регистр/`TESSELATION_SHADERS`, `REVERSED_CULLING`, `FADE_VARIABLE` | `compiled only` (deployed 2026-12-15, commit `143578e5a`); остальные флаги — вместе с M-02…M-06 | main; `features/FeatureFlags.java` | optional-фичи получают define; неизвестный required не проходит |
+| M-01 | S | Noble, RenderPearl, Reverie, Shrimple | `FeatureFlags`: регистр/`TESSELATION_SHADERS`, `REVERSED_CULLING`, `FADE_VARIABLE`, `HIGHER_SHADOWCOLOR`, `CUSTOM_IMAGES`, `BLOCK_EMISSION_ATTRIBUTE` | `compiled only` (deployed 2026-12-15, commits `143578e5a` + `7a0690adb`); ещё нет `SSBO` (M-03), `TESSELATION_SHADERS` (M-06) | main; `features/FeatureFlags.java` | optional-фичи получают define; неизвестный required не проходит |
 | M-11 | M | BSL ×2, Comp ×2, Mellow, Noble, RenderPearl, Reverie, Shrimple, Solas, superDuperVanilla | Парсинг `particles.ordering` + фазы MIXED/AFTER/BEFORE | `compiled only` (deployed 2026-12-15, commit `6a3dea350` + `491b54c27`; in-client `unverified`) | oculus-porter-particles; `ParticleRenderingSettings`, `ShaderProperties`, `PackDirectives`, `fantastic/**`, `mixin/**` | директива читается; фазы вызываются; миксины применяются в клиенте |
 | DEF-15 | — | все | Разбор симптомов 2026-12-15 → `docs/analysis-2026-12-15-reported-shader-defects.md` | `implemented` (commit `9278ebc5f`) | oculus-porter-research | таблица симптом→подсистема→проверка |
 
@@ -64,15 +66,15 @@ packs render; it says nothing about the other 12 directories.
 - `oculus-porter-particles` — M-11.
 - `oculus-porter-research` — DEF-15.
 
-### Волна 2 — очередь
+### Волна 2 — запущена 2026-12-15 (воркеры)
 
 | ID | Size | Паки | Задача | Зависит от | Приёмка |
 | --- | --- | --- | --- | --- | --- |
 | M-01 | S | Noble, RenderPearl, Reverie, Shrimple | `FeatureFlags`: нормализация регистра, alias `TESSELATION_SHADERS`; добавить `REVERSED_CULLING`; `FADE_VARIABLE` после M-10 | M-10 | optional-фичи дают `IRIS_FEATURE_*`; required неизвестные не считаются supported |
-| M-02 | M | Bliss, BSL v10, Comp ×2, Mellow, photon, RenderPearl, Reverie, Shrimple, Solas | `image.*` парсер + `GlImage`/`ImageClearPass`/привязка + флаг `CUSTOM_IMAGES` | — | B-04/B-10; `glGetError()==0` на Unbound ULTRA |
+| M-02 | M | Bliss, BSL v10, Comp ×2, Mellow, photon, RenderPearl, Reverie, Shrimple, Solas | `image.*` парсер + `GlImage`/`ImageClearPass`/привязка + флаг `CUSTOM_IMAGES` | `compiled only` (deployed 2026-12-15, commits `1ee88804f`, `7a0690adb`, `28df9dec4`; in-client `unverified`) — `oculus-porter-images` | B-04/B-10; `glGetError()==0` на Unbound ULTRA |
 | M-03 | L | Noble, RenderPearl, Reverie, Shrimple | `bufferObject.*` + SSBO + флаг `SSBO` | — | B-07 |
-| M-04 | S | Reverie | `HIGHER_SHADOWCOLOR`: 8 shadowcolor + флаг | — | `MAX_SHADOW_COLOR_BUFFERS` по флагу |
-| M-05 | M | RenderPearl (+ Bliss, Mellow, Reverie optional) | `at_midBlock.w` = emission + флаг `BLOCK_EMISSION_ATTRIBUTE` | — | B-11 |
+| M-04 | S | Reverie | `HIGHER_SHADOWCOLOR`: 8 shadowcolor (`shadowcolor0..7`) + флаг | `compiled only` (deployed 2026-12-15, commits `a584ccf64`, `7a0690adb`; in-client `unverified`) — `oculus-porter-shadowcolor` | `MAX_SHADOW_COLOR_BUFFERS` по флагу |
+| M-05 | M | RenderPearl (+ Bliss, Mellow, Reverie optional) | `at_midBlock.w` = emission + флаг `BLOCK_EMISSION_ATTRIBUTE` | `compiled only` (deployed 2026-12-15, commits `1ab20f0c8`, `19e1b973f`, `7a0690adb`; in-client `unverified`) — `oculus-porter-emission` | B-11 |
 | M-06 | L | Shrimple | `.tcs/.tes` + флаг `TESSELATION_SHADERS` | — | шейдеры собираются, флаг честный |
 | M-13 | S | Comp (VERYHIGH+), photon, Bliss | Dispatch `shadowcomp.csh` | — | B-03 |
 | M-14 | S | Complementary | Custom uniforms: `Unknown variable: BIOME_*` | — | R-04 |
@@ -86,6 +88,11 @@ packs render; it says nothing about the other 12 directories.
 | ID | Size | Паки | Задача | Состояние | Приёмка |
 | --- | --- | --- | --- | --- | --- |
 | FX-01 | S | все (фейерверк) | Удалён `MixinFireworkSparkParticle` (принудительно `getFXLayer()==1`, подозревался в `Invalid call to Particle.setMiscTex`); ванильный слой искры сохранён, перехват `renderParticles` оставлен | `implemented`, развёрнут 2026-12-15, в клиенте `unverified` | фейерверк с хвостом не вызывает `setMiscTex` |
+
+### Волна 2 — хвосты после воркеров
+
+- M-04: `DeferredWorldRenderingPipeline` всё ещё хардкодит drawbuffers теневого FBO `{0,1}` — программы, пишущие в `shadowcolor2+` (Reverie `shadow_water.fsh`), не заполнят их; `shadow_water` программы в порте нет; `OptionAnnotatedSource.VALID_CONST_OPTION_NAMES` знает только `shadowcolor0/1` (GUI-опции). Вынести в отдельные карточки после сборки.
+- M-05: `IrisVertexFormats.MID_BLOCK_ELEMENT` (vanilla BufferBuilder/entity path) остался 3 байта; `MixinChunkOneshotGraphicsState` не биндит `at_midBlock`.
 
 ### Волна 3 — проводка и баги из разбора DEF-15
 
