@@ -1,0 +1,631 @@
+﻿======================================================================
+PACK: Aurora Fantasy.5.6
+programs: prepare,deferred,composite,final,shadow,gbuffers_basic,gbuffers_line,gbuffers_textured,gbuffers_skybasic,gbuffers_skytextured,gbuffers_terrain,gbuffers_water,gbuffers_block,gbuffers_beaconbeam,gbuffers_entities,gbuffers_entities_glowing,gbuffers_spidereyes,gbuffers_armor_glint,gbuffers_hand,gbuffers_hand_water,gbuffers_weather,gbuffers_damagedblock,dh_terrain,dh_water,voxy_opaque,voxy_translucent
+geometry/tess: 
+directives: uniform.*=21 image.*=0 buffer.*=0
+settings: 
+  sunPathRotation <empty> \
+  SUN_GAZE_ADAPTATION SUN_EYE_ADAPTATION \
+  SUN_CLOUD_SCATTER SUN_CLOUD_SCATTER_STRENGTH \
+  size.buffer.colortex7=1.0 1.0
+  size.buffer.colortex7=0.75 0.75
+  size.buffer.colortex10=0.5 0.5
+  size.buffer.colortex10=0.75 0.75
+  size.buffer.colortex10=1.0 1.0
+  size.buffer.colortex11=1.0 1.0
+  size.buffer.colortex11=0.5 0.5
+  size.buffer.colortex15=0.5 0.5
+  vignette = false
+  separateAo = false
+  oldLighting = false
+  underwaterOverlay = false
+  sun = true
+  moon = true
+  particles.before.deferred = true
+  shadowPlayer = true
+  shadowEntities = true
+  shadowEntities = false
+  clouds = off
+perBufferBlend: 0
+texture.*: 8
+program.*: 9
+glsl: mc_Entity=43 mc_midTexCoord=2 at_tangent=3 centerDepth=3 depthtex0=23 depthtex1=9 depthtex2=6 shadowcolor0=10 shadowcolor1=1 noisetex=10 gaux1=17 gaux4=23 composite_legacy=14 renderStage=2 entityId=5 blockEntityId=3 heldItemId=8 entityColor=3 blockEntity=3 alphaTestRef=2 wetness=29 eyeBrightness=21
+advanced: std430=0 imageStore=0 imageLoad=0 compute=0
+materialMaps: block.properties,item.properties,entity.properties
+======================================================================
+PACK: Bliss_v2.1.2_(Chocapic13_Shaders_edit)
+programs: deferred,composite,final,shadow,shadowcomp,gbuffers_basic,gbuffers_textured,gbuffers_textured_lit,gbuffers_skybasic,gbuffers_skytextured,gbuffers_terrain,gbuffers_water,gbuffers_block,gbuffers_block_translucent,gbuffers_beaconbeam,gbuffers_entities,gbuffers_entities_glowing,gbuffers_entities_translucent,gbuffers_spidereyes,gbuffers_armor_glint,gbuffers_hand,gbuffers_hand_water,gbuffers_weather,gbuffers_damagedblock,dh_terrain,dh_water
+geometry/tess: 
+directives: uniform.*=36 image.*=10 buffer.*=0
+features:
+  iris.features.optional = ENTITY_TRANSLUCENT REVERSED_CULLING COMPUTE_SHADERS CUSTOM_IMAGES BLOCK_EMISSION_ATTRIBUTE
+settings: 
+  clouds=off
+  vignette=false
+  underwaterOverlay=false
+  oldLighting=false
+  separateAo = true
+  sun=true
+  moon=true
+  sun=false
+  moon=false
+  shadowBlockEntities = false
+  shadowEntities = false
+  shadowPlayer = true
+  alphaTest.gbuffers_terrain = GREATER 0.1
+  alphaTest.gbuffers_hand = GREATER 0.1
+  alphaTest.gbuffers_weather = false
+  alphaTest.gbuffers_water = false
+  alphaTest.gbuffers_skybasic = false
+  alphaTest.gbuffers_skytextured = false
+  CLOUDS_QUALITY CLOUD_SHADOW_STRENGTH  Rain_coverage \
+perBufferBlend: 7
+texture.*: 2
+program.*: 33
+glsl: mc_Entity=47 mc_midTexCoord=8 at_tangent=14 at_midBlock=9 depthtex0=34 depthtex1=29 depthtex2=4 shadowcolor0=14 shadowcolor1=2 shadowcomp=3 noisetex=55 gaux1=2 gcolor=11 composite_legacy=6 renderStage=32 entityId=21 blockEntityId=10 heldItemId=24 itemId=2 entityColor=6 blockEntity=10 wetness=1 eyeBrightness=18 screenBrightness=18
+advanced: std430=0 imageStore=4 imageLoad=5 compute=6
+materialMaps: block.properties,item.properties,entity.properties
+======================================================================
+PACK: BSL_v10.1.8
+programs: deferred,composite,final,shadow,shadowcomp,gbuffers_basic,gbuffers_textured,gbuffers_skybasic,gbuffers_skytextured,gbuffers_clouds,gbuffers_terrain,gbuffers_water,gbuffers_block,gbuffers_beaconbeam,gbuffers_entities,gbuffers_entities_glowing,gbuffers_entities_translucent,gbuffers_spidereyes,gbuffers_armor_glint,gbuffers_hand,gbuffers_weather,gbuffers_damagedblock,dh_terrain,dh_water,voxy_opaque,voxy_translucent
+geometry/tess: 
+directives: uniform.*=28 image.*=30 buffer.*=0
+features:
+  iris.features.optional=CUSTOM_IMAGES FADE_VARIABLE
+settings: 
+  oldLighting=false
+  particles.ordering=mixed
+  separateAo=true
+  underwaterOverlay=false
+  vignette=false
+  alphaTest.gbuffers_block=GREATER 0.005
+  alphaTest.gbuffers_clouds=GREATER 0.005
+  alphaTest.gbuffers_hand=GREATER 0.005
+  alphaTest.gbuffers_water=GREATER 0.001
+  alphaTest.gbuffers_weather=GREATER 0.0001
+  shadowEntities=false
+  shadowBlockEntities=false
+perBufferBlend: 0
+texture.*: 2
+program.*: 24
+glsl: mc_Entity=17 mc_midTexCoord=23 at_tangent=29 at_midBlock=2 mc_chunkFade=2 centerDepth=2 depthtex0=21 depthtex1=20 depthtex2=8 shadowcolor0=8 shadowcomp=4 noisetex=63 gaux1=8 gaux4=1 composite_legacy=6 renderStage=15 entityId=19 blockEntityId=5 heldItemId=26 entityColor=12 blockEntity=5 wetness=8 eyeBrightness=42 screenBrightness=13 atlasSize=9
+advanced: std430=0 imageStore=5 imageLoad=0 compute=3
+materialMaps: block.properties,item.properties,entity.properties
+======================================================================
+PACK: BSL_v8.4.01
+programs: deferred,composite,final,shadow,gbuffers_basic,gbuffers_textured,gbuffers_skybasic,gbuffers_skytextured,gbuffers_clouds,gbuffers_terrain,gbuffers_water,gbuffers_block,gbuffers_beaconbeam,gbuffers_entities,gbuffers_entities_glowing,gbuffers_spidereyes,gbuffers_armor_glint,gbuffers_hand,gbuffers_weather,gbuffers_damagedblock,dh_terrain,dh_water
+geometry/tess: 
+directives: uniform.*=28 image.*=0 buffer.*=0
+settings: 
+  oldLighting=false
+  particles.ordering=mixed
+  separateAo=true
+  underwaterOverlay=false
+  vignette=false
+  alphaTest.gbuffers_terrain=GREATER 0.1
+  alphaTest.gbuffers_clouds=GREATER 0.005
+  alphaTest.gbuffers_hand=GREATER 0.005
+  alphaTest.gbuffers_water=GREATER 0.001
+  alphaTest.gbuffers_weather=GREATER 0.0001
+  shadowEntities=false
+  shadowBlockEntities=false
+perBufferBlend: 0
+texture.*: 2
+program.*: 20
+glsl: mc_Entity=15 mc_midTexCoord=21 at_tangent=25 centerDepth=2 depthtex0=23 depthtex1=21 depthtex2=4 shadowcolor0=7 noisetex=55 gaux1=8 gaux4=1 composite_legacy=6 renderStage=7 entityId=8 blockEntityId=12 heldItemId=6 entityColor=8 blockEntity=12 wetness=8 eyeBrightness=38 screenBrightness=10 atlasSize=8
+advanced: std430=0 imageStore=0 imageLoad=0 compute=0
+materialMaps: block.properties,item.properties,entity.properties
+======================================================================
+PACK: ComplementaryReimagined_r5.5.1
+programs: composite,final,shadow,shadowcomp,gbuffers_basic,gbuffers_line,gbuffers_textured,gbuffers_skybasic,gbuffers_skytextured,gbuffers_clouds,gbuffers_terrain,gbuffers_water,gbuffers_block,gbuffers_beaconbeam,gbuffers_entities,gbuffers_entities_glowing,gbuffers_spidereyes,gbuffers_armor_glint,gbuffers_hand,gbuffers_weather,gbuffers_damagedblock,dh_terrain,dh_water
+geometry/tess: 
+directives: uniform.*=17 image.*=22 buffer.*=0
+features:
+  iris.features.optional = CUSTOM_IMAGES
+settings: 
+  oldLighting = false
+  separateAo = true
+  underwaterOverlay = false
+  vignette = false
+  particles.ordering = mixed
+  alphaTest.gbuffers_weather=GREATER 0.0001
+  alphaTest.gbuffers_skytextured=GREATER 0.0001
+  alphaTest.gbuffers_skybasic=GREATER 0.0001
+  alphaTest.gbuffers_water=GREATER 0.0001
+  alphaTest.gbuffers_beaconbeam=GREATER 0.0001
+  alphaTest.gbuffers_damagedblock=GREATER 0.004
+  alphaTest.gbuffers_spidereyes=GREATER 0.0001
+  alphaTest.gbuffers_clouds=GREATER 0.0001
+  shadowEntities = false
+  shadowBlockEntities = false
+  shadowPlayer = true
+  shadowPlayer = false
+perBufferBlend: 0
+texture.*: 3
+program.*: 15
+glsl: mc_Entity=7 mc_midTexCoord=17 at_tangent=21 at_midBlock=3 centerDepth=3 depthtex0=22 depthtex1=15 depthtex2=1 shadowcolor0=2 shadowcolor1=3 shadowcomp=3 noisetex=48 gaux1=4 gaux4=16 composite_legacy=7 renderStage=6 entityId=56 blockEntityId=31 heldItemId=30 entityColor=5 blockEntity=31 wetness=9 screenBrightness=2 atlasSize=33
+advanced: std430=0 imageStore=10 imageLoad=0 compute=3
+materialMaps: block.properties,item.properties,entity.properties
+======================================================================
+PACK: ComplementaryUnbound_r5.2.2
+programs: composite,final,shadow,shadowcomp,gbuffers_basic,gbuffers_line,gbuffers_textured,gbuffers_skybasic,gbuffers_skytextured,gbuffers_clouds,gbuffers_terrain,gbuffers_water,gbuffers_block,gbuffers_beaconbeam,gbuffers_entities,gbuffers_entities_glowing,gbuffers_spidereyes,gbuffers_armor_glint,gbuffers_hand,gbuffers_weather,gbuffers_damagedblock,dh_terrain,dh_water
+geometry/tess: 
+directives: uniform.*=17 image.*=16 buffer.*=0
+features:
+  iris.features.optional = CUSTOM_IMAGES
+settings: 
+  oldLighting = false
+  separateAo = true
+  underwaterOverlay = false
+  vignette = false
+  particles.ordering = mixed
+  alphaTest.gbuffers_weather=GREATER 0.0001
+  alphaTest.gbuffers_skytextured=GREATER 0.0001
+  alphaTest.gbuffers_skybasic=GREATER 0.0001
+  alphaTest.gbuffers_water=GREATER 0.0001
+  alphaTest.gbuffers_beaconbeam=GREATER 0.0001
+  alphaTest.gbuffers_damagedblock=GREATER 0.004
+  alphaTest.gbuffers_spidereyes=GREATER 0.0001
+  shadowEntities = false
+  shadowBlockEntities = false
+  shadowPlayer = true
+  shadowPlayer = false
+perBufferBlend: 0
+texture.*: 3
+program.*: 15
+glsl: mc_Entity=6 mc_midTexCoord=17 at_tangent=21 at_midBlock=3 centerDepth=3 depthtex0=20 depthtex1=14 depthtex2=1 shadowcolor0=2 shadowcolor1=3 shadowcomp=3 noisetex=48 gaux1=4 gaux4=16 composite_legacy=7 renderStage=3 entityId=54 blockEntityId=31 heldItemId=28 entityColor=5 blockEntity=31 wetness=9 screenBrightness=2 atlasSize=31
+advanced: std430=0 imageStore=10 imageLoad=0 compute=3
+materialMaps: block.properties,item.properties,entity.properties
+======================================================================
+PACK: Mellow-v3.5
+programs: deferred,composite,final,shadow,begin,gbuffers_basic,gbuffers_textured,gbuffers_textured_lit,gbuffers_skybasic,gbuffers_skytextured,gbuffers_clouds,gbuffers_terrain,gbuffers_water,gbuffers_block,gbuffers_entities,gbuffers_spidereyes,gbuffers_armor_glint,gbuffers_hand,gbuffers_weather,gbuffers_damagedblock,dh_terrain,dh_water,clrwl_gbuffers,clrwl_shadow
+geometry/tess: 
+directives: uniform.*=17 image.*=10 buffer.*=0
+features:
+  iris.features.optional=CUSTOM_IMAGES BLOCK_EMISSION_ATTRIBUTE
+settings: 
+  oldLighting=false
+  vignette=false
+  underwaterOverlay=false
+  separateAo=true
+  shadowEntities=false
+  shadowBlockEntities=false
+  sun=off
+  moon=off
+  clouds=off
+  particles.ordering=mixed
+  size.buffer.gaux2=0.25 0.25
+  size.buffer.colortex9=256 256
+  alphaTest.gbuffers_skybasic=false
+  alphaTest.gbuffers_skytextured=false
+  alphaTest.gbuffers_clouds=GREATER 0.005
+  alphaTest.gbuffers_water=GREATER 0.005
+perBufferBlend: 0
+texture.*: 21
+program.*: 60
+glsl: mc_Entity=30 mc_midTexCoord=54 at_tangent=56 at_midBlock=6 centerDepth=3 depthtex0=26 depthtex1=44 shadowcolor0=28 noisetex=152 gaux1=48 gaux4=24 composite_legacy=8 renderStage=9 entityId=1 blockEntityId=42 heldItemId=84 entityColor=7 blockEntity=42 alphaTestRef=24 wetness=28 eyeBrightness=1 screenBrightness=54 atlasSize=1
+advanced: std430=0 imageStore=4 imageLoad=0 compute=3
+materialMaps: block.properties,item.properties
+======================================================================
+PACK: Noble v1.9.9
+programs: prepare,deferred,composite,final,shadow,gbuffers_basic,gbuffers_textured,gbuffers_textured_lit,gbuffers_skybasic,gbuffers_clouds,gbuffers_terrain,gbuffers_water,gbuffers_block,gbuffers_block_translucent,gbuffers_beaconbeam,gbuffers_entities,gbuffers_entities_translucent,gbuffers_spidereyes,gbuffers_armor_glint,gbuffers_hand,gbuffers_hand_water,gbuffers_weather,gbuffers_damagedblock,dh_terrain,dh_water,voxy_opaque,voxy_translucent
+geometry/tess: 
+directives: uniform.*=14 image.*=0 buffer.*=0
+features:
+  iris.features.required = SSBO COMPUTE_SHADERS
+settings: 
+  sunflower:half=lower lilac:half=lower tall_grass:half=lower large_fern:half=lower rose_bush:half=lower \
+  sunflower:half=upper lilac:half=upper tall_grass:half=upper large_fern:half=upper rose_bush:half=upper \
+  sun    = false
+  moon   = false
+  clouds = off
+  separateAo        = false
+  vignette          = false
+  oldLighting       = false
+  underwaterOverlay = false
+  SUN_LIGHT_STRENGTH SKY_LIGHT_STRENGTH SKY_LIGHT_SATURATION \
+  SUN_COLOR_R SUN_COLOR_G SUN_COLOR_B \
+  sunPathRotation CELESTIAL_SIZE_MULTIPLIER WEATHER_TILT_ANGLE_X RAIN_OPACITY SNOW_OPACITY \
+  CLOUDS_SCALE CLOUDS_WIND_SPEED CLOUDS_SHADOWS_RESOLUTION \
+  CLOUDS_LAYER0_SCATTERING_STEPS CLOUDS_LAYER0_SCALE CLOUDS_LAYER0_DETAILSCALE CLOUDS_LAYER0_FREQUENCY CLOUDS_LAYER0_DENSITY CLOUDS_LAYER0_ALTITUDE CLOUDS_LAYER0_THICKNESS CLOUDS_LAYER0_COVERAGE CLOUDS_LAYER0_SWIRL \
+  CLOUDS_LAYER1_SCATTERING_STEPS CLOUDS_LAYER1_SCALE CLOUDS_LAYER1_DETAILSCALE CLOUDS_LAYER1_FREQUENCY CLOUDS_LAYER1_DENSITY CLOUDS_LAYER1_ALTITUDE CLOUDS_LAYER1_THICKNESS CLOUDS_LAYER1_COVERAGE CLOUDS_LAYER1_SWIRL \
+  alphaTest.gbuffers_armor_glint          = off
+  alphaTest.gbuffers_basic                = off
+  alphaTest.gbuffers_block                = off
+  alphaTest.gbuffers_block_translucent    = off
+  alphaTest.gbuffers_damagedblock         = off
+  alphaTest.gbuffers_entities             = off
+  alphaTest.gbuffers_entities_translucent = off
+  alphaTest.gbuffers_hand                 = off
+  alphaTest.gbuffers_hand_water           = off
+  alphaTest.gbuffer_lightning             = off
+  alphaTest.gbuffers_spidereyes           = off
+  alphaTest.gbuffers_terrain              = off
+  alphaTest.gbuffers_textured             = off
+  alphaTest.gbuffers_textured_lit         = off
+  alphaTest.gbuffers_water                = off
+  alphaTest.gbuffers_weather              = off
+  alphaTest.shadow                        = off
+  size.buffer.colortex12 = 0.25 0.25
+  size.buffer.colortex12 = 0.50 0.50
+  size.buffer.colortex12 = 0.75 0.75
+  size.buffer.colortex6 = 0.10 0.10
+  size.buffer.colortex6 = 0.15 0.15
+  size.buffer.colortex6 = 0.20 0.20
+  size.buffer.colortex6 = 0.25 0.25
+  size.buffer.colortex6 = 0.30 0.30
+  size.buffer.colortex6 = 0.35 0.35
+  size.buffer.colortex6 = 0.40 0.40
+  size.buffer.colortex6 = 0.45 0.45
+  size.buffer.colortex6 = 0.50 0.50
+  size.buffer.colortex6 = 0.55 0.55
+  size.buffer.colortex6 = 0.60 0.60
+  size.buffer.colortex6 = 0.65 0.65
+  size.buffer.colortex6 = 0.70 0.70
+  size.buffer.colortex6 = 0.75 0.75
+  size.buffer.colortex6 = 0.80 0.80
+  size.buffer.colortex6 = 0.85 0.85
+  size.buffer.colortex6 = 0.90 0.90
+  size.buffer.colortex6 = 0.95 0.95
+  size.buffer.colortex7  = 0.25 0.25
+  size.buffer.colortex14 = 0.25 0.25
+  size.buffer.colortex7  = 0.30 0.30
+  size.buffer.colortex14 = 0.30 0.30
+  size.buffer.colortex7  = 0.40 0.40
+  size.buffer.colortex14 = 0.40 0.40
+  size.buffer.colortex7  = 0.50 0.50
+  size.buffer.colortex14 = 0.50 0.50
+  size.buffer.colortex7  = 0.60 0.60
+  size.buffer.colortex14 = 0.60 0.60
+  size.buffer.colortex7  = 0.70 0.70
+  size.buffer.colortex14 = 0.70 0.70
+  size.buffer.colortex7  = 0.75 0.75
+  size.buffer.colortex14 = 0.75 0.75
+  size.buffer.colortex7  = 0.80 0.80
+  size.buffer.colortex14 = 0.80 0.80
+  size.buffer.colortex7  = 0.90 0.90
+  size.buffer.colortex14 = 0.90 0.90
+  size.buffer.colortex2 = 0.25 0.25
+  size.buffer.colortex2 = 0.50 0.50
+  size.buffer.colortex2 = 0.75 0.75
+perBufferBlend: 9
+texture.*: 25
+program.*: 0
+glsl: mc_Entity=6 mc_midTexCoord=6 at_tangent=7 at_midBlock=4 centerDepth=1 depthtex0=5 depthtex1=3 depthtex2=4 shadowcolor0=3 shadowcolor1=3 noisetex=12 composite_legacy=27 renderStage=1 entityId=5 entityColor=6 wetness=11 eyeBrightness=4 atlasSize=2
+advanced: std430=2 imageStore=3 imageLoad=0 compute=18
+materialMaps: block.properties,entity.properties
+======================================================================
+PACK: Pastel-Shaders-Universal-v1.200
+programs: deferred,composite,final,shadow,gbuffers_basic,gbuffers_textured,gbuffers_skybasic,gbuffers_skytextured,gbuffers_clouds,gbuffers_terrain,gbuffers_water,gbuffers_block,gbuffers_beaconbeam,gbuffers_entities,gbuffers_entities_glowing,gbuffers_spidereyes,gbuffers_armor_glint,gbuffers_hand,gbuffers_weather,gbuffers_damagedblock
+geometry/tess: 
+directives: uniform.*=27 image.*=0 buffer.*=0
+settings: 
+  oldLighting=false
+  separateAo=true
+  underwaterOverlay=false
+  vignette=false
+  sun.enabled=!ROUND_SUN_MOON
+  moon.enabled=!ROUND_SUN_MOON
+  alphaTest.gbuffers_terrain=GREATER 0.1
+  alphaTest.gbuffers_water=GREATER 0.001
+  alphaTest.gbuffers_weather=GREATER 0.0001
+perBufferBlend: 0
+texture.*: 2
+program.*: 17
+glsl: mc_Entity=50 mc_midTexCoord=18 at_tangent=24 centerDepth=2 depthtex0=18 depthtex1=14 depthtex2=3 shadowcolor0=6 noisetex=26 gaux1=3 gaux4=1 composite_legacy=6 renderStage=3 entityId=6 blockEntityId=12 heldItemId=6 entityColor=8 blockEntity=12 wetness=9 eyeBrightness=34 screenBrightness=8 atlasSize=8
+advanced: std430=0 imageStore=0 imageLoad=0 compute=0
+materialMaps: block.properties,item.properties,entity.properties
+======================================================================
+PACK: photon_v1.4
+programs: prepare,deferred,composite,final,shadow,shadowcomp,gbuffers_basic,gbuffers_line,gbuffers_textured,gbuffers_skybasic,gbuffers_skytextured,gbuffers_clouds,gbuffers_terrain,gbuffers_water,gbuffers_block,gbuffers_block_translucent,gbuffers_beaconbeam,gbuffers_entities,gbuffers_entities_translucent,gbuffers_spidereyes,gbuffers_armor_glint,gbuffers_hand,gbuffers_hand_water,gbuffers_weather,gbuffers_damagedblock,dh_terrain,dh_water,clrwl_gbuffers,clrwl_shadow,voxy_opaque,voxy_translucent
+geometry/tess: 
+directives: uniform.*=53 image.*=18 buffer.*=0
+features:
+  iris.features.optional = CUSTOM_IMAGES ENTITY_TRANSLUCENT
+settings: 
+  clouds              = off
+  oldLighting         = false
+  separateAo          = true
+  shadowPlayer        = true
+  underwaterOverlay   = false
+  vignette            = false
+  shadowEntities = false
+  shadowBlockEntities = false
+  size.buffer.colortex4 = 192 108
+  size.buffer.colortex6 = 0.5 0.5
+  size.buffer.colortex7 = 0.5 0.5
+  size.buffer.colortex14 = 0.5 0.5
+  size.buffer.colortex8 = 512 512
+  size.buffer.colortex9  = 1.0 1.0
+  size.buffer.colortex10 = 1.0 1.0
+  size.buffer.colortex9  = 0.5 0.5
+  size.buffer.colortex10 = 0.5 0.5
+  size.buffer.colortex9  = 0.333333 0.333333
+  size.buffer.colortex10 = 0.333333 0.333333
+  size.buffer.colortex9  = 0.25 0.25
+  size.buffer.colortex10 = 0.25 0.25
+  moonPhase == 0, 1.0,                  \
+  moonPhase == 1, 0.875,                \
+  moonPhase == 2, 0.75,                 \
+  moonPhase == 3, 0.625,                \
+  moonPhase == 4, 0.5,                  \
+  moonPhase == 5, 0.75,                 \
+  moonPhase == 6, 0.875,                \
+  moonPhase == 7, 1.0,                  \
+perBufferBlend: 13
+texture.*: 7
+program.*: 78
+glsl: mc_Entity=5 mc_midTexCoord=13 at_tangent=5 at_midBlock=2 centerDepth=2 depthtex0=32 depthtex1=24 depthtex2=3 shadowcolor0=22 shadowcolor1=1 noisetex=61 renderStage=12 entityId=7 blockEntityId=3 heldItemId=4 entityColor=7 blockEntity=3 alphaTestRef=3 wetness=25 screenBrightness=2 atlasSize=4
+advanced: std430=0 imageStore=7 imageLoad=0 compute=3
+materialMaps: block.properties,item.properties,entity.properties
+======================================================================
+PACK: RenderPearl v2.8.0-beta.4
+programs: deferred,composite,shadow,gbuffers_basic,gbuffers_line,gbuffers_textured,gbuffers_textured_lit,gbuffers_skybasic,gbuffers_skytextured,gbuffers_clouds,gbuffers_terrain,gbuffers_water,gbuffers_block,gbuffers_block_translucent,gbuffers_beaconbeam,gbuffers_entities,gbuffers_entities_translucent,gbuffers_spidereyes,gbuffers_armor_glint,gbuffers_hand,gbuffers_hand_water,gbuffers_weather,gbuffers_damagedblock,dh_terrain,dh_water,clrwl_gbuffers,clrwl_shadow,voxy_opaque,voxy_translucent
+geometry/tess: 
+directives: uniform.*=17 image.*=2 buffer.*=0
+features:
+  iris.features.required=BLOCK_EMISSION_ATTRIBUTE COMPUTE_SHADERS CUSTOM_IMAGES ENTITY_TRANSLUCENT PER_BUFFER_BLENDING SEPARATE_HARDWARE_SAMPLERS SSBO
+  iris.features.optional=FADE_VARIABLE
+settings: 
+  allowConcurrentCompute=true
+  vignette=true
+  particles.ordering=mixed
+  sun=false
+  moon=false
+  separateAo=true
+  shadowEntities=false
+  shadowPlayer=true
+  shadowBlockEntities=false
+perBufferBlend: 16
+texture.*: 0
+program.*: 0
+glsl: mc_Entity=8 mc_midTexCoord=5 at_tangent=3 at_midBlock=3 mc_chunkFade=2 depthtex0=7 depthtex1=1 depthtex2=3 shadowcolor0=10 composite_legacy=3 entityColor=2 alphaTestRef=10 wetness=3
+advanced: std430=5 imageStore=5 imageLoad=2 compute=30
+materialMaps: block.properties,item.properties
+======================================================================
+PACK: Reverie v1.0
+programs: prepare,deferred,composite,final,shadow,begin,gbuffers_basic,gbuffers_textured,gbuffers_textured_lit,gbuffers_skybasic,gbuffers_skytextured,gbuffers_clouds,gbuffers_terrain,gbuffers_water,gbuffers_block_translucent,gbuffers_beaconbeam,gbuffers_entities,gbuffers_entities_translucent,gbuffers_spidereyes,gbuffers_armor_glint,gbuffers_hand,gbuffers_hand_water,gbuffers_weather,gbuffers_damagedblock,dh_terrain,dh_water
+geometry/tess: 
+directives: uniform.*=17 image.*=15 buffer.*=0
+features:
+  iris.features.optional=REVERSED_CULLING BLOCK_EMISSION_ATTRIBUTE FADE_VARIABLE
+  iris.features.required=SSBO CUSTOM_IMAGES SEPARATE_HARDWARE_SAMPLERS HIGHER_SHADOWCOLOR
+settings: 
+  particles.ordering=mixed
+  separateAo=true
+  clouds=off
+  sun=false
+  moon=false
+  shadowEntities=false
+  shadowBlockEntities=false
+perBufferBlend: 8
+texture.*: 0
+program.*: 87
+glsl: mc_Entity=6 mc_midTexCoord=8 at_tangent=3 at_midBlock=9 mc_chunkFade=2 depthtex0=3 depthtex1=12 shadowcolor0=5 shadowcolor1=4 noisetex=9 composite_legacy=8 renderStage=4 entityId=1 entityColor=5 alphaTestRef=3 wetness=2 eyeBrightness=7 atlasSize=1
+advanced: std430=2 imageStore=23 imageLoad=0 compute=23
+materialMaps: block.properties,entity.properties
+======================================================================
+PACK: Shrimple_v0.12
+programs: prepare,final,shadow,end,gbuffers_basic,gbuffers_line,gbuffers_textured,gbuffers_textured_lit,gbuffers_skybasic,gbuffers_skytextured,gbuffers_clouds,gbuffers_terrain,gbuffers_water,gbuffers_block,gbuffers_block_translucent,gbuffers_beaconbeam,gbuffers_entities,gbuffers_entities_translucent,gbuffers_spidereyes,gbuffers_armor_glint,gbuffers_hand,gbuffers_hand_water,gbuffers_weather,gbuffers_damagedblock,dh_terrain,dh_water
+geometry/tess: .gsh,.tcs,.tes
+directives: uniform.*=13 image.*=31 buffer.*=0
+features:
+  iris.features.required=COMPUTE_SHADERS CUSTOM_IMAGES
+  iris.features.optional=ENTITY_TRANSLUCENT TESSELATION_SHADERS SEPARATE_HARDWARE_SAMPLERS REVERSED_CULLING SSBO
+settings: 
+  sunPathRotation SKY_TYPE \
+  shadowMapResolution shadowDistance \
+  shadowTerrain=true
+  shadowEntities=true
+  shadowBlockEntities=true
+  underwaterOverlay=false
+  vignette=false
+  separateAo=true
+  oldLighting=true
+  oldLighting=false
+  particles.ordering=mixed
+  allowConcurrentCompute=true
+  alphaTest.dh_water=off
+  alphaTest.physics_ocean=off
+  alphaTest.gbuffers_water=off
+  alphaTest.gbuffers_entities=off
+  alphaTest.gbuffers_entities_translucent=off
+  size.buffer.colortex8=0.25 0.25
+  size.buffer.colortex10=0.25 0.25
+  size.buffer.colortex8=0.5 0.5
+  size.buffer.colortex10=0.5 0.5
+  clouds=off
+  size.buffer.colortex4=0.5 0.5
+  size.buffer.colortex11=0.5 0.5
+  size.buffer.colortex4=0.25 0.25
+  size.buffer.colortex11=0.25 0.25
+  alphaTest.gbuffers_hand=off
+  alphaTest.gbuffers_hand_water=off
+  alphaTest.gbuffers_particles=off
+  alphaTest.gbuffers_particles_translucent=off
+  alphaTest.gbuffers_terrain=off
+perBufferBlend: 17
+texture.*: 1
+program.*: 192
+glsl: mc_Entity=6 mc_midTexCoord=9 at_tangent=24 at_midBlock=19 centerDepth=3 depthtex0=51 depthtex1=43 depthtex2=23 shadowcolor0=35 shadowcolor1=1 noisetex=36 renderStage=43 entityId=44 blockEntityId=10 heldItemId=50 itemId=26 entityColor=6 blockEntity=10 alphaTestRef=34 wetness=31 eyeBrightness=50 atlasSize=25 cloudTime=40
+advanced: std430=0 imageStore=19 imageLoad=8 compute=58
+materialMaps: block.properties,item.properties,entity.properties
+======================================================================
+PACK: Sildur's Enhanced Default v1.18 Fancy
+programs: composite,final,shadow,gbuffers_textured,gbuffers_skybasic,gbuffers_skytextured,gbuffers_clouds,dh_terrain,dh_water
+geometry/tess: 
+directives: uniform.*=1 image.*=0 buffer.*=0
+settings: 
+  oldLighting=false
+  sun=true
+  moon=true
+perBufferBlend: 0
+texture.*: 0
+program.*: 1
+glsl: mc_Entity=56 mc_midTexCoord=4 at_tangent=4 centerDepth=2 depthtex0=20 depthtex1=6 depthtex2=2 shadowcolor0=2 noisetex=11 gcolor=9 gnormal=11 composite_legacy=4 entityId=2 blockEntityId=2 entityColor=3 blockEntity=2 eyeBrightness=4 atlasSize=5
+advanced: std430=0 imageStore=0 imageLoad=0 compute=0
+materialMaps: block.properties,entity.properties
+======================================================================
+PACK: Sildur's Vibrant Shaders v1.541 Extreme
+programs: composite,final,shadow,gbuffers_basic,gbuffers_textured,gbuffers_skybasic,gbuffers_skytextured,gbuffers_clouds,gbuffers_terrain,gbuffers_water,gbuffers_block,gbuffers_spidereyes,gbuffers_armor_glint,gbuffers_weather,dh_terrain,dh_water
+geometry/tess: 
+directives: uniform.*=3 image.*=0 buffer.*=0
+settings: 
+  oldLighting=false
+  underwaterOverlay=false
+  alphaTest.gbuffers_basic=GREATER 0.1
+  alphaTest.gbuffers_damagedblock=GREATER 0.1
+  alphaTest.gbuffers_clouds=GREATER 0.1
+perBufferBlend: 0
+texture.*: 0
+program.*: 1
+glsl: mc_Entity=138 mc_midTexCoord=12 at_tangent=24 centerDepth=6 depthtex0=46 depthtex1=48 depthtex2=7 shadowcolor0=2 noisetex=51 gaux1=35 gaux4=26 gcolor=5 gdepth=2 gnormal=4 composite_legacy=39 entityId=6 blockEntityId=3 entityColor=15 blockEntity=3 wetness=5 eyeBrightness=27 screenBrightness=21 atlasSize=5
+advanced: std430=0 imageStore=0 imageLoad=0 compute=0
+materialMaps: block.properties,entity.properties
+======================================================================
+PACK: Sildurs-Fabulous-Shaders-Mod-All-Versions
+programs: 
+geometry/tess: 
+directives: uniform.*=0 image.*=0 buffer.*=0
+perBufferBlend: 0
+texture.*: 0
+program.*: 0
+glsl: 
+advanced: std430=0 imageStore=0 imageLoad=0 compute=0
+materialMaps: 
+======================================================================
+PACK: Solas Shader V3.9
+programs: deferred,composite,final,shadow,shadowcomp,gbuffers_basic,gbuffers_textured,gbuffers_clouds,gbuffers_terrain,gbuffers_water,gbuffers_block,gbuffers_beaconbeam,gbuffers_entities,gbuffers_spidereyes,gbuffers_armor_glint,gbuffers_hand,gbuffers_weather,gbuffers_damagedblock,dh_terrain,dh_water,clrwl_gbuffers,clrwl_shadow,voxy_opaque,voxy_translucent
+geometry/tess: 
+directives: uniform.*=14 image.*=15 buffer.*=0
+features:
+  iris.features.optional=CUSTOM_IMAGES
+settings: 
+  sunflower:half=lower
+  sunflower:half=upper
+  oldLighting=false
+  particles.ordering=mixed
+  separateAo=true
+  underwaterOverlay=false
+  vignette=false
+  clouds=off
+  shadowEntities=false
+  shadowBlockEntities=false
+  shadowPlayer=true
+  alphaTest.gbuffers_terrain=GREATER 0.1
+  alphaTest.gbuffers_clouds=GREATER 0.001
+  alphaTest.gbuffers_hand=GREATER 0.005
+  alphaTest.gbuffers_water=GREATER 0.02
+  alphaTest.gbuffers_weather=GREATER 0.02
+  alphaTest.gbuffers_beaconbeam=GREATER 0.0001
+  alphaTest.gbuffers_damagedblock=GREATER 0.004
+  alphaTest.gbuffers_spidereyes=GREATER 0.0001
+  alphaTest.gbuffers_textured=GREATER 0.02
+perBufferBlend: 0
+texture.*: 1
+program.*: 6
+glsl: mc_Entity=24 mc_midTexCoord=11 at_tangent=21 at_midBlock=2 centerDepth=3 depthtex0=22 depthtex1=19 depthtex2=1 shadowcolor0=5 shadowcomp=3 noisetex=75 gaux1=3 gaux4=2 composite_legacy=6 renderStage=2 entityId=2 blockEntityId=3 heldItemId=98 entityColor=4 blockEntity=3 wetness=77 eyeBrightness=31 atlasSize=9
+advanced: std430=0 imageStore=3 imageLoad=0 compute=3
+materialMaps: block.properties,item.properties,entity.properties
+======================================================================
+PACK: Sundial Lite v1.2.0
+programs: deferred,composite,final,shadow,gbuffers_basic,gbuffers_textured,gbuffers_skybasic,gbuffers_skytextured,gbuffers_clouds,gbuffers_terrain,gbuffers_water,gbuffers_block,gbuffers_beaconbeam,gbuffers_entities,gbuffers_entities_glowing,gbuffers_spidereyes,gbuffers_armor_glint,gbuffers_hand,gbuffers_hand_water,gbuffers_weather,gbuffers_damagedblock,dh_terrain,dh_water,clrwl_gbuffers,clrwl_shadow,voxy_opaque,voxy_translucent
+geometry/tess: 
+directives: uniform.*=17 image.*=0 buffer.*=0
+settings: 
+  clouds = off
+  oldLighting = false
+  underwaterOverlay = false
+  vignette = false
+  sun = false
+  shadowMapResolution shadowDistance SHADOW_DISTORTION_STRENGTH sunPathRotation PCSS_SAMPLES \
+  sunsetClamp * exp(-groundRayleighAbsorption * 0.0000073 - groundMieAbsorption), \
+  sunsetClamp * exp(-groundRayleighAbsorption * 0.0000171 - groundMieAbsorption), \
+  sunsetClamp * exp(-groundRayleighAbsorption * 0.0000298 - groundMieAbsorption) \
+perBufferBlend: 5
+texture.*: 7
+program.*: 13
+glsl: depthtex0=4 depthtex1=4 depthtex2=1 shadowcolor0=3 noisetex=11 composite_legacy=46 alphaTestRef=1 eyeBrightness=1 atlasSize=1
+advanced: std430=0 imageStore=0 imageLoad=0 compute=0
+materialMaps: block.properties
+======================================================================
+PACK: superDuperVanilla
+programs: deferred,composite,final,shadow,gbuffers_basic,gbuffers_line,gbuffers_textured,gbuffers_skybasic,gbuffers_skytextured,gbuffers_clouds,gbuffers_terrain,gbuffers_water,gbuffers_block,gbuffers_beaconbeam,gbuffers_entities,gbuffers_spidereyes,gbuffers_armor_glint,gbuffers_hand,gbuffers_weather,gbuffers_damagedblock,dh_terrain,dh_water
+geometry/tess: 
+directives: uniform.*=23 image.*=0 buffer.*=0
+settings: 
+  VIGNETTE VIGNETTE_STRENGTH \
+  shadowDistance sunPathRotation \
+  SUN_MOON_TYPE SUN_MOON_INTENSITY \
+  shadowMapResolution shadowDistance sunPathRotation AMBIENT_LIGHTING \
+  SUN_MOON_INTENSITY VOLUMETRIC_LIGHTING_STRENGTH GROUND_FOG_STRENGTH SKYBOX_BRIGHTNESS \
+  vignette = false
+  separateAo = true
+  oldLighting = false
+  underwaterOverlay = false
+  particles.ordering = after
+  sun = false
+  moon = false
+  shadowBlockEntities = false
+  shadowEntities = false
+  shadowPlayer = true
+  alphaTest.gbuffers_armor_glint = off
+  alphaTest.gbuffers_basic = off
+  alphaTest.gbuffers_beaconbeam = off
+  alphaTest.gbuffers_block = off
+  alphaTest.gbuffers_clouds = off
+  alphaTest.gbuffers_damagedblock = off
+  alphaTest.gbuffers_entities = off
+  alphaTest.gbuffers_hand = off
+  alphaTest.gbuffers_line = off
+  alphaTest.gbuffers_skybasic = off
+  alphaTest.gbuffers_skytextured = off
+  alphaTest.gbuffers_spidereyes = off
+  alphaTest.gbuffers_terrain = off
+  alphaTest.gbuffers_textured = off
+  alphaTest.gbuffers_water = off
+  alphaTest.gbuffers_weather = off
+  alphaTest.shadow = off
+  alphaTest.gbuffers_lightning = off
+  alphaTest.gbuffers_particles = off
+  alphaTest.shadow_block = off
+  alphaTest.shadow_cutout = off
+  alphaTest.shadow_entities = off
+  alphaTest.shadow_lightning = off
+  alphaTest.shadow_solid = off
+  alphaTest.shadow_water = off
+  alphaTest.dh_generic = off
+  alphaTest.dh_terrain = off
+  alphaTest.dh_water = off
+  alphaTest.physics_ocean = off
+  alphaTest.physics_ocean_shadow = off
+perBufferBlend: 21
+texture.*: 3
+program.*: 0
+glsl: mc_Entity=21 mc_midTexCoord=10 at_tangent=15 at_midBlock=8 centerDepth=2 depthtex0=33 depthtex1=6 shadowcolor0=2 noisetex=29 gcolor=2 composite_legacy=6 renderStage=10 entityId=5 blockEntityId=3 entityColor=6 blockEntity=3 atlasSize=6
+advanced: std430=0 imageStore=0 imageLoad=0 compute=0
+materialMaps: block.properties,entity.properties
+======================================================================
+PACK: §lE-LITE shaders 5.1.3
+programs: prepare,deferred,composite,final,shadow,gbuffers_basic,gbuffers_line,gbuffers_textured,gbuffers_skybasic,gbuffers_skytextured,gbuffers_clouds,gbuffers_terrain,gbuffers_water,gbuffers_block,gbuffers_beaconbeam,gbuffers_entities,gbuffers_entities_glowing,gbuffers_spidereyes,gbuffers_armor_glint,gbuffers_hand,gbuffers_hand_water,gbuffers_weather,gbuffers_damagedblock,dh_terrain,dh_water,voxy_opaque,voxy_translucent
+geometry/tess: 
+directives: uniform.*=26 image.*=0 buffer.*=0
+settings: 
+  vignette = false
+  oldLighting = false
+  underwaterOverlay = false
+  particles.before.deferred = true
+  sun = false
+  sun = true
+  moon = true
+  shadowEntities = true
+  shadowEntities = false
+  clouds = off
+  clouds = fancy
+perBufferBlend: 0
+texture.*: 14
+program.*: 8
+glsl: mc_Entity=26 mc_midTexCoord=3 at_tangent=7 centerDepth=2 depthtex0=12 depthtex1=11 shadowcolor0=15 shadowcolor1=1 noisetex=18 gaux1=17 gaux4=21 composite_legacy=8 renderStage=3 entityId=6 blockEntityId=3 heldItemId=12 entityColor=3 blockEntity=3 wetness=27 eyeBrightness=25
+advanced: std430=0 imageStore=0 imageLoad=0 compute=0
+materialMaps: block.properties,item.properties,entity.properties
+

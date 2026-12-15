@@ -6,6 +6,54 @@
 
 Статус-слова: implemented / partially implemented / parsed only / compiled only / unverified / verified <дата> / DEAD <что опровергнуто>.
 
+## 2026-12-12 — проверка связки с обновлённым Relictium
+
+- `compiled only`: `libs/relictium-1.2.0-dev.jar` заменён сборкой Relictium от 19:20, SHA-256 `30E8C075CB19ED18A975FD18B413A8F0626781DBDB2E14386E9DE73C170571EC`; `clean compileJava reobfJar` прошёл. Игровой `relictium-1.2.0.jar` уже совпадал с этой сборкой (`CA028DF8…`), повторно не копировался.
+- `verified 2026-12-12` (javap обновлённого dev JAR, исходники Oculus): сохранены вызовы `IShaderPipeline`, места перехвата `TessellationBinding` в обоих бэкендах и вызовы `BlockRenderer.renderModel` / `FluidRenderer.render` в rebuild. Oculus уже добавляет атрибуты через миксины и собственный XHFP (stride 44, mid-UV `float`); отсутствие полей в базовом формате Relictium не доказывает их отсутствие при активном паке. `MID_BLOCK` при этом не добавляется oneshot-миксином, в отличие от multidraw. Не переносить layout stride 40 из старого R-10 поверх действующего формата без отдельной проверки.
+- `verified 2026-12-12` (лог 19:55–19:56, предыдущий Oculus `9D066CDF…`): с новым Relictium клиент вошёл в мир с Aurora Fantasy 5.6, без ошибок применения миксинов или компиляции шейдеров. `[MATID]` показал ID воды 10008. `[ATLAS BIND]` не сработал — состояние VAO этим прогоном не подтверждено. `GL_INVALID_OPERATION` (1282) наблюдалась после shadow pass, источник `unverified`; нулевые значения readback сами по себе не доказывают чёрный экран.
+- `verified 2026-12-12` (тот же лог): запуск оборвался на `Ticking Particle` → `Invalid call to Particle.setMiscTex` при обработке `ParticleFirework$Spark`. В Oculus зарегистрирован `MixinFireworkSparkParticle`, возвращающий `getFXLayer() == 1`; причинная связь `unverified` (запрос к `mc-source` завершился ошибкой).
+- `shadowBlockEntities`: текущий `ShadowRenderer` уже проверяет `shouldRenderBlockEntities` перед вызовом рендера. Старый пункт T1 о безусловном вызове не соответствует текущему коду; поведение с реально активной директивой `false` в клиенте `unverified`.
+
+## 2026-12-15 — волна 1 (GUI, константы/юниформы, программы, частицы) и разбор дефектов
+
+**Сборка/деплой:** `clean compileJava reobfJar` — `BUILD SUCCESSFUL` (2m45s), jar
+`oculus-mc1.12.2-0.1.jar` 3 263 719 Б, SHA-256
+`9CEB9F94C1C8BB3AB3FB4CEB9F317624623820F2814F2A8E539AD4E6BB40B824`, бэкап
+`.bak-20261215-2141`. Первая сборка упала на 3 ошибках `@Shadow` в `MixinLevelRenderer`
+(M-11): исправлено (`enableLightmap`/`disableLightmap` → `abstract`, класс `abstract`,
+приватный `setupFog` — пустое тело как в рабочем `LevelRendererMixin` форка). Проверено
+`javap`: `FeatureFlags.REVERSED_CULLING/FADE_VARIABLE`, `ParticleRenderingSettings`
+(UNSET/BEFORE/MIXED/AFTER), `ProgramSet.getGbuffersBlockTrans/getBegin/getBeginCompute`,
+строка `const float mc_chunkFade = -1.0;` в `CompatibilityTransformer`, `cloudTime` в
+`IrisExclusiveUniforms`.
+
+**Коммиты:** `197dc2f4f` (M-09/M-07/M-08), `9d7ac08f2` (M-10/M-12), `143578e5a` (M-01),
+`6a3dea350` (M-11), `491b54c27` (M-11 фикс `@Shadow`), `163c047db` (UI-01/UI-02),
+`9278ebc5f` (DEF-15). В клиенте после деплоя — `unverified`.
+
+**verified 2026-12-15 (код MC 1.12.2 + порт, `docs/analysis-2026-12-15-reported-shader-defects.md`):**
+`EntityRenderer.renderWorldPass` ставит `depthMask(false)` перед слоем `TRANSLUCENT`
+(`EntityRenderer.java:1456-1460`), порт это не отменяет (`[DEPTHSTATE] writemask=false`).
+Поэтому `depthtex0` не содержит поверхности воды/лавы/стекла, `depthtex0 == depthtex1` —
+общий корень жалоб «вода без depth при взгляде сбоку» у всех паков.
+**DEAD:** прежнее утверждение evidence-log 2026-11-15 «vanilla 1.12.2 translucency writes
+depth» (опровергнуто чтением `EntityRenderer` и логом порта).
+
+**verified 2026-12-15 (код порта/паков):** порт биндит `mc_Entity/mc_midTexCoord/at_tangent`
+на 8/7/6 (chunk) и 11–14 (vanilla), а Sundial объявляет `layout(location=10/11/12)` для
+`MC_VERSION < 11500`; `Shadow.vert:122-129` при `mc_midTexCoord=(0,0)` получает
+`shadowOffset.x≈-1` и уводит геометрию с карты. `customTexture.*` в `ShaderProperties`
+не парсится, raw `.bin` (`TEXTURE_1D/2D/3D`) не читается; `BlockContextHolder.set` даёт
+`-1` для немаппированных блоков (`getOrDefault(state, -1)`), fallback `Block.getIdFromBlock`
+отсутствует. Порт отклоняет Noble, Shrimple, RenderPearl, Reverie из-за отсутствующих
+required-флагов (`SSBO`, `CUSTOM_IMAGES`, `HIGHER_SHADOWCOLOR`, `BLOCK_EMISSION_ATTRIBUTE`).
+
+**Подозрение (unverified):** не-чанковые вершины (рука, сущности, частицы) не подают
+`mc_midTexCoord/mc_Entity/at_tangent` (нулевые атрибуты) — кандидат на Pastel item-атлас и
+Sundial `Textured.vert`. `FullScreenQuadRenderer` не сбрасывает `GL_TEXTURE_MATRIX[0]`, а
+composite-VSH Solas/Pastel/Sundial читают `gl_TextureMatrix[0]` — кандидат на «bloom под
+углом». Разбор в `docs/analysis-2026-12-15-reported-shader-defects.md`.
+
 ## 2026-11-16 (2) — `iris_ModelViewMatrix` в теневом проходе: причина «теней за камерой»
 
 **verified 2026-11-16 (OptiFine 1.12.2 G5, байткод `net.optifine.shaders.Shaders.setCameraShadow`):**

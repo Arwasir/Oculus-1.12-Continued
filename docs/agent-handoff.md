@@ -1,5 +1,71 @@
 ﻿# Agent handoff
 
+### 2026-12-15 — волна 1 собрана и развёрнута
+
+**Сделано (коммиты):** `197dc2f4f` M-09/M-07/M-08 (граница `compositeCompute`, парсинг
+`gbuffers_block_translucent`, парсинг `begin`), `9d7ac08f2` M-10/M-12 (`mc_chunkFade`,
+`cloudTime`), `143578e5a` M-01 (`FeatureFlags`: регистр, alias, `REVERSED_CULLING`,
+`FADE_VARIABLE`), `6a3dea350` + `491b54c27` M-11 (`particles.ordering` + фазы, фикс `@Shadow`),
+`163c047db` UI-01/UI-02 (порядок опций/профилей, прозрачное меню шейдеров), `9278ebc5f`
+DEF-15 (`docs/analysis-2026-12-15-reported-shader-defects.md`).
+
+**Развёрнуто:** `oculus-mc1.12.2-0.1.jar`, 3 263 719 Б, SHA-256
+`9CEB9F94C1C8BB3AB3FB4CEB9F317624623820F2814F2A8E539AD4E6BB40B824`, бэкап
+`.bak-20261215-2141`. Игровой Relictium — сборка от 2026-12-12 (`CA028DF8…`), не менялся.
+Статус всего среза — `compiled only`, в клиенте `unverified`.
+
+**Проверить следующим запуском (затем `log-probe`):**
+1. Меню шейдеров: полупрозрачный фон без земли; значения опций и профили идут в порядке пака
+   (BSL/Solas: low→medium→high→ultra), нет визуальных регрессий экранов.
+2. BSL v10.1.8 / RenderPearl / Reverie: шейдеры с `mc_chunkFade` компилируются (раньше
+   программа падала), TSL-нет; `[OPTION-GATE]`/`[SHADOWCULL]` без изменений.
+3. Миксины M-11 применяются без ошибок (`ArrayDeque.isEmpty/iterator` в `renderParticles`,
+   `GlStateManager.disableFog()` в `renderWorldPass`, `ParticleDigging.sourceState`).
+   Частицы при `particles.ordering=mixed` (BSL/Comp) не дублируются и не пропадают; свет/туман
+   после позднего прохода восстановлены. Если миксин не применился — смотреть
+   `MixinLevelRenderer`, `MixinParticleManager`.
+4. Shrimple после будущих M-02/M-03 всё ещё отклонён по `CUSTOM_IMAGES`/`SSBO` — это ожидаемо.
+5. `FeatureFlags`: обязательные флаги Noble/RenderPearl/Reverie/Shrimple по-прежнему
+   отклоняются (не заявлять неподтверждённое); optional `REVERSED_CULLING`/`FADE_VARIABLE`
+   теперь дают `IRIS_FEATURE_*`.
+
+**Дальше:** волна 2 из `docs/kanban.md` (M-02 `image.*` + `CUSTOM_IMAGES`, M-03 SSBO,
+M-04 `HIGHER_SHADOWCOLOR`, M-05 `at_midBlock.w` + `BLOCK_EMISSION_ATTRIBUTE`, M-06 tessellation),
+затем M-13 (`shadowcomp.csh`), A-01/A-02 и дефекты по приоритету DEF-15 (S-01: `depthMask(false)`
+на TRANSLUCENT — вода со стороны у всех паков).
+
+### 2026-12-14 — справочник взаимодействий паков с Iris
+
+Создан `docs/shader-pack-interactions.md`: таблицы «контракт Iris → состояние порта», «пак →
+фичи/директивы/программы», «пак → атрибуты/директивы рендера», «пак → статус в клиенте».
+Данные — повторный скан `Shaders_examples` (`docs/tmp_feature_scan.ps1`/`.txt`) + `docs/tmp_shader_audit.txt`,
+ссылки на современный Iris/Oculus и `docs/kanban.md`. Ссылка в `AGENTS.md` **не добавлена**:
+`edit` по `AGENTS.md` отклонён правами инструмента; добавить вручную строку в таблицу
+«Ссылки на источники»: `| Взаимодействия шейдеров с Iris (таблица всех тестируемых паков) | docs/shader-pack-interactions.md |`.
+
+Ключевые пробелы, подтверждённые кодом на 2026-12-14 (подробности — в справочнике): порт
+отклоняет 4 пака из-за отсутствующих `FeatureFlags` (Noble, RenderPearl, Reverie, Shrimple);
+нет парсеров `image.*` (10 паков) и `bufferObject.*`/SSBO (4 пака); нет `gbuffers_block_translucent`
+(6 паков), `begin` (Mellow, Reverie), `particles.ordering` (9 паков), `mc_chunkFade`
+(BSL v10, RenderPearl, Reverie), `cloudTime` (Shrimple), `HIGHER_SHADOWCOLOR` (Reverie),
+`at_midBlock.w` (RenderPearl), tessellation `.tcs/.tes` (Shrimple). Плюс баг `ProgramSet:112`
+(цикл по `deferred.length` для массива `composite.length`). Custom uniforms (`uniform.*`)
+в порте уже разобраны (`ShaderProperties:171-181`, `CustomUniforms`), старая запись B1 матрицы устарела.
+
+### 2026-12-12 — фейерверк, затем диагностика рендера и FPS
+
+`implemented`: удалён `MixinFireworkSparkParticle` и его запись в `mixins.oculus.fantastic.json`. Искрам больше не навязывается слой 1. Приёмка (`unverified`): Aurora Fantasy 5.6, фейерверк с эффектом Trail, проверить и основную искру, и хвост; отсутствие `Ticking Particle` / `Invalid call to Particle.setMiscTex` после повторных запусков. Если вылет повторится, подмена слоя не была достаточной причиной. `mc-source` вернул ошибку.
+
+Не смешивать срезы до проверки в клиенте. Следом локализовать `GL_INVALID_OPERATION` в теневом проходе Aurora и отдельно проверить расхождение `MID_BLOCK` в oneshot. Первый кандидат на оптимизацию без снижения качества — синхронные debug-readback в `DeferredWorldRenderingPipeline` и `ShadowRenderer` (T2); изолировать их от обычного режима, сохранив возможность включить диагностику. Замерять время кадра и просадки в одинаковой сцене и настройках: Relictium, Oculus без пака, Oculus с тем же паком. Не обещать равенство FPS режиму без шейдеров.
+
+`compiled only`: чистая сборка после остановки Gradle-демонов прошла, reobf JAR установлен (`3756247877FDF66A83D10341C9FA0A64D358E0767A59979DA67BEE7E341703EE`, бэкап `.bak-20261212-202220`). Помимо отсутствия вылета, проверить текстуру, прозрачность и маршрут рендера искры: перехват `renderParticles` не удалён, но текущий `PARTICLES → DEFAULT` сам по себе не подтверждает паритет с Iris.
+
+### 2026-12-12 — перепроверка совместимости с Relictium
+
+Обновлён compile-time JAR Relictium. `clean compileJava reobfJar` прошёл; новый Oculus развёрнут в Forge 1.12.2 (`A2086538186F10F1D5B9FFFBD43A7FE4AD416F7BA7D976AAD0E7BEFF3AD14239`, предыдущий `.bak-20261212-2005`). Runtime Relictium уже актуален (`CA028DF8…`). Связка с новым Oculus — `compiled only`, в клиенте `unverified`. Исходники модов не менялись.
+
+Следующий прогон: Aurora Fantasy 5.6 на той же сцене без фейерверка (террейн, вода, тени, `[GLCHK]`), затем отдельно фейерверк в тестовом мире, чтобы не смешивать падение частицы с диагностикой шейдеров. После прогона — `log-probe`. Для соответствия R-10 отдельно проверить включённые атрибуты в реальном VAO, включая oneshot `MID_BLOCK`, и анимацию листвы/травы в BSL/Complementary. Не считать старое отсутствие атрибутов в базовом VBO доказательством дефекта активного XHFP. Остальные находки — `docs/evidence-log.md`, 2026-12-12.
+
 ### 2026-11-16 (3) — S-1 развёрнут: матрица прохода публикуется проходом (архитектура Iris)
 
 **Сделано:** `PassMatrices` + публикация model-view в `RenderGlobalLevelRenderer.renderChunkLayer`

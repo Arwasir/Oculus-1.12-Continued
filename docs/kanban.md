@@ -32,6 +32,67 @@ packs render; it says nothing about the other 12 directories.
 
 ---
 
+## Modern parity & GUI — active, 2026-12-15
+
+Цель: поведение как в modern Iris/Oculus для 19 каталогов `Shaders_examples`.
+Справочник: `docs/shader-pack-interactions.md`. План: `docs/plan-2026-12-15-modern-parity-and-gui.md`.
+
+**Правило коммитов:** каждый воркер коммитит только свои файлы, сообщение начинается с ID
+карточки, например `M-09: fix compositeCompute loop bound` / `UI-01: preserve declared option value order`.
+Перед коммитом `git status --short`; чужие изменения не добавлять.
+
+### Волна 1 — запущена 2026-12-15 (воркеры)
+
+| ID | Size | Паки | Задача | Состояние | Воркер / файлы | Приёмка |
+| --- | --- | --- | --- | --- | --- | --- |
+| UI-01 | S | все | Порядок значений опций как объявил пак (не `low-ultra-high-medium`) | `implemented` (commit `163c047db`; сборка/клиент `unverified`) | oculus-porter-gui; `ProfileSet`, `OptionSet`, `OptionAnnotatedSource`, `StringOption`, `MergedStringOption`, `ShaderPackOptions`, `OptionMenuContainer`, `StringElementWidget` | порядок `[LOW MEDIUM HIGH ULTRA]` сохранён |
+| UI-02 | M | все | Меню шейдеров: прозрачный фон как Sodium/modern, без земли | `implemented` (commit `163c047db`; сборка/клиент `unverified`) | oculus-porter-gui; `ShaderPackScreen`, `IrisObjectSelectionList`, `OculusConfigGui`, `FeatureMissingErrorScreen` | нет `drawDefaultBackground()` с землёй; панели полупрозрачные |
+| M-10 | S | BSL v10, RenderPearl, Reverie | Вставить `const float mc_chunkFade = -1.0;` в vertex-программы | `implemented` (commit `9d7ac08f2`; сборка/клиент `unverified`) | oculus-porter-uniforms; `CompatibilityTransformer.java` | шейдеры с `mc_chunkFade` компилируются |
+| M-12 | S | Shrimple | Uniform `cloudTime` (`PER_TICK`) | `implemented` (commit `9d7ac08f2`; сборка/клиент `unverified`) | oculus-porter-uniforms; `IrisExclusiveUniforms.java` | uniform зарегистрирован и меняется |
+| M-07 | M | Bliss, Noble, photon, RenderPearl, Reverie, Shrimple | Парсинг `gbuffers_block_translucent` (`ProgramId.BlockTrans`, getter, fallback→Block) | `implemented` (commit `197dc2f4f`; parsed only; проводка pending) | oculus-porter-programs; `ProgramSet`, `loading/**` | программа читается; маршрут в `DeferredWorldRenderingPipeline` |
+| M-08 | M | Mellow, Reverie | Парсинг `begin` (ProgramSet array + compute + getters) | `implemented` (commit `197dc2f4f`; parsed only; рендер pending) | oculus-porter-programs; `ProgramSet`, `ProgramGroup`, `ProgramArrayId` | `begin` вызывается до prepare |
+| M-09 | S | любой | `ProgramSet` compositeCompute: граница цикла `deferred.length` → `composite.length` | `implemented` (commit `197dc2f4f`; сборка pending) | oculus-porter-programs; `ProgramSet.java` | нет AIOOBE на паках с deferred > composite |
+| M-01 | S | Noble, RenderPearl, Reverie, Shrimple | `FeatureFlags`: регистр/`TESSELATION_SHADERS`, `REVERSED_CULLING`, `FADE_VARIABLE` | `implemented` (main; сборка pending); остальные флаги — вместе с M-02…M-06 | main; `features/FeatureFlags.java` | optional-фичи получают define; неизвестный required не проходит |
+| M-11 | M | BSL ×2, Comp ×2, Mellow, Noble, RenderPearl, Reverie, Shrimple, Solas, superDuperVanilla | Парсинг `particles.ordering` + фазы MIXED/AFTER/BEFORE | `implemented` (commit `6a3dea350`; сборка/клиент `unverified`) | oculus-porter-particles; `ParticleRenderingSettings`, `ShaderProperties`, `PackDirectives`, `fantastic/**`, `mixin/**` | директива читается; фазы вызываются; миксины применяются в клиенте |
+| DEF-15 | — | все | Разбор симптомов 2026-12-15 → `docs/analysis-2026-12-15-reported-shader-defects.md` | в работе | oculus-porter-research | таблица симптом→подсистема→проверка |
+
+### Волна 1 — инструкция воркерам (отправлена 2026-12-15)
+
+- `oculus-porter-gui` — UI-01, UI-02.
+- `oculus-porter-uniforms` — M-10, M-12.
+- `oculus-porter-programs` — M-07, M-08, M-09.
+- `oculus-porter-particles` — M-11.
+- `oculus-porter-research` — DEF-15.
+
+### Волна 2 — очередь
+
+| ID | Size | Паки | Задача | Зависит от | Приёмка |
+| --- | --- | --- | --- | --- | --- |
+| M-01 | S | Noble, RenderPearl, Reverie, Shrimple | `FeatureFlags`: нормализация регистра, alias `TESSELATION_SHADERS`; добавить `REVERSED_CULLING`; `FADE_VARIABLE` после M-10 | M-10 | optional-фичи дают `IRIS_FEATURE_*`; required неизвестные не считаются supported |
+| M-02 | M | Bliss, BSL v10, Comp ×2, Mellow, photon, RenderPearl, Reverie, Shrimple, Solas | `image.*` парсер + `GlImage`/`ImageClearPass`/привязка + флаг `CUSTOM_IMAGES` | — | B-04/B-10; `glGetError()==0` на Unbound ULTRA |
+| M-03 | L | Noble, RenderPearl, Reverie, Shrimple | `bufferObject.*` + SSBO + флаг `SSBO` | — | B-07 |
+| M-04 | S | Reverie | `HIGHER_SHADOWCOLOR`: 8 shadowcolor + флаг | — | `MAX_SHADOW_COLOR_BUFFERS` по флагу |
+| M-05 | M | RenderPearl (+ Bliss, Mellow, Reverie optional) | `at_midBlock.w` = emission + флаг `BLOCK_EMISSION_ATTRIBUTE` | — | B-11 |
+| M-06 | L | Shrimple | `.tcs/.tes` + флаг `TESSELATION_SHADERS` | — | шейдеры собираются, флаг честный |
+| M-13 | S | Comp (VERYHIGH+), photon, Bliss | Dispatch `shadowcomp.csh` | — | B-03 |
+| M-14 | S | Complementary | Custom uniforms: `Unknown variable: BIOME_*` | — | R-04 |
+| M-15 | M | Mellow, Sundial, photon | Сырые текстуры `.bin` | — | B-05 |
+| M-16 | S | Sundial | Индексы атрибутов (A-01) | — | A-01 |
+| M-17 | S | все с `mc_Entity` | fallback `Block.getIdFromBlock` (A-02) | — | A-02 |
+| M-18 | M | Comp, Shrimple, Solas, Sildur's | Entity render context ids | — | B-05 (старая) |
+
+### Прочее — 2026-12-12/15
+
+| ID | Size | Паки | Задача | Состояние | Приёмка |
+| --- | --- | --- | --- | --- | --- |
+| FX-01 | S | все (фейерверк) | Удалён `MixinFireworkSparkParticle` (принудительно `getFXLayer()==1`, подозревался в `Invalid call to Particle.setMiscTex`); ванильный слой искры сохранён, перехват `renderParticles` оставлен | `implemented`, развёрнут 2026-12-15, в клиенте `unverified` | фейерверк с хвостом не вызывает `setMiscTex` |
+
+### Волна 3 — проводка и баги из разбора DEF-15
+
+Карточки появятся из `docs/analysis-2026-12-15-reported-shader-defects.md` (Sundial, Sildur's, Complementary, Aurora, Pastel, Solas, photon, E-LITE, Mellow, глубина воды со стороны).
+
+---
+
 ## Visual defects — active, 2026-11-12
 
 | ID | What | State | Next |
