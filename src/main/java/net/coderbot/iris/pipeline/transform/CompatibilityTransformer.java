@@ -93,6 +93,15 @@ public class CompatibilityTransformer {
 
     public static void transformEach(ASTParser t, TranslationUnit tree, Root root, Parameters parameters) {
         if (parameters.type == PatchShaderType.VERTEX) {
+            // 1.12.2 port: modern Iris' VanillaTransformer (line 30) injects this
+            // constant into every vanilla vertex program. 1.12.2 has no chunk fade
+            // data, so use the same "-1.0" sentinel modern Iris uses in shadow and
+            // vanilla paths (packs interpret -1 as "not fading", e.g. BSL
+            // gbuffers_terrain.glsl:588, RenderPearl prog/lit.vsh:137, Reverie
+            // generic/lighting/gbuffers.vsh:59). Composite programs are excluded.
+            if (parameters.patch == Patch.ATTRIBUTES || parameters.patch == Patch.SODIUM_TERRAIN) {
+                tree.parseAndInjectNode(t, ASTInjectionPoint.BEFORE_DECLARATIONS, "const float mc_chunkFade = -1.0;");
+            }
             if (root.replaceExpressionMatches(t, sildursWaterFract, "fract(worldpos.y + 0.01)")) {
                 Iris.logger.warn("Patched fract(worldpos.y + 0.001) to fract(worldpos.y + 0.01) to fix " +
                         "waving water disconnecting from other water blocks; See https://github.com/IrisShaders/Iris/issues/509");

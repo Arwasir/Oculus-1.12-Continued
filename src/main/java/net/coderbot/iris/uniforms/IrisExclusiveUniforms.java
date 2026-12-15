@@ -35,6 +35,7 @@ public class IrisExclusiveUniforms {
         uniforms.uniform1b(UniformUpdateFrequency.PER_FRAME, "firstPersonCamera", IrisExclusiveUniforms::isFirstPersonCamera);
         uniforms.uniform1b(UniformUpdateFrequency.PER_TICK, "isSpectator", IrisExclusiveUniforms::isSpectator);
         uniforms.uniform3d(UniformUpdateFrequency.PER_FRAME, "eyePosition", IrisExclusiveUniforms::getEyePosition);
+        uniforms.uniform1f(UniformUpdateFrequency.PER_TICK, "cloudTime", IrisExclusiveUniforms::getCloudTime);
         uniforms.uniform3d(UniformUpdateFrequency.PER_FRAME, "relativeEyePosition", () -> CameraUniforms.getUnshiftedCameraPosition().sub(getEyePosition()));
         uniforms.uniform3d(UniformUpdateFrequency.PER_FRAME, "playerLookVector", () -> {
             Entity viewEntity = Minecraft.getMinecraft().getRenderViewEntity();
@@ -65,6 +66,23 @@ public class IrisExclusiveUniforms {
         // Note: Ensure this is in the range of 0 to 1 - some custom servers send out of range values.
         if (Minecraft.getMinecraft().world == null) return 0.0F;
         return Minecraft.getMinecraft().world.isThundering() ? 1.0F : 0.0F;
+    }
+
+    private static float getCloudTime() {
+        WorldClient world = Minecraft.getMinecraft().world;
+        if (world == null) {
+            return 0.0F;
+        }
+        // Matches modern Iris (mixin/MixinLevelRenderer.java:131):
+        //   ((gameTime % (cloudTextureWidth * 400)) + tickDelta) * 0.03
+        // Vanilla 1.12.2's clouds.png is 256x256, so the wrap period is the same
+        // 256 * 400 = 102400 ticks (cloudTime wraps at 3072.0). World#getTotalWorldTime
+        // is the 1.12.2 equivalent of modern level.getGameTime() (the same value
+        // ProgramUniforms uses for PER_TICK scheduling) and the 0.03 multiplier is
+        // the same one vanilla RenderGlobal.renderClouds uses for cloud drift.
+        long gameTime = world.getTotalWorldTime();
+        float tickDelta = CapturedRenderingState.INSTANCE.getTickDelta();
+        return (gameTime % (256L * 400L) + tickDelta) * 0.03F;
     }
 
     private static float getCurrentHealth() {
