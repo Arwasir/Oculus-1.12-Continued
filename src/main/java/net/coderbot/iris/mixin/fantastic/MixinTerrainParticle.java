@@ -1,12 +1,26 @@
 package net.coderbot.iris.mixin.fantastic;
 
-import net.coderbot.iris.fantastic.IrisParticleRenderTypes;
-import net.minecraft.client.particle.ParticleRenderType;
+import net.coderbot.iris.fantastic.ParticlePhaseProvider;
+import net.minecraft.block.state.IBlockState;
+import net.minecraft.client.particle.ParticleDigging;
+import net.minecraft.util.BlockRenderLayer;
+import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
-import org.spongepowered.asm.mixin.injection.At;
-import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
+import org.spongepowered.asm.mixin.Shadow;
 
-@Mixin(targets = "net.minecraft.client.particle.ParticleDigging", remap = false)
-public class MixinTerrainParticle {
+/**
+ * Classifies block digging/terrain particles for the MIXED particle ordering phase: particles
+ * from blocks rendered in the translucent layer are translucent; solid/cutout blocks are opaque.
+ * Mirrors modern Iris' MixinTerrainParticle, adapted to the 1.12.2 block render layer model.
+ */
+@Mixin(ParticleDigging.class)
+public class MixinTerrainParticle implements ParticlePhaseProvider {
+    @Shadow
+    @Final
+    private IBlockState sourceState;
+
+    @Override
+    public boolean isOpaqueParticle() {
+        return this.sourceState.getBlock().getRenderLayer() != BlockRenderLayer.TRANSLUCENT;
+    }
 }

@@ -7,6 +7,7 @@ import net.coderbot.iris.gbuffer_overrides.matching.SpecialCondition;
 import net.coderbot.iris.gbuffer_overrides.state.RenderTargetStateListener;
 import net.minecraft.client.renderer.LevelRenderer;
 import net.coderbot.iris.shaderpack.CloudSetting;
+import net.coderbot.iris.shaderpack.ParticleRenderingSettings;
 import net.coderbot.iris.uniforms.FrameUpdateNotifier;
 import net.minecraft.client.renderer.ActiveRenderInfo;
 import net.minecraft.client.Minecraft;
@@ -185,8 +186,9 @@ public class FixedFunctionWorldRenderingPipeline implements WorldRenderingPipeli
     }
 
     @Override
-    public boolean shouldRenderParticlesBeforeDeferred() {
-        return false;
+    public ParticleRenderingSettings getParticleRenderingSettings() {
+        // Matches modern Iris VanillaRenderingPipeline: no shader pack -> MIXED.
+        return ParticleRenderingSettings.MIXED;
     }
 
     @Override

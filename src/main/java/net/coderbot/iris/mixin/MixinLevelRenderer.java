@@ -3,12 +3,15 @@ package net.coderbot.iris.mixin;
 import net.coderbot.iris.Iris;
 import net.coderbot.iris.compat.sodium.wrapper.math.Matrix4f;
 import net.coderbot.iris.debug.GlErrorProbe;
+import net.coderbot.iris.fantastic.ParticleRenderingPhase;
+import net.coderbot.iris.fantastic.PhasedParticleManager;
 import net.coderbot.iris.gl.program.Program;
 import net.coderbot.iris.gbuffer_overrides.matching.InputAvailability;
 import net.coderbot.iris.pipeline.PendingScreenOverlays;
 import net.coderbot.iris.pipeline.ShadowRenderer;
 import net.coderbot.iris.pipeline.WorldRenderingPipeline;
 import net.coderbot.iris.pipeline.WorldRenderingPhase;
+import net.coderbot.iris.shaderpack.ParticleRenderingSettings;
 import net.coderbot.iris.shadows.RenderGlobalLevelRenderer;
 import net.coderbot.iris.uniforms.CapturedRenderingState;
 import net.coderbot.iris.uniforms.SystemTimeUniforms;
@@ -18,6 +21,7 @@ import net.minecraft.client.renderer.EntityRenderer;
 import net.minecraft.client.renderer.GlStateManager;
 import net.minecraft.client.renderer.ItemRenderer;
 import net.minecraft.client.renderer.RenderGlobal;
+import net.minecraft.client.renderer.RenderHelper;
 import net.minecraft.client.renderer.entity.RenderManager;
 import net.minecraft.client.renderer.tileentity.TileEntityRendererDispatcher;
 import net.minecraft.entity.Entity;
@@ -50,8 +54,23 @@ public class MixinLevelRenderer {
     @Shadow
     public ItemRenderer itemRenderer;
 
+    @Shadow
+    public void enableLightmap();
+
+    @Shadow
+    public void disableLightmap();
+
+    @Shadow
+    private void setupFog(int startCoords, float partialTicks);
+
     @Unique
     private boolean iris$wasShadowsActive;
+
+    @Unique
+    private boolean iris$pendingLateParticles;
+
+    @Unique
+    private boolean iris$pendingLateLitParticles;
 
     /**
      * Persistent shadow-pass adapter and probe timer (client render thread only). The adapter is
@@ -386,26 +405,148 @@ public class MixinLevelRenderer {
                 pipeline.setPhase(WorldRenderingPhase.NONE));
     }
 
-    @Inject(method = "renderWorldPass",
-            at = @At(value = "INVOKE",
-                    target = "Lnet/minecraft/client/particle/ParticleManager;renderParticles(Lnet/minecraft/entity/Entity;F)V"),
-            require = 0)
-    private void iris$beginParticles(int pass, float partialTicks, long finishTimeNano, CallbackInfo ci) {
-        // TEMPORARY probe: after the three opaque terrain layers and renderEntities, before particles.
-        GlErrorProbe.check("post-entities");
-        Iris.getPipelineManager().getPipeline().ifPresent(pipeline ->
-                pipeline.setPhase(WorldRenderingPhase.PARTICLES));
+    @Unique
+    private static ParticleRenderingSettings iris$getParticleRenderingSettings() {
+        return Iris.getPipelineManager().getPipeline()
+                .map(WorldRenderingPipeline::getParticleRenderingSettings)
+                .orElse(ParticleRenderingSettings.MIXED);
     }
 
-    @Inject(method = "renderWorldPass",
+    @Inject(method = "renderWorldPass", at = @At("HEAD"), require = 1)
+    private void iris$resetParticleOrderingState(int pass, float partialTicks, long finishTimeNano, CallbackInfo ci) {
+        this.iris$pendingLateParticles = false;
+        this.iris$pendingLateLitParticles = false;
+    }
+
+    /**
+     * 1.12.2 vanilla renders particles once, after opaque terrain/entities and BEFORE weather, the
+     * world border and translucent terrain ({@code EntityRenderer.renderWorldPass}:1436-1440 vs
+     * :1460). The deferred programs run in {@code beginTranslucents()} at the HEAD of the
+     * translucent terrain layer, so the vanilla particle site is already "before deferred".
+     *
+     * <p>Phases: BEFORE keeps all particles at the vanilla site; AFTER defers them to
+     * {@link #iris$renderParticlesAfterTranslucents}; MIXED renders only opaque particles here and
+     * defers the translucent ones. Lit particles (layer 3, {@code renderLitParticles}) follow the
+     * same BEFORE/MIXED-early, AFTER-late placement.</p>
+     */
+    @Redirect(method = "renderWorldPass",
             at = @At(value = "INVOKE",
-                    target = "Lnet/minecraft/client/particle/ParticleManager;renderParticles(Lnet/minecraft/entity/Entity;F)V",
-                    shift = At.Shift.AFTER), require = 0)
-    private void iris$endParticles(int pass, float partialTicks, long finishTimeNano, CallbackInfo ci) {
+                    target = "Lnet/minecraft/client/particle/ParticleManager;renderParticles(Lnet/minecraft/entity/Entity;F)V"),
+            require = 1)
+    private void iris$renderParticlesEarly(ParticleManager particleManager, Entity entityIn, float partialTicks) {
+        // TEMPORARY probe: after the three opaque terrain layers and renderEntities, before particles.
+        GlErrorProbe.check("post-entities");
+
+        ParticleRenderingSettings settings = iris$getParticleRenderingSettings();
+
+        if (settings == ParticleRenderingSettings.AFTER) {
+            this.iris$pendingLateParticles = true;
+            return;
+        }
+
+        PhasedParticleManager phased = particleManager instanceof PhasedParticleManager
+                ? (PhasedParticleManager) particleManager : null;
+
+        if (settings == ParticleRenderingSettings.MIXED) {
+            if (phased != null) {
+                phased.setParticleRenderingPhase(ParticleRenderingPhase.OPAQUE);
+                this.iris$pendingLateParticles = true;
+            }
+            // If the phase mixin is unavailable, render everything once here instead of twice.
+        } else if (phased != null) {
+            phased.setParticleRenderingPhase(ParticleRenderingPhase.EVERYTHING);
+        }
+
+        try {
+            particleManager.renderParticles(entityIn, partialTicks);
+        } finally {
+            if (phased != null) {
+                phased.setParticleRenderingPhase(ParticleRenderingPhase.EVERYTHING);
+            }
+        }
+
         // TEMPORARY probe: after sky + terrain layers + entities + particles.
         GlErrorProbe.check("post-particles");
-        Iris.getPipelineManager().getPipeline().ifPresent(pipeline ->
-                pipeline.setPhase(WorldRenderingPhase.NONE));
+    }
+
+    @Redirect(method = "renderWorldPass",
+            at = @At(value = "INVOKE",
+                    target = "Lnet/minecraft/client/particle/ParticleManager;renderLitParticles(Lnet/minecraft/entity/Entity;F)V"),
+            require = 1)
+    private void iris$renderLitParticlesEarly(ParticleManager particleManager, Entity entityIn, float partialTicks) {
+        if (iris$getParticleRenderingSettings() == ParticleRenderingSettings.AFTER) {
+            this.iris$pendingLateLitParticles = true;
+            return;
+        }
+
+        // BEFORE and MIXED keep lit particles at the vanilla pre-translucent site.
+        particleManager.renderLitParticles(entityIn, partialTicks);
+    }
+
+    /**
+     * Relocated particle pass for AFTER/MIXED. Runs right after vanilla resets its state following
+     * translucent terrain and the pass-1 entity render (after {@code GlStateManager.disableFog()},
+     * renderWorldPass:1476), before above-cloud clouds and forge render-last. Re-establishes the
+     * lightmap and fog state of the vanilla particle site (:1434-1441).
+     */
+    @Inject(method = "renderWorldPass",
+            at = @At(value = "INVOKE",
+                    target = "Lnet/minecraft/client/renderer/GlStateManager;disableFog()V",
+                    shift = At.Shift.AFTER),
+            require = 1)
+    private void iris$renderParticlesAfterTranslucents(int pass, float partialTicks, long finishTimeNano, CallbackInfo ci) {
+        boolean renderLit = this.iris$pendingLateLitParticles;
+        boolean renderParticles = this.iris$pendingLateParticles;
+        this.iris$pendingLateLitParticles = false;
+        this.iris$pendingLateParticles = false;
+
+        if (!renderLit && !renderParticles) {
+            return;
+        }
+
+        Minecraft mc = Minecraft.getMinecraft();
+        Entity entity = mc.getRenderViewEntity();
+        ParticleManager particleManager = mc.effectRenderer;
+
+        if (entity == null || particleManager == null) {
+            return;
+        }
+
+        ParticleRenderingSettings settings = iris$getParticleRenderingSettings();
+        PhasedParticleManager phased = particleManager instanceof PhasedParticleManager
+                ? (PhasedParticleManager) particleManager : null;
+
+        this.enableLightmap();
+        RenderHelper.disableStandardItemLighting();
+        this.setupFog(0, partialTicks);
+
+        try {
+            if (renderLit) {
+                particleManager.renderLitParticles(entity, partialTicks);
+            }
+
+            if (renderParticles) {
+                if (settings == ParticleRenderingSettings.MIXED && phased != null) {
+                    phased.setParticleRenderingPhase(ParticleRenderingPhase.TRANSLUCENT);
+                } else if (phased != null) {
+                    phased.setParticleRenderingPhase(ParticleRenderingPhase.EVERYTHING);
+                }
+
+                try {
+                    particleManager.renderParticles(entity, partialTicks);
+                } finally {
+                    if (phased != null) {
+                        phased.setParticleRenderingPhase(ParticleRenderingPhase.EVERYTHING);
+                    }
+                }
+            }
+        } finally {
+            GlStateManager.disableFog();
+            this.disableLightmap();
+        }
+
+        // TEMPORARY probe: after the deferred/split particle pass.
+        GlErrorProbe.check("post-particles");
     }
 
     /**

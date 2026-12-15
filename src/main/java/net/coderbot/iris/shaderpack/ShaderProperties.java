@@ -61,7 +61,7 @@ public class ShaderProperties {
     // Not an OptionalBoolean: `shadow.culling` has a third value, `reversed`. See ShadowCullState.
     private ShadowCullState shadowCulling = ShadowCullState.DEFAULT;
     private final OptionalBoolean shadowEnabled = OptionalBoolean.DEFAULT;
-    private OptionalBoolean particlesBeforeDeferred = OptionalBoolean.DEFAULT;
+    private ParticleRenderingSettings particleRenderingSettings = ParticleRenderingSettings.UNSET;
     private OptionalBoolean prepareBeforeShadow = OptionalBoolean.DEFAULT;
     private List<String> sliderOptions = new ArrayList<>();
     private List<String> mainScreenOptions = null;
@@ -147,9 +147,17 @@ public class ShaderProperties {
             handleBooleanDirective(key, value, "beacon.beam.depth", bool -> beaconBeamDepth = bool);
             handleBooleanDirective(key, value, "separateAo", bool -> separateAo = bool);
             handleBooleanDirective(key, value, "frustum.culling", bool -> frustumCulling = bool);
-            handleBooleanDirective(key, value, "particles.before.deferred", bool -> particlesBeforeDeferred = bool);
+            handleBooleanDirective(key, value, "particles.before.deferred", bool -> {
+                if (bool.orElse(false) && particleRenderingSettings == ParticleRenderingSettings.UNSET) {
+                    particleRenderingSettings = ParticleRenderingSettings.BEFORE;
+                }
+            });
             handleBooleanDirective(key, value, "prepareBeforeShadow", bool -> prepareBeforeShadow = bool);
             handleBooleanDirective(key, value, "supportsColorCorrection", bool -> supportsColorCorrection = bool);
+
+            if (key.startsWith("particles.ordering")) {
+                particleRenderingSettings = ParticleRenderingSettings.fromString(value.trim().toUpperCase(Locale.US));
+            }
 
             // TODO: Min optifine versions, shader options layout / appearance / profiles
 
@@ -568,8 +576,8 @@ public class ShaderProperties {
         return shadowEnabled;
     }
 
-    public OptionalBoolean getParticlesBeforeDeferred() {
-        return particlesBeforeDeferred;
+    public ParticleRenderingSettings getParticleRenderingSettings() {
+        return particleRenderingSettings;
     }
 
     public OptionalBoolean getConcurrentCompute() {

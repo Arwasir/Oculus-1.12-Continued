@@ -4,6 +4,7 @@ import net.coderbot.iris.gbuffer_overrides.matching.InputAvailability;
 import net.coderbot.iris.gbuffer_overrides.matching.SpecialCondition;
 import net.coderbot.iris.gbuffer_overrides.state.RenderTargetStateListener;
 import net.coderbot.iris.shaderpack.CloudSetting;
+import net.coderbot.iris.shaderpack.ParticleRenderingSettings;
 import net.coderbot.iris.uniforms.FrameUpdateNotifier;
 import net.minecraft.client.renderer.ActiveRenderInfo;
 import net.minecraft.client.renderer.LevelRenderer;
@@ -94,7 +95,15 @@ public interface WorldRenderingPipeline {
 
     boolean shouldWriteRainAndSnowToDepthBuffer();
 
-    boolean shouldRenderParticlesBeforeDeferred();
+    ParticleRenderingSettings getParticleRenderingSettings();
+
+    /**
+     * Derived from {@link #getParticleRenderingSettings()} so the old OptiFine-style
+     * {@code particles.before.deferred} flag has one source of truth instead of separate state.
+     */
+    default boolean shouldRenderParticlesBeforeDeferred() {
+        return getParticleRenderingSettings() == ParticleRenderingSettings.BEFORE;
+    }
 
     boolean allowConcurrentCompute();
 

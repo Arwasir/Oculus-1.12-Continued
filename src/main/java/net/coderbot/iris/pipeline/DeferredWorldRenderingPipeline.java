@@ -127,7 +127,7 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
     private final boolean shouldRenderSun;
     private final boolean shouldRenderMoon;
     private final boolean shouldWriteRainAndSnowToDepthBuffer;
-    private final boolean shouldRenderParticlesBeforeDeferred;
+    private final ParticleRenderingSettings particleRenderingSettings;
     private final boolean shouldRenderPrepareBeforeShadow;
     private final boolean oldLighting;
     private final boolean allowConcurrentCompute;
@@ -173,7 +173,15 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
         this.shouldRenderSun = programs.getPackDirectives().shouldRenderSun();
         this.shouldRenderMoon = programs.getPackDirectives().shouldRenderMoon();
         this.shouldWriteRainAndSnowToDepthBuffer = programs.getPackDirectives().rainDepth();
-        this.shouldRenderParticlesBeforeDeferred = programs.getPackDirectives().areParticlesBeforeDeferred();
+        if (programs.getPackDirectives().getParticleRenderingSettings() != ParticleRenderingSettings.UNSET) {
+            this.particleRenderingSettings = programs.getPackDirectives().getParticleRenderingSettings();
+        } else if (hasDeferredPrograms(programs)) {
+            // Modern Iris: deferred programs present && !separateEntityDraws -> AFTER, else MIXED.
+            // The 1.12.2 port has no separateEntityDraws directive, so it is treated as false.
+            this.particleRenderingSettings = ParticleRenderingSettings.AFTER;
+        } else {
+            this.particleRenderingSettings = ParticleRenderingSettings.MIXED;
+        }
         this.allowConcurrentCompute = programs.getPackDirectives().getConcurrentCompute();
         this.shouldRenderPrepareBeforeShadow = programs.getPackDirectives().isPrepareBeforeShadow();
         this.oldLighting = programs.getPackDirectives().isOldLighting();
@@ -481,6 +489,18 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
         customUniforms.optimise();
     }
 
+    private static boolean hasDeferredPrograms(ProgramSet programs) {
+        // ProgramSet.readProgramArray always returns a fixed-size array filled with ProgramSource
+        // objects, so "deferred programs present" has to be tested by source validity, not length.
+        for (ProgramSource source : programs.getDeferred()) {
+            if (source != null && source.isValid()) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     private static void destroyPasses(ProgramTable<Pass> table) {
         Set<Pass> destroyed = new HashSet<>();
 
@@ -552,8 +572,8 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
     }
 
     @Override
-    public boolean shouldRenderParticlesBeforeDeferred() {
-        return shouldRenderParticlesBeforeDeferred;
+    public ParticleRenderingSettings getParticleRenderingSettings() {
+        return particleRenderingSettings;
     }
 
     @Override

@@ -32,7 +32,7 @@ public class PackDirectives {
     private boolean oldLighting;
     private boolean concurrentCompute;
     private boolean oldHandLight;
-    private boolean particlesBeforeDeferred;
+    private ParticleRenderingSettings particleRenderingSettings = ParticleRenderingSettings.UNSET;
     private boolean prepareBeforeShadow;
     private Object2ObjectMap<String, Object2BooleanMap<String>> explicitFlips = new Object2ObjectOpenHashMap<>();
     private Object2ObjectMap<String, TextureScaleOverride> scaleOverrides = new Object2ObjectOpenHashMap<>();
@@ -65,7 +65,7 @@ public class PackDirectives {
         oldHandLight = properties.getOldHandLight().orElse(true);
         explicitFlips = properties.getExplicitFlips();
         scaleOverrides = properties.getTextureScaleOverrides();
-        particlesBeforeDeferred = properties.getParticlesBeforeDeferred().orElse(false);
+        particleRenderingSettings = properties.getParticleRenderingSettings();
         prepareBeforeShadow = properties.getPrepareBeforeShadow().orElse(false);
     }
 
@@ -77,7 +77,7 @@ public class PackDirectives {
         concurrentCompute = directives.concurrentCompute;
         explicitFlips = directives.explicitFlips;
         scaleOverrides = directives.scaleOverrides;
-        particlesBeforeDeferred = directives.particlesBeforeDeferred;
+        particleRenderingSettings = directives.particleRenderingSettings;
         prepareBeforeShadow = directives.prepareBeforeShadow;
     }
 
@@ -149,8 +149,12 @@ public class PackDirectives {
         return oldHandLight;
     }
 
+    public ParticleRenderingSettings getParticleRenderingSettings() {
+        return particleRenderingSettings;
+    }
+
     public boolean areParticlesBeforeDeferred() {
-        return particlesBeforeDeferred;
+        return particleRenderingSettings == ParticleRenderingSettings.BEFORE;
     }
 
     public boolean getConcurrentCompute() {
