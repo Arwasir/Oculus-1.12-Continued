@@ -6,7 +6,6 @@
   "compatibilityLevel": "JAVA_8",
   "client": [
     "MixinBarrierParticle",
-    "MixinFireworkSparkParticle",
     "MixinLevelRenderer",
     "MixinParticleManager",
     "MixinTerrainParticle"
