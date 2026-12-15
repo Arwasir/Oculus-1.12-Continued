@@ -81,7 +81,10 @@ public class MixinChunkRenderRebuildTask {
             // The existing setRenderOffset redirect keeps the local position current; set it again
             // here because the finally-block reset below clears it after every render layer.
             ext.iris$setLocalPos(pos.getX() & 15, pos.getY() & 15, pos.getZ() & 15);
-            ext.iris$setMaterialId(state, ExtendedDataHelper.BLOCK_RENDER_TYPE);
+            // 1.12.2 has no BlockState#getLightEmission(); the equivalent is the block state's
+            // light value (Forge's location-aware getter defaults to getLightValue()).
+            ext.iris$setMaterialId(state, ExtendedDataHelper.BLOCK_RENDER_TYPE,
+                    (byte) state.getLightValue(world, pos));
         }
 
         try {
@@ -118,7 +121,8 @@ public class MixinChunkRenderRebuildTask {
 
         if (ext != null) {
             ext.iris$setLocalPos(pos.getX() & 15, pos.getY() & 15, pos.getZ() & 15);
-            ext.iris$setMaterialId(state, ExtendedDataHelper.FLUID_RENDER_TYPE);
+            ext.iris$setMaterialId(state, ExtendedDataHelper.FLUID_RENDER_TYPE,
+                    (byte) state.getLightValue(world, pos));
         }
 
         try {

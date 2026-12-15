@@ -69,8 +69,8 @@ public class MixinChunkBuildBuffers implements ChunkBuildBuffersExt {
     }
 
     @Override
-    public void iris$setMaterialId(IBlockState state, short renderType) {
-        this.contextHolder.set(state, renderType);
+    public void iris$setMaterialId(IBlockState state, short renderType, byte lightValue) {
+        this.contextHolder.set(state, renderType, lightValue);
 
         // TEMPORARY probe: proves the redirects in MixinChunkRenderRebuildTask reach the vertex
         // context and that block.properties mapped water to 32000. If this never fires, the

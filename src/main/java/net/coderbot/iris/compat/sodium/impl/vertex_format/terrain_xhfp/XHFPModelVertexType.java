@@ -25,7 +25,9 @@ public class XHFPModelVertexType implements ChunkVertexType {
             .addElement(IrisChunkMeshAttributes.TANGENT, 28, IrisGlVertexAttributeFormat.BYTE, 4, true)
             .addElement(IrisChunkMeshAttributes.NORMAL, 32, IrisGlVertexAttributeFormat.BYTE, 3, true)
             .addElement(IrisChunkMeshAttributes.BLOCK_ID, 36, IrisGlVertexAttributeFormat.SHORT, 2, false)
-            .addElement(IrisChunkMeshAttributes.MID_BLOCK, 40, IrisGlVertexAttributeFormat.BYTE, 3, false)
+            // 4 bytes: x/y/z local mid-block offset plus w = block light emission (0..15),
+            // matching modern Iris/Oculus at_midBlock (BLOCK_EMISSION_ATTRIBUTE).
+            .addElement(IrisChunkMeshAttributes.MID_BLOCK, 40, IrisGlVertexAttributeFormat.BYTE, 4, false)
             .build();
 
     public static final float MODEL_SCALE = (32.0f / 65536.0f);

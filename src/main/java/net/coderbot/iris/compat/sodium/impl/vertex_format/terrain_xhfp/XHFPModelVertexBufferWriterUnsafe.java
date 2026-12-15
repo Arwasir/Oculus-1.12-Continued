@@ -43,12 +43,13 @@ public class XHFPModelVertexBufferWriterUnsafe extends VertexBufferWriterUnsafe 
                 light,
                 contextHolder.blockId,
                 contextHolder.renderType,
-                ExtendedDataHelper.computeMidBlock(x, y, z, contextHolder.localPosX, contextHolder.localPosY, contextHolder.localPosZ)
+                ExtendedDataHelper.computeMidBlock(x, y, z, contextHolder.localPosX, contextHolder.localPosY, contextHolder.localPosZ),
+                contextHolder != null ? contextHolder.lightValue : (byte) 0
         );
     }
 
     private void writeQuadInternal(short x, short y, short z, int color, short u, short v, int light, short materialId,
-                                   short renderType, int packedMidBlock) {
+                                   short renderType, int packedMidBlock, byte lightValue) {
         long i = this.writePointer;
 
         vertexCount++;
@@ -69,6 +70,8 @@ public class XHFPModelVertexBufferWriterUnsafe extends VertexBufferWriterUnsafe 
         CompatMemoryUtil.memPutShort(i + 36, materialId);
         CompatMemoryUtil.memPutShort(i + 38, renderType);
         CompatMemoryUtil.memPutInt(i + 40, packedMidBlock);
+        // at_midBlock.w = block light emission (0..15)
+        CompatMemoryUtil.memPutByte(i + 43, lightValue);
 
         if (vertexCount == 4) {
             vertexCount = 0;

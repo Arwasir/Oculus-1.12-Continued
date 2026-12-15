@@ -51,12 +51,13 @@ public class XHFPModelVertexBufferWriterNio extends VertexBufferWriterNio implem
                 light,
                 contextHolder.blockId,
                 contextHolder.renderType,
-                ExtendedDataHelper.computeMidBlock(x, y, z, contextHolder.localPosX, contextHolder.localPosY, contextHolder.localPosZ)
+                ExtendedDataHelper.computeMidBlock(x, y, z, contextHolder.localPosX, contextHolder.localPosY, contextHolder.localPosZ),
+                contextHolder != null ? contextHolder.lightValue : (byte) 0
         );
     }
 
     private void writeQuadInternal(short x, short y, short z, int color, short u, short v, int light, short materialId,
-                                   short renderType, int packedMidBlock) {
+                                   short renderType, int packedMidBlock, byte lightValue) {
         int i = this.writeOffset;
 
         vertexCount++;
@@ -78,6 +79,8 @@ public class XHFPModelVertexBufferWriterNio extends VertexBufferWriterNio implem
         buffer.putShort(i + 36, materialId);
         buffer.putShort(i + 38, renderType);
         buffer.putInt(i + 40, packedMidBlock);
+        // at_midBlock.w = block light emission (0..15)
+        buffer.putByte(i + 43, lightValue);
 
         if (vertexCount == 4) {
             vertexCount = 0;

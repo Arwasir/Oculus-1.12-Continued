@@ -5,7 +5,7 @@ import net.minecraft.block.state.IBlockState;
 public interface ChunkBuildBuffersExt {
     void iris$setLocalPos(int localPosX, int localPosY, int localPosZ);
 
-    void iris$setMaterialId(IBlockState state, short renderType);
+    void iris$setMaterialId(IBlockState state, short renderType, byte lightValue);
 
     void iris$resetBlockContext();
 }
