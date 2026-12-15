@@ -89,10 +89,10 @@ public class ShaderPackScreen extends GuiScreen implements HudHideable {
 
     @Override
     public void drawScreen(int mouseX, int mouseY, float delta) {
-        if (this.mc.world == null) {
-            this.drawDefaultBackground();
-        } else if (!this.guiHidden) {
-            drawGradientRect(0, 0, width, height, 0x4F232323, 0x4F232323);
+        if (!this.guiHidden) {
+            // Translucent dark dim over the world (or over the cleared framebuffer when not in
+            // a world), matching modern Oculus/Sodium. Never draw the dirt options background.
+            this.drawGradientRect(0, 0, width, height, 0x4F232323, 0x4F232323);
         }
 
         PoseStack poseStack = new PoseStack();
@@ -169,11 +169,9 @@ public class ShaderPackScreen extends GuiScreen implements HudHideable {
             this.shaderOptionList = null;
         }
 
-        if (inWorld) {
-            this.shaderPackList.setRenderBackground(false);
-            if (shaderOptionList != null) {
-                this.shaderOptionList.setRenderBackground(false);
-            }
+        this.shaderPackList.setRenderBackground(false);
+        if (shaderOptionList != null) {
+            this.shaderOptionList.setRenderBackground(false);
         }
 
         this.buttonList.clear();

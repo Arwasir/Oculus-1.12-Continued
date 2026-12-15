@@ -23,7 +23,7 @@ public class ShaderPackOptions {
     private final IncludeGraph includes;
 
     public ShaderPackOptions(IncludeGraph graph, Map<String, String> changedConfigs) {
-        Map<AbsolutePackPath, OptionAnnotatedSource> allAnnotations = new HashMap<>();
+        Map<AbsolutePackPath, OptionAnnotatedSource> allAnnotations = new LinkedHashMap<>();
         OptionSet.Builder setBuilder = OptionSet.builder();
         Set<String> gatedOptions = new HashSet<>();
 

@@ -43,6 +43,8 @@ public class StringElementWidget extends BaseOptionElementWidget<OptionMenuStrin
         List<String> values = this.option.getAllowedValues();
 
         this.valueCount = values.size();
+        // Allowed values are kept in the exact order declared by the pack; index 0 is the first
+        // declared value and each increment/previous step walks that list cyclically.
         this.valueIndex = values.indexOf(actualPendingValue);
     }
 

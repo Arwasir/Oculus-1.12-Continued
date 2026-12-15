@@ -42,7 +42,7 @@ public class FeatureMissingErrorScreen extends GuiScreen {
 
     @Override
     public void drawScreen(int mouseX, int mouseY, float delta) {
-        this.drawDefaultBackground();
+        this.drawGradientRect(0, 0, this.width, this.height, 0x4F232323, 0x4F232323);
         FontRenderer font = this.fontRenderer;
         if (font != null) {
             drawCenteredString(font, this.titleComponent.getFormattedText(), this.width / 2, 90, 0xFFFFFF);

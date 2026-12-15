@@ -10,6 +10,7 @@ import java.util.function.BiConsumer;
 
 public class ProfileSet {
     private final LinkedHashMap<String, Profile> orderedProfiles; // The order that profiles should cycle through
+    private final List<Profile> orderedProfileList;
     private final List<Profile> sortedProfiles; // The order that profiles should be scanned through
 
     public ProfileSet(LinkedHashMap<String, Profile> orderedProfiles) {
@@ -28,6 +29,7 @@ public class ProfileSet {
         }
 
         this.sortedProfiles = sorted;
+        this.orderedProfileList = new ArrayList<>(orderedProfiles.values());
         this.orderedProfiles = orderedProfiles;
     }
 
@@ -89,20 +91,32 @@ public class ProfileSet {
             return new ProfileResult(null, null, null);
         }
 
+        Profile matched = null;
+
+        // Matching still scans by descending precedence so the most constrained profile wins.
         for (int i = 0; i < sortedProfiles.size(); i++) {
-            Profile current = sortedProfiles.get(i);
+            Profile candidate = sortedProfiles.get(i);
 
-            if (current.matches(options, values)) {
-                Profile next = sortedProfiles.get(Math.floorMod(i + 1, sortedProfiles.size()));
-                Profile prev = sortedProfiles.get(Math.floorMod(i - 1, sortedProfiles.size()));
-
-                return new ProfileResult(current, next, prev);
+            if (candidate.matches(options, values)) {
+                matched = candidate;
+                break;
             }
         }
 
-        // Default return if no profiles matched
-        Profile next = sortedProfiles.get(0);
-        Profile prev = sortedProfiles.get(sortedProfiles.size() - 1);
+        if (matched != null) {
+            int declaredIndex = orderedProfileList.indexOf(matched);
+
+            if (declaredIndex >= 0) {
+                Profile next = orderedProfileList.get(Math.floorMod(declaredIndex + 1, orderedProfileList.size()));
+                Profile prev = orderedProfileList.get(Math.floorMod(declaredIndex - 1, orderedProfileList.size()));
+
+                return new ProfileResult(matched, next, prev);
+            }
+        }
+
+        // Default return if no profiles matched: cycle starts at the first declared profile.
+        Profile next = orderedProfileList.get(0);
+        Profile prev = orderedProfileList.get(orderedProfileList.size() - 1);
 
         return new ProfileResult(null, next, prev);
     }

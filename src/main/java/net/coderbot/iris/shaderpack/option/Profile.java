@@ -5,7 +5,7 @@ import com.google.common.collect.ImmutableMap;
 import net.coderbot.iris.shaderpack.option.values.OptionValues;
 
 import java.util.ArrayList;
-import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -48,7 +48,7 @@ public final class Profile {
 
     public static class Builder {
         private final String name;
-        private final Map<String, String> optionValues = new HashMap<>();
+        private final Map<String, String> optionValues = new LinkedHashMap<>();
         private final List<String> disabledPrograms = new ArrayList<>();
 
         public Builder(String name) {

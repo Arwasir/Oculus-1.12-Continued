@@ -1,18 +1,23 @@
 package net.coderbot.iris.shaderpack.option;
 
+import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
 import net.coderbot.iris.Iris;
 
-import java.util.HashMap;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 public class OptionSet {
     private final ImmutableMap<String, MergedBooleanOption> booleanGameSettings;
     private final ImmutableMap<String, MergedStringOption> stringGameSettings;
+    private final ImmutableList<String> optionOrder;
 
     private OptionSet(Builder builder) {
         this.booleanGameSettings = ImmutableMap.copyOf(builder.booleanGameSettings);
         this.stringGameSettings = ImmutableMap.copyOf(builder.stringGameSettings);
+        this.optionOrder = ImmutableList.copyOf(builder.optionOrder);
     }
 
     public static Builder builder() {
@@ -27,6 +32,13 @@ public class OptionSet {
         return this.stringGameSettings;
     }
 
+    /**
+     * All option names in pack declaration order (both boolean and string options interleaved).
+     */
+    public ImmutableList<String> getOptionOrder() {
+        return this.optionOrder;
+    }
+
     public boolean isBooleanOption(String name) {
         return booleanGameSettings.containsKey(name);
     }
@@ -34,23 +46,29 @@ public class OptionSet {
     public static class Builder {
         private final Map<String, MergedBooleanOption> booleanGameSettings;
         private final Map<String, MergedStringOption> stringGameSettings;
+        private final List<String> optionOrder;
 
         public Builder() {
-            this.booleanGameSettings = new HashMap<>();
-            this.stringGameSettings = new HashMap<>();
+            // LinkedHashMap keeps the order in which the pack declares options.
+            this.booleanGameSettings = new LinkedHashMap<>();
+            this.stringGameSettings = new LinkedHashMap<>();
+            this.optionOrder = new ArrayList<>();
         }
 
         public void addAll(OptionSet other) {
-            if (this.booleanGameSettings.isEmpty()) {
-                this.booleanGameSettings.putAll(other.booleanGameSettings);
-            } else {
-                other.booleanGameSettings.values().forEach(this::addBooleanOption);
-            }
+            for (String name : other.optionOrder) {
+                MergedBooleanOption booleanOption = other.booleanGameSettings.get(name);
 
-            if (this.stringGameSettings.isEmpty()) {
-                this.stringGameSettings.putAll(other.stringGameSettings);
-            } else {
-                other.stringGameSettings.values().forEach(this::addStringOption);
+                if (booleanOption != null) {
+                    addBooleanOption(booleanOption);
+                    continue;
+                }
+
+                MergedStringOption stringOption = other.stringGameSettings.get(name);
+
+                if (stringOption != null) {
+                    addStringOption(stringOption);
+                }
             }
         }
 
@@ -60,7 +78,8 @@ public class OptionSet {
 
         public void addBooleanOption(MergedBooleanOption proposed) {
             BooleanOption option = proposed.getOption();
-            MergedBooleanOption existing = booleanGameSettings.get(option.getName());
+            String name = option.getName();
+            MergedBooleanOption existing = booleanGameSettings.get(name);
 
             MergedBooleanOption merged;
 
@@ -69,15 +88,20 @@ public class OptionSet {
 
                 if (merged == null) {
                     // TODO: Warn about ambiguous options better
-                    Iris.logger.warn("Ignoring ambiguous boolean option " + option.getName());
-                    booleanGameSettings.remove(option.getName());
+                    Iris.logger.warn("Ignoring ambiguous boolean option " + name);
+                    booleanGameSettings.remove(name);
+                    optionOrder.remove(name);
                     return;
                 }
             } else {
                 merged = proposed;
+
+                if (!optionOrder.contains(name)) {
+                    optionOrder.add(name);
+                }
             }
 
-            booleanGameSettings.put(option.getName(), merged);
+            booleanGameSettings.put(name, merged);
         }
 
         public void addStringOption(OptionLocation location, StringOption option) {
@@ -86,7 +110,8 @@ public class OptionSet {
 
         public void addStringOption(MergedStringOption proposed) {
             StringOption option = proposed.getOption();
-            MergedStringOption existing = stringGameSettings.get(option.getName());
+            String name = option.getName();
+            MergedStringOption existing = stringGameSettings.get(name);
 
             MergedStringOption merged;
 
@@ -95,15 +120,20 @@ public class OptionSet {
 
                 if (merged == null) {
                     // TODO: Warn about ambiguous options better
-                    Iris.logger.warn("Ignoring ambiguous string option " + option.getName());
-                    stringGameSettings.remove(option.getName());
+                    Iris.logger.warn("Ignoring ambiguous string option " + name);
+                    stringGameSettings.remove(name);
+                    optionOrder.remove(name);
                     return;
                 }
             } else {
                 merged = proposed;
+
+                if (!optionOrder.contains(name)) {
+                    optionOrder.add(name);
+                }
             }
 
-            stringGameSettings.put(option.getName(), merged);
+            stringGameSettings.put(name, merged);
         }
 
         public OptionSet build() {

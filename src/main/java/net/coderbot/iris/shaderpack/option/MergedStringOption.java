@@ -25,6 +25,10 @@ public class MergedStringOption {
 
         StringOption option;
 
+        // Modern Iris/Oculus rule: a declaration with a description comment wins over one
+        // without; if both have descriptions the first processed declaration wins, and if
+        // neither has one the later processed declaration replaces it. The allowed-values
+        // order always comes from the winning declaration, never from a sort.
         // TODO: Collect all known comments
         if (this.option.getComment().isPresent()) {
             option = this.option;

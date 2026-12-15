@@ -10,12 +10,12 @@ import java.util.*;
 
 public class OptionMenuContainer {
     public final OptionMenuElementScreen mainScreen;
-    public final Map<String, OptionMenuElementScreen> subScreens = new HashMap<>();
+    public final Map<String, OptionMenuElementScreen> subScreens = new LinkedHashMap<>();
 
     private final List<OptionMenuOptionElement> usedOptionElements = new ArrayList<>();
     private final List<String> usedGameSettings = new ArrayList<>();
     private final List<String> unusedGameSettings = new ArrayList<>(); // To be used when screens contain a "*" element
-    private final Map<List<OptionMenuElement>, Integer> unusedOptionDumpQueue = new HashMap<>(); // Used by screens with "*" element
+    private final Map<List<OptionMenuElement>, Integer> unusedOptionDumpQueue = new LinkedHashMap<>(); // Used by screens with "*" element
     private final ProfileSet profiles;
 
     public OptionMenuContainer(ShaderProperties shaderProperties, ShaderPackOptions shaderPackOptions, ProfileSet profiles) {
@@ -28,8 +28,7 @@ public class OptionMenuContainer {
                 shaderProperties.getMainScreenOptions().orElseGet(() -> Collections.singletonList("*")),
                 shaderProperties.getMainScreenColumnCount());
 
-        this.unusedGameSettings.addAll(shaderPackOptions.getOptionSet().getBooleanOptions().keySet());
-        this.unusedGameSettings.addAll(shaderPackOptions.getOptionSet().getStringOptions().keySet());
+        this.unusedGameSettings.addAll(shaderPackOptions.getOptionSet().getOptionOrder());
 
         Map<String, Integer> subScreenColumnCounts = shaderProperties.getSubScreenColumnCount();
         shaderProperties.getSubScreenOptions().forEach((screenKey, options) -> {

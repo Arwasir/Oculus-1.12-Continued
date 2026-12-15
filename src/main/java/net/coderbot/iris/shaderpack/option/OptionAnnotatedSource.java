@@ -460,17 +460,26 @@ public final class OptionAnnotatedSource {
     public OptionSet getOptionSet(AbsolutePackPath filePath, Set<String> booleanDefineReferences) {
         OptionSet.Builder builder = OptionSet.builder();
 
-        booleanOptions.forEach((lineIndex, option) -> {
-            if (booleanDefineReferences.contains(option.getName())) {
-                OptionLocation location = new OptionLocation(filePath, lineIndex);
-                builder.addBooleanOption(location, option);
-            }
-        });
+        // Walk the file in line order so that boolean and string options keep the order in
+        // which the pack declares them.
+        for (int lineIndex = 0; lineIndex < lines.size(); lineIndex++) {
+            BooleanOption booleanOption = booleanOptions.get(lineIndex);
 
-        stringOptions.forEach((lineIndex, option) -> {
-            OptionLocation location = new OptionLocation(filePath, lineIndex);
-            builder.addStringOption(location, option);
-        });
+            if (booleanOption != null) {
+                if (booleanDefineReferences.contains(booleanOption.getName())) {
+                    OptionLocation location = new OptionLocation(filePath, lineIndex);
+                    builder.addBooleanOption(location, booleanOption);
+                }
+                continue;
+            }
+
+            StringOption stringOption = stringOptions.get(lineIndex);
+
+            if (stringOption != null) {
+                OptionLocation location = new OptionLocation(filePath, lineIndex);
+                builder.addStringOption(location, stringOption);
+            }
+        }
 
         return builder.build();
     }

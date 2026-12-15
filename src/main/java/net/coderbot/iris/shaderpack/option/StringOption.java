@@ -42,7 +42,10 @@ public class StringOption extends BaseOption {
             return null;
         }
 
-        String[] allowedValues = comment.substring(openingBracket + 1, closingBracket).split(" ");
+        String allowedValuesPart = comment.substring(openingBracket + 1, closingBracket).trim();
+        String[] allowedValues = allowedValuesPart.isEmpty()
+                ? new String[0]
+                : allowedValuesPart.split("\\s+");
         comment = comment.substring(0, openingBracket) + comment.substring(closingBracket + 1);
         boolean allowedValuesContainsDefaultValue = false;
 

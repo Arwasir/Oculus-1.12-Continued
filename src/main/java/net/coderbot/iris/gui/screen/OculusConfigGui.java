@@ -139,7 +139,7 @@ public class OculusConfigGui extends GuiScreen {
 
     @Override
     public void drawScreen(int mouseX, int mouseY, float partialTicks) {
-        this.drawDefaultBackground();
+        this.drawGradientRect(0, 0, this.width, this.height, 0x4F232323, 0x4F232323);
         this.drawCenteredString(this.fontRenderer, "Oculus Settings", this.width / 2, 20, 0xFFFFFF);
         this.drawCenteredString(this.fontRenderer,
                 "Terrain Debug 'normals' paints raw vertex normals as color (R also reloads).",
