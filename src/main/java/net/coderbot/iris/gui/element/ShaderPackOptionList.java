@@ -51,6 +51,10 @@ public class ShaderPackOptionList extends IrisObjectSelectionList<ShaderPackOpti
     }
 
     public void rebuild() {
+        for (AbstractElementWidget<?> widget : this.elementWidgets) {
+            widget.resetInteractionState();
+        }
+        this.elementWidgets.clear();
         this.clearEntries();
         this.setScrollAmount(0);
         OptionMenuConstructor.constructAndApplyToScreen(this.container, this.screen, this, navigation);
@@ -321,6 +325,7 @@ public class ShaderPackOptionList extends IrisObjectSelectionList<ShaderPackOpti
 
         private int cachedWidth;
         private int cachedPosX;
+        private int pressedWidget = -1;
 
         public ElementRowEntry(ShaderPackScreen screen, NavigationController navigation, List<AbstractElementWidget<?>> widgets) {
             super(navigation);
@@ -350,6 +355,10 @@ public class ShaderPackOptionList extends IrisObjectSelectionList<ShaderPackOpti
         }
 
         public int getHoveredWidget(int mouseX) {
+            if (cachedWidth <= 0 || widgets.isEmpty()) {
+                return 0;
+            }
+
             float positionAcrossWidget = ((float) MathHelper.clamp(mouseX - cachedPosX, 0, cachedWidth)) / cachedWidth;
 
             return MathHelper.clamp((int) Math.floor(widgets.size() * positionAcrossWidget), 0, widgets.size() - 1);
@@ -357,12 +366,35 @@ public class ShaderPackOptionList extends IrisObjectSelectionList<ShaderPackOpti
 
         @Override
         public boolean mouseClicked(int mouseX, int mouseY, int button) {
-            return this.widgets.get(getHoveredWidget((int) mouseX)).mouseClicked(mouseX, mouseY, button);
+            int widgetIndex = getHoveredWidget(mouseX);
+            this.pressedWidget = widgetIndex;
+
+            return this.widgets.get(widgetIndex).mouseClicked(mouseX, mouseY, button);
         }
 
         @Override
         public boolean mouseReleased(int mouseX, int mouseY, int button) {
-            return this.widgets.get(getHoveredWidget((int) mouseX)).mouseReleased(mouseX, mouseY, button);
+            int widgetIndex = this.pressedWidget;
+            this.pressedWidget = -1;
+
+            if (widgetIndex < 0 || widgetIndex >= widgets.size()) {
+                widgetIndex = getHoveredWidget(mouseX);
+            }
+
+            return this.widgets.get(widgetIndex).mouseReleased(mouseX, mouseY, button);
+        }
+
+        public void mouseDragged(int mouseX, int mouseY, int button) {
+            if (this.pressedWidget >= 0 && this.pressedWidget < widgets.size()) {
+                this.widgets.get(this.pressedWidget).mouseDragged(mouseX, mouseY);
+            }
+        }
+
+        public void cancelInteraction() {
+            if (this.pressedWidget >= 0 && this.pressedWidget < widgets.size()) {
+                this.widgets.get(this.pressedWidget).resetInteractionState();
+            }
+            this.pressedWidget = -1;
         }
     }
 }

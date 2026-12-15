@@ -155,6 +155,13 @@ public class ShaderPackScreen extends GuiScreen implements HudHideable {
         int topCenter = this.width / 2 - 76;
         boolean inWorld = this.mc.world != null;
 
+        if (this.shaderOptionList != null) {
+            this.shaderOptionList.cancelInteraction();
+        }
+        if (this.shaderPackList != null) {
+            this.shaderPackList.cancelInteraction();
+        }
+
         this.shaderPackList = new ShaderPackSelectionList(this, this.mc, this.width, this.height, 32, this.height - 58, 0, this.width);
 
         if (Iris.getCurrentPack().isPresent() && this.navigation != null) {
@@ -288,11 +295,43 @@ public class ShaderPackScreen extends GuiScreen implements HudHideable {
     @Override
     protected void mouseClicked(int mouseX, int mouseY, int mouseButton) throws IOException {
         super.mouseClicked(mouseX, mouseY, mouseButton);
+
+        // GuiScreen handles vanilla GuiButtons above. Forward the same click with fresh event
+        // coordinates to the active list only when a button did not consume it (and the screen
+        // was not replaced/rebuilt by that button action).
+        if (this.mc.currentScreen == this && !this.guiHidden && this.selectedButton == null) {
+            if (optionMenuOpen && this.shaderOptionList != null) {
+                this.shaderOptionList.mouseClicked(mouseX, mouseY, mouseButton);
+            } else if (this.shaderPackList != null) {
+                this.shaderPackList.mouseClicked(mouseX, mouseY, mouseButton);
+            }
+        }
     }
 
     @Override
     protected void mouseReleased(int mouseX, int mouseY, int state) {
         super.mouseReleased(mouseX, mouseY, state);
+
+        if (this.mc.currentScreen == this && !this.guiHidden) {
+            if (optionMenuOpen && this.shaderOptionList != null) {
+                this.shaderOptionList.mouseReleased(mouseX, mouseY, state);
+            } else if (this.shaderPackList != null) {
+                this.shaderPackList.mouseReleased(mouseX, mouseY, state);
+            }
+        }
+    }
+
+    @Override
+    protected void mouseClickMove(int mouseX, int mouseY, int clickedMouseButton, long timeSinceLastClick) {
+        super.mouseClickMove(mouseX, mouseY, clickedMouseButton, timeSinceLastClick);
+
+        if (this.mc.currentScreen == this && !this.guiHidden) {
+            if (optionMenuOpen && this.shaderOptionList != null) {
+                this.shaderOptionList.mouseClickMove(mouseX, mouseY, clickedMouseButton, timeSinceLastClick);
+            } else if (this.shaderPackList != null) {
+                this.shaderPackList.mouseClickMove(mouseX, mouseY, clickedMouseButton, timeSinceLastClick);
+            }
+        }
     }
 
     public void onPackListFilesDrop(List<Path> paths) {

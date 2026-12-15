@@ -20,6 +20,9 @@ public abstract class AbstractElementWidget<T extends OptionMenuElement> {
     public void init(ShaderPackScreen screen, NavigationController navigation) {
     }
 
+    public void resetInteractionState() {
+    }
+
     public abstract void render(PoseStack poseStack, int x, int y, int width, int height, int mouseX, int mouseY, float tickDelta, boolean hovered);
 
     public boolean mouseClicked(int mx, int my, int button) {
@@ -28,5 +31,8 @@ public abstract class AbstractElementWidget<T extends OptionMenuElement> {
 
     public boolean mouseReleased(int mx, int my, int button) {
         return false;
+    }
+
+    public void mouseDragged(int mx, int my) {
     }
 }
